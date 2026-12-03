@@ -12,6 +12,10 @@ import yaml
 from contentlib.errors import UserFixableError
 
 _FRONT_MATTER = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")  # what makes Excel / Sheets treat a cell as a formula
+FORMULA_GUARD = "'"
+GUARDED_STARTS = (*FORMULA_STARTS, FORMULA_GUARD)
+_PLAIN_NUMBER = re.compile(r"[+-]?\d+(?:[.,]\d+)?\Z")
 
 
 def now_iso() -> str:
@@ -48,11 +52,29 @@ def write_json(path: Path, data: object) -> None:
     write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
+def _guarded(value: object) -> object:
+    """A cell as it is written: text a spreadsheet would run as a formula gets a leading apostrophe.
+
+    Keywords, titles and questions come from search data, so a cell may start with `=`, `+`, `-` or
+    `@`; opened in Excel or Sheets that is a formula. Plain numbers are left alone. Text that already
+    starts with an apostrophe gets one more, so `_unguarded` gives back exactly what was written.
+    """
+    if not isinstance(value, str) or not value or _PLAIN_NUMBER.match(value):
+        return value
+    return FORMULA_GUARD + value if value[0] in FORMULA_STARTS or value[0] == FORMULA_GUARD else value
+
+
+def _unguarded(value: object) -> object:
+    if isinstance(value, str) and value[:1] == FORMULA_GUARD and value[1:2] in GUARDED_STARTS:
+        return value[1:]
+    return value
+
+
 def read_csv(path: Path) -> list[dict]:
     if not path.exists():
         return []
     with path.open(encoding="utf-8-sig", newline="") as handle:
-        return list(csv.DictReader(handle))
+        return [{name: _unguarded(value) for name, value in row.items()} for row in csv.DictReader(handle)]
 
 
 def write_csv(path: Path, rows: list[dict], fieldnames: list[str]) -> None:
@@ -62,7 +84,7 @@ def write_csv(path: Path, rows: list[dict], fieldnames: list[str]) -> None:
     with tmp.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows({name: _guarded(value) for name, value in row.items()} for row in rows)
     tmp.replace(path)
 
 
