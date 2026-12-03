@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import argparse
 
-from contentlib import decisions, gates, validate
+from contentlib import calibrate, decisions, gates, validate
 from contentlib.cli import common
 from contentlib.cli.common import emit, emit_json, niche_from_args, warn
 from contentlib.costs import CostPlan
 from contentlib.textutils import normalize_text
 from contentlib.validate_report import VALIDATION, Target
+
+CALIBRATION_NOTE = ("Advice (plan 5.7): these labels have not been compared with a person's yet — "
+                    "label a sample by hand first: content-agent calibrate init")
 
 gates.register_precheck("validation", decisions.precheck)
 
@@ -72,11 +75,13 @@ def _run(args: argparse.Namespace) -> int:
     niche = niche_from_args(args)
     state = validate.run(niche, common.make_fetcher(niche), approve_cost=args.approve_cost,
                          refresh=args.refresh, limit=args.limit)
-    summary = validate.summarize(state)
+    summary = {**validate.summarize(state), "calibrated": calibrate.standing(niche)["passed"]}
     if args.json:
         emit_json(summary)
         return 0
     print_summary(summary, VALIDATION)
+    if not summary["calibrated"]:
+        emit(CALIBRATION_NOTE)
     emit(f"Next: {approve_hint(VALIDATION)}")
     return 0
 

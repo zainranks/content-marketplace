@@ -14,7 +14,7 @@ from contentlib.config import CALIBRATION_KEYWORDS, CALIBRATION_TARGET, Threshol
 from contentlib.decide import CLEAR, decide
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
-from contentlib.store import now_iso, read_csv, write_csv, write_json, write_text
+from contentlib.store import now_iso, read_csv, read_json, write_csv, write_json, write_text
 from contentlib.textutils import normalize_text
 
 SHEET = "calibration.csv"
@@ -35,6 +35,14 @@ def sheet_path(niche: Niche) -> Path:
 
 def result_path(niche: Niche) -> Path:
     return niche.paths.runs / "calibration" / "result.json"
+
+
+def standing(niche: Niche) -> dict:
+    """Where the calibration stands after the last scoring: {"done", "passed", "agreement"}."""
+    result = read_json(result_path(niche))
+    if not isinstance(result, dict):
+        return {"done": False, "passed": False, "agreement": None}
+    return {"done": True, "passed": bool(result.get("passed")), "agreement": result.get("overall_agreement")}
 
 
 def init(niche: Niche, count: int = CALIBRATION_KEYWORDS) -> dict:

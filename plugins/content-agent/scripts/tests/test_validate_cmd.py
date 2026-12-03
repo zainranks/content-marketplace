@@ -2,7 +2,8 @@ import json
 
 from support import FADL, SLEEP, blog_results, make_serp, plan_setup, run_cli, use_fake_dfs, weak_example
 
-from contentlib.store import read_csv, write_csv
+from contentlib import calibrate
+from contentlib.store import read_csv, write_csv, write_json
 
 
 def test_estimate_shows_the_cost_and_spends_nothing(tmp_path, capsys, monkeypatch):
@@ -28,6 +29,22 @@ def test_run_says_what_was_decided_and_where_the_files_are(tmp_path, capsys, mon
     assert data["keywords"] == 5 and data["needs_review"] == []
     assert data["suggested"] == {"keep": 1, "merge": 1, "different page type": 1, "separate page": 1, "not a fit": 1}
     assert data["files"]["decisions"] == "decisions/validation.csv"
+
+
+def test_run_reminds_that_the_labels_are_not_calibrated_until_they_are(tmp_path, capsys, monkeypatch):
+    niche, fake, _ = plan_setup(tmp_path)
+    use_fake_dfs(monkeypatch, fake)
+
+    code, out, _ = run_cli(capsys, niche, "validate", "run")
+    assert code == 0 and "not been compared with a person" in out and "calibrate init" in out
+    code, out, _ = run_cli(capsys, niche, "validate", "run", "--json")
+    assert json.loads(out)["calibrated"] is False
+
+    write_json(calibrate.result_path(niche), {"passed": True, "overall_agreement": 0.95})
+    code, out, _ = run_cli(capsys, niche, "validate", "run")
+    assert code == 0 and "calibrate" not in out
+    code, out, _ = run_cli(capsys, niche, "validate", "run", "--json")
+    assert json.loads(out)["calibrated"] is True
 
 
 def test_run_stops_with_exit_3_until_the_cost_is_approved(tmp_path, capsys, monkeypatch):
