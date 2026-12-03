@@ -1,0 +1,129 @@
+import pytest
+from mapkit import cluster, map_of, page, pillar
+
+from contentlib import export, mapio
+from contentlib.errors import UserFixableError
+from contentlib.niche import load_niche
+
+DRAFT = """---
+page_id: fadl
+title: "فضل سورة الملك"
+meta_title: "فضل"
+---
+# فضل سورة الملك
+
+مقدمة.
+
+<!-- section: subtopics -->
+## تفسير
+اقرأ [التفسير](page:tafsir) و[الحكم](page:hukm) و[الرئيسية](page:hub) أيضًا.
+"""
+
+
+@pytest.fixture
+def niche(tmp_path):
+    (tmp_path / "niche.md").write_text(
+        "---\nname: q\ndomain: www.example.com\nlanguage_code: ar\nlocation_code: 2818\n---\n# n\n",
+        encoding="utf-8")
+    return load_niche(tmp_path)
+
+
+def save(niche, **statuses):
+    pages = [page("hub", "hub", role="hub", status="published", url="https://example.com/hub/")]
+    for page_id, status in statuses.items():
+        url = f"https://example.com/{page_id}/" if status == "published" else None
+        pages.append(page(page_id, page_id, status=status, url=url))
+    data = map_of(pillar("p", "hub", [cluster("c", pages)]))
+    mapio.save_map(niche.paths.topical_map, data, known_types=niche.known_types)
+
+
+def write_draft(niche, page_id="fadl", text=DRAFT):
+    niche.paths.drafts.mkdir(parents=True, exist_ok=True)
+    niche.paths.draft(page_id).write_text(text, encoding="utf-8")
+
+
+def test_export_needs_a_page_whose_review_passed(niche):
+    save(niche, fadl="briefed")
+    write_draft(niche)
+    with pytest.raises(UserFixableError, match="review"):
+        export.export_page(niche, "fadl")
+    with pytest.raises(UserFixableError, match="not in the topical map"):
+        export.export_page(niche, "ghost")
+
+
+def test_export_needs_a_draft_with_front_matter(niche):
+    save(niche, fadl="written")
+    with pytest.raises(UserFixableError, match="draft"):
+        export.export_page(niche, "fadl")
+    write_draft(niche, text="# no front matter\n")
+    with pytest.raises(UserFixableError, match="front matter"):
+        export.export_page(niche, "fadl")
+
+
+def test_export_strips_markers_and_resolves_only_published_links(niche):
+    save(niche, fadl="written", tafsir="published", hukm="written")
+    write_draft(niche)
+    path, unresolved = export.export_page(niche, "fadl")
+    text = path.read_text(encoding="utf-8")
+    assert path == niche.paths.exports / "fadl.md"
+    assert "<!-- section" not in text
+    assert "[التفسير](https://example.com/tafsir/)" in text
+    assert "[الرئيسية](https://example.com/hub/)" in text
+    assert "(page:" not in text and "[الحكم]" not in text and "والحكم" in text
+    assert unresolved == ["hukm"]
+    assert "title: \"فضل سورة الملك\"" in text and "url:" not in text.split("---")[1]
+
+
+def test_export_of_a_published_page_adds_its_url_to_the_front_matter(niche):
+    save(niche, fadl="published")
+    write_draft(niche)
+    path, _ = export.export_page(niche, "fadl")
+    front = path.read_text(encoding="utf-8").split("---")[1]
+    assert 'url: "https://example.com/fadl/"' in front
+    export.export_page(niche, "fadl")  # exporting twice does not duplicate the key
+    assert path.read_text(encoding="utf-8").count("url:") == 1
+
+
+def test_publish_marks_the_page_and_reexports_it_and_its_dependants(niche):
+    save(niche, fadl="written", tafsir="written")
+    write_draft(niche)
+    write_draft(niche, "tafsir", DRAFT.replace("page_id: fadl", "page_id: tafsir").replace("page:tafsir", "page:fadl"))
+    export.export_page(niche, "tafsir")  # already exported, links to fadl
+    result = export.publish(niche, "fadl", "https://www.example.com/fadl/", by="Khaled")
+    assert result["page_id"] == "fadl" and result["warning"] is None
+    assert result["reexported"] == ["fadl", "tafsir"]
+    data = mapio.load_map(niche.paths.topical_map)
+    published = mapio.find_page(data, "fadl")
+    assert published["status"] == "published" and published["url"] == "https://www.example.com/fadl/"
+    assert published["history"][-1]["by"] == "Khaled"
+    assert "https://www.example.com/fadl/" in (niche.paths.exports / "tafsir.md").read_text(encoding="utf-8")
+
+
+def test_publish_skips_pages_that_were_never_exported(niche):
+    save(niche, fadl="written", tafsir="written")
+    write_draft(niche)
+    write_draft(niche, "tafsir", DRAFT.replace("page:tafsir", "page:fadl"))
+    assert export.publish(niche, "fadl", "https://example.com/fadl/", by="K")["reexported"] == ["fadl"]
+
+
+def test_publish_warns_when_the_domain_differs(niche):
+    save(niche, fadl="written")
+    write_draft(niche)
+    result = export.publish(niche, "fadl", "https://other.org/fadl/", by="K")
+    assert "other.org" in result["warning"] and "example.com" in result["warning"]
+
+
+@pytest.mark.parametrize("url", ["ftp://example.com/a", "example.com/a", "https:///a", "javascript:alert(1)", ""])
+def test_publish_rejects_bad_urls_without_touching_the_map(niche, url):
+    save(niche, fadl="written")
+    write_draft(niche)
+    with pytest.raises(UserFixableError, match="URL"):
+        export.publish(niche, "fadl", url, by="K")
+    assert mapio.find_page(mapio.load_map(niche.paths.topical_map), "fadl")["status"] == "written"
+
+
+def test_publish_follows_the_status_rules(niche):
+    save(niche, fadl="briefed")
+    write_draft(niche)
+    with pytest.raises(UserFixableError, match="cannot go"):
+        export.publish(niche, "fadl", "https://example.com/a/", by="K")
