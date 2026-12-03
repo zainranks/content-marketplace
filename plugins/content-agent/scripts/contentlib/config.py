@@ -26,6 +26,9 @@ GAP_LIMIT_PER_COMPETITOR = 200
 GAP_MAX_PROPOSALS = 100
 META_TITLE_MAX_CHARS = 60
 META_DESCRIPTION_MAX_CHARS = 155
+EVIDENCE_MIN_WORDS = 4  # a reviewer's quote must be at least this long (unless the judged item is shorter)
+CALIBRATION_KEYWORDS = 50  # plan 5.7: the first 50 keywords are labelled by hand
+CALIBRATION_TARGET = 0.90  # script/human agreement needed before the automation is trusted
 
 _SHARE_FIELDS = (
     "semantic_coverage", "type_dominance_share", "two_type_mixed_share",
@@ -89,3 +92,9 @@ def _cast_threshold(name: str, raw: object) -> int | float:
     if not is_share and value < 0:
         raise UserFixableError(f"Threshold {name} must not be negative, got {value}")
     return value
+
+
+# fact check
+CITATION_WINDOW_CHARS = 160  # a citation must start within this many characters after its quote
+FACTCHECK_SUGGESTION_MIN_SHARE = 0.5  # a "closest unit" must hold at least this share of the quote words
+FACTCHECK_RULE_QUOTE_CHARS = 200  # a rule issue quotes the paragraph, trimmed to this length

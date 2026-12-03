@@ -1,0 +1,294 @@
+"""What a validation run leaves for people (plan §4-B output, §5.4-6): the decision file a human
+approves, the Arabic report, the reason behind every label, and the keyword suggestions taken
+from People Also Ask and related searches.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+from contentlib import decisions, gates
+from contentlib.niche import Niche
+from contentlib.store import read_csv, write_csv, write_text
+from contentlib.textutils import normalize_text
+
+SUGGESTIONS_FILE = "suggestions.csv"
+SUGGESTION_COLUMNS = ["keyword", "source", "seen_in", "from_keywords", "decision"]
+HUMAN_COLUMNS = ("final_type", "final_format", "final_angle", "reviewer_notes")
+LIST_SEPARATOR = "; "
+MAX_SOURCES_LISTED = 5
+EMPTY = "—"
+ALLOWED_DECISIONS = ("`keep` · `merge → <keyword>` · `separate page` · `different page type` · `not a fit` · "
+                     "`drop (no volume)` · `drop (wrong intent)`")
+ACTIONS = {
+    "mixed_two": "نوعين مسيطرين على السيرب: اختار نوع التوب 3 (`{top3}`) أو اعملهم صفحتين لو الموقع يقدر",
+    "mixed": "SERP مختلط: حدّد النوع بنفسك أو استبعد الكلمة",
+    "uncertain": "الإشارات ضعيفة: شغّل `content-agent validate onpage` أو راجِع النتايج وحدّد النوع",
+    "no_serp": "مفيش نتايج أو السحب فشل: أعد تشغيل الفاليديشن للكلمة دي",
+}
+FLAG_LEGEND = (
+    "`low_volume` حجم البحث أقل من الحد · `volume_unknown` مفيش رقم لحجم البحث · "
+    "`format_split` النوع واضح بس الفورمات مقسوم · `not_supported` النوع مش ضمن أنواع الموقع في `niche.md` · "
+    "`fetch_error` سحب السيرب فشل"
+)
+
+
+@dataclass(frozen=True)
+class Target:
+    """One flavour of validation (the team's keywords, or the gap keywords) and its files."""
+
+    gate: str
+    title: str
+    report: str
+    classification_report: str
+    suggestions: bool = True
+
+
+VALIDATION = Target("validation", "تقرير فحص الكلمات (Keyword Validation)", "validation.md", "classification.md")
+
+
+def _text(value: object) -> str:
+    return "" if value is None else str(value)
+
+
+def _cell(value: object) -> str:
+    return (_text(value) or EMPTY).replace("|", "\\|").replace("\n", " ")
+
+
+def _table(headers: list[str], rows: list[list[object]]) -> list[str]:
+    lines = ["| " + " | ".join(headers) + " |", "| " + " | ".join(":---" for _ in headers) + " |"]
+    return lines + ["| " + " | ".join(_cell(value) for value in row) + " |" for row in rows]
+
+
+def _shares(shares: dict[str, float]) -> str:
+    return " · ".join(f"{name} {round(share * 100)}%" for name, share in shares.items()) or EMPTY
+
+
+# ---- decisions/<gate>.csv
+def default_decision(suggestion: str) -> str:
+    """What `decision` is prefilled with: the suggestion, except where a human has to choose."""
+    return "" if suggestion == decisions.MIXED_SUGGESTION else suggestion
+
+
+def _carried(previous: dict | None, suggestion: str) -> dict:
+    """The human's cells from the previous file; their decision only if they had changed it."""
+    if previous is None:
+        return {"decision": default_decision(suggestion), **{column: "" for column in HUMAN_COLUMNS}}
+    old_decision = (previous.get("decision") or "").strip()
+    edited = old_decision != default_decision((previous.get("suggested_decision") or "").strip())
+    return {"decision": old_decision if edited else default_decision(suggestion),
+            **{column: (previous.get(column) or "").strip() for column in HUMAN_COLUMNS}}
+
+
+def decision_rows(records: list[dict], previous_rows: list[dict]) -> list[dict]:
+    """One row per keyword. A re-run refreshes the script's columns and keeps what a human wrote."""
+    previous = {normalize_text(row.get("keyword", "")): row for row in previous_rows}
+    rows = []
+    for record in records:
+        found = record["classification"]
+        rows.append({
+            "keyword": record["keyword"], "input_type": record["input_type"],
+            "search_volume": _text(record["search_volume"]),
+            "keyword_difficulty": _text(record["keyword_difficulty"]),
+            "intent": found["intent"], "content_type": found["content_type"],
+            "content_format": _text(found["content_format"]), "content_angle": _text(found["content_angle"]),
+            "confidence": _text(found["confidence"]), "status": found["status"],
+            "group": record["group"], "shared_urls_with_head": _text(record["shared_urls_with_head"]),
+            "flags": LIST_SEPARATOR.join(record["flags"]),
+            "suggested_decision": record["suggested_decision"],
+            **_carried(previous.get(normalize_text(record["keyword"])), record["suggested_decision"]),
+        })
+    return rows
+
+
+# ---- decisions/suggestions.csv
+def _mentions(records: list[dict]) -> Iterator[tuple[str, str, str]]:
+    for record in records:
+        for source in ("paa", "related"):
+            for phrase in record.get(source) or []:
+                yield " ".join(str(phrase).split()), source, record["keyword"]
+
+
+def suggestion_rows(records: list[dict], known: set[str], previous_rows: list[dict]) -> list[dict]:
+    """PAA questions and related searches that are not keywords yet, most repeated first."""
+    found: dict[str, dict] = {}
+    for phrase, source, keyword in _mentions(records):
+        key = normalize_text(phrase)
+        if not key or key in known:
+            continue
+        entry = found.setdefault(key, {"keyword": phrase, "sources": [], "origins": []})
+        if source not in entry["sources"]:
+            entry["sources"].append(source)
+        if keyword not in entry["origins"]:
+            entry["origins"].append(keyword)
+    answered = {normalize_text(row.get("keyword", "")): (row.get("decision") or "").strip() for row in previous_rows}
+    ordered = sorted(found.items(), key=lambda pair: -len(pair[1]["origins"]))
+    return [{"keyword": entry["keyword"], "source": "+".join(entry["sources"]), "seen_in": len(entry["origins"]),
+             "from_keywords": LIST_SEPARATOR.join(entry["origins"][:MAX_SOURCES_LISTED]),
+             "decision": answered.get(key, "")} for key, entry in ordered]
+
+
+def _write_suggestions(niche: Niche, records: list[dict]) -> int:
+    known = {normalize_text(record["keyword"]) for record in records}
+    known |= {normalize_text(row.get("keyword", "")) for row in read_csv(niche.paths.keywords_input)}
+    path = niche.paths.decisions / SUGGESTIONS_FILE
+    rows = suggestion_rows(records, known, read_csv(path))
+    write_csv(path, rows, SUGGESTION_COLUMNS)
+    return len(rows)
+
+
+# ---- reports/<gate>.md
+def _header(niche: Niche, state: dict, target: Target) -> list[str]:
+    estimate = state.get("estimate") or {}
+    limits = niche.thresholds
+    return [
+        f"# {target.title} — {niche.name}",
+        "",
+        f"- تاريخ التشغيل: {state['generated_at'][:10]}",
+        f"- السوق: location_code={state['location_code']} · language_code={state['language_code']} · "
+        f"device={state['device']}",
+        f"- عدد الكلمات: {len(state['records'])}",
+        f"- طلبات DataForSEO الجديدة في آخر تشغيل: {estimate.get('requests', 0)} "
+        f"(تقدير ${estimate.get('usd', 0):.2f}) — المصروف الفعلي في `spend.jsonl`",
+        f"- الحدود المستخدمة: أقل حجم بحث {limits.min_search_volume} · حد التجميع {limits.min_shared_urls} "
+        f"لينكات مشتركة · النوع الغالب ≥ {round(limits.type_dominance_share * 100)}% من الوزن",
+        "",
+    ]
+
+
+def _family(suggestion: str) -> str:
+    if not suggestion:
+        return "(بدون اقتراح: السيرب مش متاح)"
+    return "merge → <page>" if suggestion.startswith("merge") else suggestion
+
+
+def _summary(records: list[dict]) -> list[str]:
+    counts = Counter(_family(record["suggested_decision"]) for record in records)
+    rows = [[f"`{name}`" if name[0] != "(" else name, total] for name, total in counts.most_common()]
+    return ["## ملخص القرارات المقترحة", "", *_table(["القرار المقترح", "عدد الكلمات"], rows), ""]
+
+
+def _attention(records: list[dict]) -> list[str]:
+    rows = []
+    for record in records:
+        found = record["classification"]
+        action = ACTIONS.get(found["status"], "").format(top3=found.get("top3_type") or EMPTY)
+        if not action and "format_split" in record["flags"]:
+            action = f"الفورمات مقسوم ({_shares(found['format_shares'])}): راجِع `content_format`"
+        if action:
+            rows.append([record["keyword"], f"`{found['status']}`", _shares(found["type_shares"]), action])
+    if not rows:
+        return []
+    return ["## محتاج قرارك ✋", "",
+            *_table(["الكلمة", "الحالة", "توزيع الأنواع في التوب 10", "المطلوب"], rows), ""]
+
+
+def _keywords(records: list[dict]) -> list[str]:
+    rows = []
+    for record in records:
+        found = record["classification"]
+        rows.append([
+            record["keyword"], record["input_type"], record["search_volume"], record["keyword_difficulty"],
+            found["content_type"], found["content_format"], found["content_angle"], found["confidence"],
+            found["status"], f"`{record['suggested_decision']}`" if record["suggested_decision"] else EMPTY,
+            LIST_SEPARATOR.join(record["flags"]),
+        ])
+    headers = ["الكلمة", "المدخل", "حجم البحث", "الصعوبة", "النوع", "الفورمات", "الزاوية", "الثقة", "الحالة",
+               "القرار المقترح", "ملاحظات"]
+    return ["## كل الكلمات", "", *_table(headers, rows), "", f"معاني الملاحظات: {FLAG_LEGEND}", ""]
+
+
+def _groups(records: list[dict]) -> list[str]:
+    members: dict[str, list[dict]] = {}
+    for record in records:
+        if record["group"] != record["keyword"]:
+            members.setdefault(record["group"], []).append(record)
+    if not members:
+        return []
+    lines = ["## المجموعات (كل مجموعة = صفحة واحدة)", ""]
+    for head, joined in members.items():
+        listed = "، ".join(f"{m['keyword']} ({m['shared_urls_with_head']} لينكات مشتركة)" for m in joined)
+        lines.append(f"- **{head}** ← {listed}")
+    return [*lines, ""]
+
+
+def _problems(state: dict) -> list[str]:
+    lines = [f"- `{keyword}`: {message}" for keyword, message in (state.get("errors") or {}).items()]
+    lines += [f"- {warning}" for warning in state.get("warnings") or []]
+    return ["## مشاكل في السحب", "", *lines, ""] if lines else []
+
+
+def _next_steps(target: Target, suggestions: int) -> list[str]:
+    lines = [
+        "## الخطوة الجاية ✋ (موافقة بشرية)",
+        "",
+        f"1. افتح `decisions/{target.gate}.csv` وراجِع عمود `decision` لكل كلمة: متعبّي باقتراح السكريبت، "
+        "والكلمات المختلطة فاضية ومستنية قرارك.",
+        "2. لو مش موافق على النوع أو الفورمات، اكتب اختيارك في `final_type` / `final_format` / `final_angle` "
+        "واكتب السبب في `reviewer_notes`.",
+        f"3. القيم المسموحة في `decision`: {ALLOWED_DECISIONS}",
+        f"4. لما تخلص، اكتب بنفسك في Claude Code: `! content-agent approve {target.gate} --by \"اسمك\"`",
+    ]
+    if suggestions:
+        lines.append(
+            f"5. فيه {suggestions} اقتراح كلمات جديدة (PAA / related) في `decisions/{SUGGESTIONS_FILE}`: اكتب `new` "
+            "قدام اللي عايزه، وبعدها `content-agent validate promote-suggestions` وأعد التشغيل."
+        )
+    return [*lines, ""]
+
+
+def render_report(niche: Niche, state: dict, target: Target, suggestions: int = 0) -> str:
+    records = state["records"]
+    parts = [*_header(niche, state, target), *_summary(records), *_attention(records), *_groups(records),
+             *_keywords(records), *_problems(state), *_next_steps(target, suggestions)]
+    return "\n".join(parts)
+
+
+# ---- reports/classification.md
+def _keyword_section(record: dict) -> list[str]:
+    found = record["classification"]
+    kind = found["content_type"] + (f" / {found['content_format']}" if found["content_format"] else "")
+    lines = [
+        f"## {record['keyword']}",
+        "",
+        f"- الحكم: `{kind}` · الثقة {found['confidence']} · الحالة `{found['status']}` · المصدر `{found['source']}` · "
+        f"تاريخ السيرب {found['classified_at']}",
+        f"- النية: {found['intent'] or EMPTY} · الزاوية: {found['content_angle'] or EMPTY}",
+        f"- توزيع الأنواع: {_shares(found['type_shares'])}",
+        f"- توزيع الفورمات: {_shares(found['format_shares'])}",
+        f"- SERP features: {', '.join(found['serp_features']) or EMPTY}",
+        "- الأسباب:",
+        *[f"  - {reason}" for reason in found["reasons"]],
+    ]
+    near = record.get("nearest")
+    if near:
+        lines.append(f"- أقرب كلمة في السيرب: {near['keyword']} ({near['shared_urls']} لينكات مشتركة)")
+    rows = [[r["position"], r["domain"], r["title"], r["content_type"], r["content_format"], r["evidence"],
+             LIST_SEPARATOR.join(r["signals"])] for r in record["results"]]
+    headers = ["#", "الدومين", "العنوان", "النوع", "الفورمات", "قوة الدليل", "الإشارات"]
+    return [*lines, "", *(_table(headers, rows) if rows else []), ""]
+
+
+def render_classification(niche: Niche, state: dict) -> str:
+    """Why every result and every keyword got its label, so a person can check the script."""
+    parts = [
+        f"# أسباب التصنيف (Classification) — {niche.name}",
+        "",
+        "لكل كلمة: الحكم، أسبابه، وتصنيف كل نتيجة في التوب 10 مع الإشارات اللي اتبنى عليها "
+        "(الوزن: المراكز 1-3 ثم 4-6 ثم 7-10).",
+        "",
+    ]
+    for record in state["records"]:
+        parts.extend(_keyword_section(record))
+    return "\n".join(parts)
+
+
+def write_outputs(niche: Niche, state: dict, target: Target) -> None:
+    """Refresh the decision file, the suggestions and both reports from a run's state."""
+    records = state["records"]
+    path = gates.gate_file(niche.paths, target.gate)
+    write_csv(path, decision_rows(records, read_csv(path)), decisions.VALIDATION_COLUMNS)
+    suggestions = _write_suggestions(niche, records) if target.suggestions else 0
+    write_text(niche.paths.reports / target.report, render_report(niche, state, target, suggestions))
+    write_text(niche.paths.reports / target.classification_report, render_classification(niche, state))

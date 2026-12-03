@@ -1,0 +1,188 @@
+"""Paid lookups with a cache in front (plan §9): SERPs, volume/difficulty, page parsing.
+
+Nothing is requested twice inside its cache window, every paid call lands in `spend.jsonl`,
+and the DataForSEO client is only created when something really has to be fetched — a run
+that is fully cached works without credentials.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+
+from contentlib import cache as cache_mod
+from contentlib import costs, spend
+from contentlib.cache import Cache
+from contentlib.config import FETCH_WORKERS
+from contentlib.dfs import DfsClient, DfsError, default_client
+from contentlib.niche import Niche
+from contentlib.serp_parse import slim
+
+ADS_MAX_CHARS = 80
+ADS_MAX_WORDS = 10
+_ADS_FORBIDDEN = re.compile(r"[,!@%^()={};~`<>?\\|]")
+NO_DATA = {"search_volume": None, "keyword_difficulty": None, "intent": None, "source": "none"}
+
+
+def _fold(keyword: str) -> str:
+    return " ".join(keyword.lower().split())
+
+
+def _batches(values: list[str], size: int) -> list[list[str]]:
+    return [values[start:start + size] for start in range(0, len(values), size)]
+
+
+def _ads_eligible(keyword: str) -> bool:
+    return (len(keyword) <= ADS_MAX_CHARS and len(keyword.split()) <= ADS_MAX_WORDS
+            and not _ADS_FORBIDDEN.search(keyword))
+
+
+class Fetcher:
+    def __init__(self, niche: Niche, client_factory: Callable[[], DfsClient] = default_client,
+                 today: str | None = None, workers: int = FETCH_WORKERS) -> None:
+        self.niche = niche
+        self.cache = Cache(niche.paths.serp_cache)
+        self.warnings: list[str] = []
+        self._factory = client_factory
+        self._client_instance: DfsClient | None = None
+        self._today = today
+        self._workers = workers
+
+    def _client(self) -> DfsClient:
+        if self._client_instance is None:
+            self._client_instance = self._factory()
+        return self._client_instance
+
+    # ---- SERPs
+    def _serp_key(self, keyword: str) -> str:
+        n = self.niche
+        return Cache.key(keyword, n.location_code, n.language_code, n.device)
+
+    def serp_entry(self, keyword: str) -> dict | None:
+        ttl = self.niche.thresholds.serp_cache_ttl_days
+        return self.cache.get(cache_mod.SERP, self._serp_key(keyword), ttl, self._today)
+
+    def missing_serps(self, keywords: list[str], refresh: bool = False) -> list[str]:
+        return [k for k in keywords if refresh or self.serp_entry(k) is None]
+
+    def _fetch_one_serp(self, keyword: str) -> tuple[dict | None, float] | DfsError:
+        n = self.niche
+        try:
+            return self._client().serp(keyword, n.location_code, n.language_code, n.device)
+        except DfsError as exc:
+            return exc
+
+    def fetch_serps(self, keywords: list[str], refresh: bool = False) -> tuple[dict[str, dict], dict[str, str]]:
+        """Cache entries (`result`, `fetched_at`) per keyword, and the keywords that failed."""
+        todo = self.missing_serps(keywords, refresh)
+        errors: dict[str, str] = {}
+        if todo:
+            self._client()  # fail early, on the calling thread, when credentials are missing
+            with ThreadPoolExecutor(max_workers=max(1, min(self._workers, len(todo)))) as pool:
+                outcomes = list(pool.map(self._fetch_one_serp, todo))
+            n = self.niche
+            for keyword, outcome in zip(todo, outcomes, strict=True):
+                if isinstance(outcome, DfsError):
+                    errors[keyword] = str(outcome)
+                    continue
+                result, cost = outcome
+                request = {"keyword": keyword, "location_code": n.location_code,
+                           "language_code": n.language_code, "device": n.device}
+                self.cache.put(cache_mod.SERP, self._serp_key(keyword), request, slim(result), cost)
+                spend.record(n.paths.spend, "serp", keyword, cost)
+        entries = {k: self.serp_entry(k) for k in keywords if k not in errors}
+        return {k: entry for k, entry in entries.items() if entry is not None}, errors
+
+    # ---- Volume and difficulty
+    def _overview_key(self, keyword: str) -> str:
+        return Cache.key("overview", keyword, self.niche.location_code, self.niche.language_code)
+
+    def _overview_entry(self, keyword: str) -> dict | None:
+        ttl = self.niche.thresholds.volume_cache_ttl_days
+        return self.cache.get(cache_mod.OVERVIEW, self._overview_key(keyword), ttl, self._today)
+
+    def missing_overview(self, keywords: list[str]) -> list[str]:
+        return [k for k in keywords if self._overview_entry(k) is None]
+
+    def _store_overview(self, keyword: str, metrics: dict) -> None:
+        self.cache.put(cache_mod.OVERVIEW, self._overview_key(keyword), {"keyword": keyword}, metrics, 0)
+
+    def _labs_overview(self, keywords: list[str]) -> dict[str, dict]:
+        n = self.niche
+        found: dict[str, dict] = {}
+        for batch in _batches(keywords, costs.OVERVIEW_BATCH):
+            metrics, cost = self._client().keyword_overview(batch, n.location_code, n.language_code)
+            spend.record(n.paths.spend, "overview", f"{len(batch)} keywords", cost)
+            folded = {_fold(k): v for k, v in metrics.items()}
+            for keyword in batch:
+                row = folded.get(_fold(keyword))
+                if row and row.get("search_volume") is not None:
+                    found[keyword] = {"search_volume": row.get("search_volume"),
+                                      "keyword_difficulty": row.get("keyword_difficulty"),
+                                      "intent": row.get("intent"), "source": "labs"}
+        return found
+
+    def _ads_volumes(self, keywords: list[str]) -> dict[str, dict] | None:
+        """Google Ads volumes for keywords Labs has no data for. None when the lookup failed."""
+        n = self.niche
+        found: dict[str, dict] = {k: dict(NO_DATA) for k in keywords if not _ads_eligible(k)}
+        for batch in _batches([k for k in keywords if _ads_eligible(k)], costs.ADS_VOLUME_BATCH):
+            try:
+                volumes, cost = self._client().ads_search_volume(batch, n.location_code, n.language_code)
+            except DfsError as exc:
+                self.warnings.append(f"Google Ads volume lookup failed ({exc}); those volumes stay unknown")
+                return None
+            spend.record(n.paths.spend, "ads_volume", f"{len(batch)} keywords", cost)
+            for keyword in batch:
+                volume = volumes.get(_fold(keyword))
+                found[keyword] = dict(NO_DATA) if volume is None else {**NO_DATA, "search_volume": volume,
+                                                                        "source": "google_ads"}
+        return found
+
+    def fetch_overview(self, keywords: list[str]) -> dict[str, dict]:
+        """search_volume, keyword_difficulty, intent and source for every keyword."""
+        todo = self.missing_overview(keywords)
+        if todo:
+            from_labs = self._labs_overview(todo)
+            for keyword, metrics in from_labs.items():
+                self._store_overview(keyword, metrics)
+            from_ads = self._ads_volumes([k for k in todo if k not in from_labs])
+            for keyword, metrics in (from_ads or {}).items():
+                self._store_overview(keyword, metrics)
+        entries = {k: self._overview_entry(k) for k in keywords}
+        return {k: (entry["result"] if entry else dict(NO_DATA)) for k, entry in entries.items()}
+
+    # ---- Pages (OnPage content parsing)
+    def _page_entry(self, url: str) -> dict | None:
+        ttl = self.niche.thresholds.serp_cache_ttl_days
+        return self.cache.get(cache_mod.ONPAGE, Cache.key("parse", url), ttl, self._today)
+
+    def missing_pages(self, urls: list[str]) -> list[str]:
+        return [u for u in urls if self._page_entry(u) is None]
+
+    def fetch_page(self, url: str) -> dict | None:
+        """Parsed content of one page (headings and text), or None when it could not be read."""
+        entry = self._page_entry(url)
+        if entry is None:
+            try:
+                item, cost = self._client().content_parsing(url)
+            except DfsError as exc:
+                self.warnings.append(f"could not parse {url} ({exc})")
+                return None
+            entry = self.cache.put(cache_mod.ONPAGE, Cache.key("parse", url), {"url": url}, item, cost)
+            spend.record(self.niche.paths.spend, "content_parsing", url, cost)
+        return entry["result"]
+
+    def page_signals(self, url: str) -> dict | None:
+        """Page-type signals read from this page earlier (see onpage), or None."""
+        ttl = self.niche.thresholds.serp_cache_ttl_days
+        entry = self.cache.get(cache_mod.ONPAGE, Cache.key("signals", url), ttl, self._today)
+        return entry["result"] if entry else None
+
+    def store_page_signals(self, url: str, signals: dict) -> None:
+        self.cache.put(cache_mod.ONPAGE, Cache.key("signals", url), {"url": url}, signals, 0)
+
+    # ---- Cost
+    def estimate(self, keywords: list[str], refresh: bool = False) -> costs.CostPlan:
+        return costs.estimate_validation(len(self.missing_serps(keywords, refresh)),
+                                         len(self.missing_overview(keywords)))

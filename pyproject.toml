@@ -13,7 +13,7 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["plugins/content-agent/scripts/tests"]
-pythonpath = ["plugins/content-agent/scripts"]
+pythonpath = ["plugins/content-agent/scripts", "plugins/content-agent/scripts/tests"]
 addopts = "-q"
 
 [tool.ruff]
