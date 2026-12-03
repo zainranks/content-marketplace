@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "topical-map.schema.json",
+  "title": "Topical Map",
+  "description": "Pillar -> Cluster -> Page tree for one niche. Written only by the content-agent scripts.",
+  "type": "object",
+  "required": ["niche", "updated_at", "pillars"],
+  "additionalProperties": false,
+  "properties": {
+    "niche": {"type": "string", "minLength": 1},
+    "updated_at": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}"},
+    "pillars": {"type": "array", "items": {"$ref": "#/$defs/pillar"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 80},
+    "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}"},
+    "pillar": {
+      "type": "object",
+      "required": ["id", "title", "hub_page", "clusters"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "hub_page": {"$ref": "#/$defs/id"},
+        "clusters": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cluster"}}
+      }
+    },
+    "cluster": {
+      "type": "object",
+      "required": ["id", "pages"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "pages": {"type": "array", "items": {"$ref": "#/$defs/page"}}
+      }
+    },
+    "classification": {
+      "type": "object",
+      "required": [
+        "intent", "content_type", "content_format", "content_angle",
+        "confidence", "serp_features", "classified_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "intent": {"enum": ["informational", "commercial", "transactional", "navigational"]},
+        "content_type": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "content_format": {"type": ["string", "null"]},
+        "content_angle": {"type": ["string", "null"]},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "serp_features": {"type": "array", "items": {"type": "string"}},
+        "featured_snippet": {"enum": ["paragraph", "list", "table", "none"]},
+        "classified_at": {"$ref": "#/$defs/date"}
+      }
+    },
+    "history_entry": {
+      "type": "object",
+      "required": ["at", "from", "to", "by"],
+      "additionalProperties": false,
+      "properties": {
+        "at": {"$ref": "#/$defs/date"},
+        "from": {"type": "string"},
+        "to": {"type": "string"},
+        "by": {"type": "string"},
+        "note": {"type": "string"}
+      }
+    },
+    "page": {
+      "type": "object",
+      "required": [
+        "id", "main_keyword", "secondary_keywords", "search_volume", "classification",
+        "priority", "links_to", "status", "url"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": ["string", "null"]},
+        "main_keyword": {"type": "string", "minLength": 1},
+        "secondary_keywords": {"type": "array", "items": {"type": "string"}},
+        "search_volume": {"type": ["integer", "null"], "minimum": 0},
+        "keyword_difficulty": {"type": ["integer", "null"], "minimum": 0, "maximum": 100},
+        "classification": {"$ref": "#/$defs/classification"},
+        "role": {"enum": ["hub", "core", "supporting"]},
+        "priority": {"type": "integer", "minimum": 1},
+        "priority_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "links_to": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "status": {"enum": ["proposed", "planned", "briefed", "written", "published", "needs_rewrite"]},
+        "url": {"type": ["string", "null"]},
+        "existing_url": {"type": ["string", "null"]},
+        "source": {"enum": ["input", "paa", "related", "gap", "manual"]},
+        "notes": {"type": "string"},
+        "history": {"type": "array", "items": {"$ref": "#/$defs/history_entry"}}
+      }
+    }
+  }
+}

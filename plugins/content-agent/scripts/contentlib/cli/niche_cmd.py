@@ -1,0 +1,97 @@
+"""`niche init` (create a niche folder from the template) and `niche check` (validate niche.md)."""
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict
+from pathlib import Path
+
+from contentlib.cli.common import emit, emit_json, niche_from_args, split_csv_arg
+from contentlib.errors import UserFixableError
+from contentlib.niche import NICHE_FILE, NichePaths, load_niche
+from contentlib.store import write_csv, write_text
+from contentlib.textutils import host_of
+
+TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
+NICHE_SUBFOLDERS = (
+    "decisions", "reports", "runs", "briefs", "drafts", "reviews", "exports",
+    "serp-cache", "sources", "formats",
+)
+KEYWORD_INPUT_FIELDS = ["keyword", "type", "notes"]
+NICHE_GITIGNORE = "*.tmp\n.DS_Store\n"
+
+
+def _yaml_list(values: list[str]) -> str:
+    return "[" + ", ".join(values) + "]"
+
+
+def _init(args: argparse.Namespace) -> int:
+    root = Path(args.dir)
+    paths = NichePaths(root)
+    if paths.niche_file.exists():
+        raise UserFixableError(f"{paths.niche_file} already exists; edit it instead of running init again")
+    supported = split_csv_arg(args.supported_types) or ["blog_post", "hub"]
+    replacements = {
+        "{{name}}": args.name,
+        "{{domain}}": host_of(args.domain),
+        "{{language_code}}": args.language,
+        "{{location_code}}": str(args.location),
+        "{{supported_types}}": _yaml_list(supported),
+        "{{competitors}}": _yaml_list([host_of(c) for c in split_csv_arg(args.competitors)]),
+    }
+    text = (TEMPLATES / NICHE_FILE).read_text(encoding="utf-8")
+    for placeholder, value in replacements.items():
+        text = text.replace(placeholder, value)
+    for sub in NICHE_SUBFOLDERS:
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    write_text(paths.niche_file, text)
+    if not paths.keywords_input.exists():
+        write_csv(paths.keywords_input, [], KEYWORD_INPUT_FIELDS)
+    if not (root / ".gitignore").exists():
+        write_text(root / ".gitignore", NICHE_GITIGNORE)
+    niche = load_niche(root)
+    emit(f"Created niche '{niche.name}' in {root}")
+    emit(f"Next: fill the prose sections of {NICHE_FILE}, then add keywords to {paths.keywords_input.name}")
+    return 0
+
+
+def _check(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    summary = {
+        "name": niche.name, "domain": niche.domain, "language_code": niche.language_code,
+        "location_code": niche.location_code, "device": niche.device,
+        "default_content_type": niche.default_content_type,
+        "supported_types": list(niche.supported_types),
+        "custom_types": [c.id for c in niche.custom_types],
+        "competitors": list(niche.competitors),
+        "thresholds": asdict(niche.thresholds),
+        "empty_sections": [name for name, body in niche.sections.items() if not body.strip()],
+        "fact_check_configured": bool(niche.fact_check),
+    }
+    if args.json:
+        emit_json(summary)
+        return 0
+    emit(f"niche.md is valid: {niche.name} ({niche.domain}, {niche.language_code}/{niche.location_code})")
+    emit(f"Supported types: {', '.join(niche.supported_types)}")
+    emit(f"Competitors: {', '.join(niche.competitors) or 'none yet'}")
+    if summary["empty_sections"]:
+        emit(f"Sections still empty: {', '.join(summary['empty_sections'])}")
+    return 0
+
+
+def register(subparsers: argparse._SubParsersAction) -> None:
+    niche = subparsers.add_parser("niche", help="create or check a niche folder")
+    actions = niche.add_subparsers(dest="niche_action", metavar="<action>")
+
+    init = actions.add_parser("init", help="create a new niche folder from the template")
+    init.add_argument("--dir", required=True, help="folder to create")
+    init.add_argument("--name", required=True)
+    init.add_argument("--domain", required=True)
+    init.add_argument("--language", required=True, help="DataForSEO language code, e.g. ar")
+    init.add_argument("--location", required=True, type=int, help="DataForSEO location code, e.g. 2818")
+    init.add_argument("--supported-types", help="comma-separated content types the site can build")
+    init.add_argument("--competitors", help="comma-separated competitor domains")
+    init.set_defaults(handler=_init)
+
+    check = actions.add_parser("check", help="validate niche.md and show the loaded configuration")
+    check.add_argument("--json", action="store_true")
+    check.set_defaults(handler=_check)

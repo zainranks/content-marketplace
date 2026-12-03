@@ -1,0 +1,93 @@
+"""Human approval gates (the ✋ steps in the plan).
+
+An approval is tied to the exact content of the file that was approved: if the decision file
+changes afterwards, the approval no longer counts and the next stage refuses to run.
+"""
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from pathlib import Path
+
+from contentlib.errors import GateNotApproved, UserFixableError
+from contentlib.niche import Niche, NichePaths
+from contentlib.store import now_iso, read_json, write_json
+
+FILE_GATES = ("validation", "map", "gap")
+BRIEF_PREFIX = "brief:"
+
+# gate name (the part before ':') -> check that raises UserFixableError when the file is not
+# ready to be approved. Owners register theirs when their command module is imported.
+_PRECHECKS: dict[str, Callable[[Niche, str], None]] = {}
+
+
+def register_precheck(gate_name: str, check: Callable[[Niche, str], None]) -> None:
+    _PRECHECKS[gate_name] = check
+
+
+def run_precheck(niche: Niche, gate: str) -> None:
+    check = _PRECHECKS.get(gate.split(":", 1)[0])
+    if check is not None:
+        check(niche, gate)
+
+
+def gate_file(paths: NichePaths, gate: str) -> Path:
+    """The file a human approves for this gate."""
+    if gate in FILE_GATES:
+        return paths.decisions / f"{gate}.csv"
+    if gate.startswith(BRIEF_PREFIX) and gate[len(BRIEF_PREFIX):]:
+        return paths.brief_json(gate[len(BRIEF_PREFIX):])
+    raise UserFixableError(
+        f"Unknown gate '{gate}'. Use one of: {', '.join(FILE_GATES)}, or brief:<page-id>"
+    )
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _records(paths: NichePaths) -> dict:
+    return read_json(paths.approvals, default={}) or {}
+
+
+def approve(paths: NichePaths, gate: str, by: str, note: str = "") -> dict:
+    target = gate_file(paths, gate)
+    if not by or not by.strip():
+        raise UserFixableError("An approval needs the approver's name: pass --by \"<name>\"")
+    if not target.exists():
+        raise UserFixableError(f"Nothing to approve for '{gate}': {target.name} does not exist yet")
+    record = {"by": by.strip(), "at": now_iso(), "note": note, "file": target.name, "sha256": _digest(target)}
+    write_json(paths.approvals, {**_records(paths), gate: record})
+    return record
+
+
+def approval(paths: NichePaths, gate: str) -> dict | None:
+    """The approval record, or None when there is none or the approved file changed since."""
+    target = gate_file(paths, gate)
+    record = _records(paths).get(gate)
+    if not record or not target.exists() or record.get("sha256") != _digest(target):
+        return None
+    return record
+
+
+def require(paths: NichePaths, gate: str) -> None:
+    if approval(paths, gate) is None:
+        target = gate_file(paths, gate)
+        raise GateNotApproved(
+            f"The '{gate}' gate is not approved (or {target.name} changed after approval). "
+            f"A human must review {target.name}, then run: content-agent approve {gate} --by \"<name>\""
+        )
+
+
+def revoke(paths: NichePaths, gate: str) -> None:
+    gate_file(paths, gate)
+    write_json(paths.approvals, {name: rec for name, rec in _records(paths).items() if name != gate})
+
+
+def all_approvals(paths: NichePaths) -> dict:
+    """Current state of every gate: the valid record, or None."""
+    state: dict[str, dict | None] = {gate: approval(paths, gate) for gate in FILE_GATES}
+    for gate in _records(paths):
+        if gate.startswith(BRIEF_PREFIX):
+            state[gate] = approval(paths, gate)
+    return state

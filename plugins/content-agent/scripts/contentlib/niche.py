@@ -1,0 +1,262 @@
+"""Load a niche folder: niche.md front matter is the machine-readable config, its body is the
+prose (audience, tone, rules) the writing and review agents read."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from contentlib import taxonomy as tx
+from contentlib.config import DEFAULT_DEVICE, Thresholds
+from contentlib.errors import UserFixableError
+from contentlib.store import split_front_matter
+from contentlib.textutils import host_of
+
+NICHE_FILE = "niche.md"
+REQUIRED_FIELDS = ("name", "domain", "language_code", "location_code")
+DEVICES = ("mobile", "desktop")
+_TYPE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
+_SECTION = re.compile(r"^##\s+(.+?)\s*$", re.M)
+
+
+@dataclass(frozen=True)
+class CustomType:
+    """A page type that exists only in this niche (for example text_page for a Quran site)."""
+
+    id: str
+    label: str
+    intent: str
+    title_patterns: tuple[str, ...]
+    url_patterns: tuple[str, ...]
+    domains: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NichePaths:
+    root: Path
+
+    @property
+    def niche_file(self) -> Path:
+        return self.root / NICHE_FILE
+
+    @property
+    def keywords_input(self) -> Path:
+        return self.root / "keywords-input.csv"
+
+    @property
+    def topical_map(self) -> Path:
+        return self.root / "topical-map.json"
+
+    @property
+    def inventory(self) -> Path:
+        return self.root / "inventory.csv"
+
+    @property
+    def spend(self) -> Path:
+        return self.root / "spend.jsonl"
+
+    @property
+    def serp_cache(self) -> Path:
+        return self.root / "serp-cache"
+
+    @property
+    def decisions(self) -> Path:
+        return self.root / "decisions"
+
+    @property
+    def reports(self) -> Path:
+        return self.root / "reports"
+
+    @property
+    def runs(self) -> Path:
+        return self.root / "runs"
+
+    @property
+    def briefs(self) -> Path:
+        return self.root / "briefs"
+
+    @property
+    def drafts(self) -> Path:
+        return self.root / "drafts"
+
+    @property
+    def reviews(self) -> Path:
+        return self.root / "reviews"
+
+    @property
+    def exports(self) -> Path:
+        return self.root / "exports"
+
+    @property
+    def sources(self) -> Path:
+        return self.root / "sources"
+
+    @property
+    def formats(self) -> Path:
+        return self.root / "formats"
+
+    @property
+    def approvals(self) -> Path:
+        return self.decisions / "approvals.json"
+
+    def brief_json(self, page_id: str) -> Path:
+        return self.briefs / f"{page_id}.brief.json"
+
+    def brief_md(self, page_id: str) -> Path:
+        return self.briefs / f"{page_id}.md"
+
+    def brief_data(self, page_id: str) -> Path:
+        return self.briefs / f"{page_id}.data.json"
+
+    def draft(self, page_id: str) -> Path:
+        return self.drafts / f"{page_id}.md"
+
+    def review_json(self, page_id: str) -> Path:
+        return self.reviews / f"{page_id}.json"
+
+    def review_md(self, page_id: str) -> Path:
+        return self.reviews / f"{page_id}.md"
+
+    def judgments(self, page_id: str) -> Path:
+        return self.reviews / f"{page_id}.judgments.json"
+
+
+@dataclass(frozen=True)
+class Niche:
+    paths: NichePaths
+    name: str
+    domain: str
+    language_code: str
+    location_code: int
+    device: str
+    default_content_type: str
+    supported_types: tuple[str, ...]
+    custom_types: tuple[CustomType, ...]
+    competitors: tuple[str, ...]
+    brand_terms: tuple[str, ...]
+    thresholds: Thresholds
+    fact_check: dict
+    body: str
+    sections: dict[str, str]
+
+    @property
+    def root(self) -> Path:
+        return self.paths.root
+
+    @property
+    def custom_intents(self) -> dict[str, str]:
+        return {c.id: c.intent for c in self.custom_types}
+
+    @property
+    def known_types(self) -> set[str]:
+        """Every page type that may appear in this niche's files: built-in plus custom."""
+        return {*tx.CONTENT_TYPES, *(c.id for c in self.custom_types)}
+
+    def supports(self, content_type: str) -> bool:
+        return content_type in self.supported_types
+
+
+def find_niche_root(start: Path) -> Path:
+    """The nearest folder at or above `start` that holds niche.md."""
+    start = start.resolve()
+    for folder in (start, *start.parents):
+        if (folder / NICHE_FILE).exists():
+            return folder
+    raise UserFixableError(
+        f"No {NICHE_FILE} found in {start} or any parent folder. Run this inside a niche folder "
+        "(create one with the setup-niche skill) or pass --niche <folder>."
+    )
+
+
+def load_niche(root: Path) -> Niche:
+    paths = NichePaths(Path(root))
+    if not paths.niche_file.exists():
+        raise UserFixableError(f"{paths.niche_file} does not exist")
+    meta, body = split_front_matter(paths.niche_file.read_text(encoding="utf-8"), NICHE_FILE)
+    missing = [f for f in REQUIRED_FIELDS if meta.get(f) in (None, "")]
+    if missing:
+        raise UserFixableError(f"{NICHE_FILE} is missing required field(s): {', '.join(missing)}")
+    custom_types = tuple(_custom_type(raw) for raw in _as_list(meta.get("custom_types"), "custom_types"))
+    known_types = set(tx.CONTENT_TYPES) | {c.id for c in custom_types}
+    supported = tuple(_as_list(meta.get("supported_types"), "supported_types")) or ("blog_post", "hub")
+    unknown = [t for t in supported if t not in known_types]
+    if unknown:
+        raise UserFixableError(
+            f"{NICHE_FILE}: unknown supported_types {', '.join(unknown)}. "
+            f"Use built-in types ({', '.join(tx.CONTENT_TYPES)}) or define them under custom_types."
+        )
+    default_type = str(meta.get("default_content_type") or "blog_post")
+    if default_type not in known_types:
+        raise UserFixableError(f"{NICHE_FILE}: default_content_type '{default_type}' is not a known type")
+    return Niche(
+        paths=paths,
+        name=str(meta["name"]),
+        domain=host_of(str(meta["domain"])),
+        language_code=str(meta["language_code"]),
+        location_code=_location_code(meta["location_code"]),
+        device=_device(meta.get("device")),
+        default_content_type=default_type,
+        supported_types=supported,
+        custom_types=custom_types,
+        competitors=tuple(host_of(str(c)) for c in _as_list(meta.get("competitors"), "competitors")),
+        brand_terms=tuple(str(t) for t in _as_list(meta.get("brand_terms"), "brand_terms")),
+        thresholds=Thresholds.from_mapping(meta.get("thresholds")),
+        fact_check=meta.get("fact_check") or {},
+        body=body,
+        sections=_sections(body),
+    )
+
+
+def _as_list(value: object, field: str) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise UserFixableError(f"{NICHE_FILE}: {field} must be a list")
+    return value
+
+
+def _location_code(value: object) -> int:
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError) as exc:
+        raise UserFixableError(
+            f"{NICHE_FILE}: location_code must be a DataForSEO location number (e.g. 2818 for Egypt), got {value!r}"
+        ) from exc
+
+
+def _device(value: object) -> str:
+    device = str(value or DEFAULT_DEVICE)
+    if device not in DEVICES:
+        raise UserFixableError(f"{NICHE_FILE}: device must be one of {', '.join(DEVICES)}, got '{device}'")
+    return device
+
+
+def _custom_type(raw: object) -> CustomType:
+    if not isinstance(raw, dict) or not raw.get("id"):
+        raise UserFixableError(f"{NICHE_FILE}: every custom_types entry needs an id")
+    type_id = str(raw["id"])
+    if not _TYPE_ID.match(type_id) or type_id in tx.CONTENT_TYPES + tx.OBSERVED_ONLY_TYPES:
+        raise UserFixableError(
+            f"{NICHE_FILE}: custom type id '{type_id}' must be lowercase_with_underscores and not a built-in type"
+        )
+    intent = str(raw.get("intent") or "informational")
+    if intent not in tx.INTENTS:
+        raise UserFixableError(f"{NICHE_FILE}: custom type '{type_id}' has unknown intent '{intent}'")
+    return CustomType(
+        id=type_id,
+        label=str(raw.get("label") or type_id),
+        intent=intent,
+        title_patterns=tuple(str(p) for p in _as_list(raw.get("title_patterns"), "title_patterns")),
+        url_patterns=tuple(str(p) for p in _as_list(raw.get("url_patterns"), "url_patterns")),
+        domains=tuple(host_of(str(d)) for d in _as_list(raw.get("domains"), "domains")),
+    )
+
+
+def _sections(body: str) -> dict[str, str]:
+    """Body text keyed by its '## ' headings."""
+    matches = list(_SECTION.finditer(body))
+    sections = {}
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(body)
+        sections[match.group(1)] = body[match.end():end].strip()
+    return sections

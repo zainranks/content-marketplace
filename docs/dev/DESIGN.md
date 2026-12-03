@@ -1,0 +1,394 @@
+# content-agent — design contract
+
+This is the working contract for everyone (human or agent) who writes code in this repo.
+`PLAN.md` is the product spec (what and why). This file is the engineering contract (how):
+layout, conventions, data formats, the CLI, and who owns which module. If code and this file
+disagree, fix one of them in the same change.
+
+## 1. Layout
+
+```
+content-marketplace/
+├── .claude-plugin/marketplace.json
+├── PLAN.md                      product spec
+├── docs/                        team docs (Arabic) + docs/dev (this file)
+├── examples/<niche>/            demo niche folders (data only)
+├── pyproject.toml               dev environment: uv, pytest, ruff
+└── plugins/content-agent/
+    ├── .claude-plugin/plugin.json
+    ├── .mcp.json                DataForSEO MCP server (credentials from env vars)
+    ├── bin/content-agent        wrapper: uv run --script scripts/content.py "$@"
+    ├── hooks/                   hooks.json + guard.py (protects the map and the approvals)
+    ├── agents/                  seo-researcher, content-writer, content-reviewer, fact-checker
+    ├── skills/<skill>/SKILL.md  (+ scripts/, references/)
+    ├── templates/               niche.md, brief.md, topical-map.schema.json
+    └── scripts/
+        ├── content.py           CLI entry (PEP 723 inline deps)
+        ├── contentlib/          the library (all logic lives here)
+        │   └── cli/<group>_cmd.py   one file per command group, `register(subparsers)`
+        └── tests/test_*.py
+```
+
+Rule from the plan: **nothing niche-specific inside the plugin.** Niche words, patterns,
+corpora and custom page types live in the niche folder (`niche.md`, `formats/`, `sources/`).
+
+## 2. Conventions (binding)
+
+- Python ≥ 3.10, `from __future__ import annotations`, type hints on every signature.
+- Value objects are frozen dataclasses. JSON documents are plain dicts; functions return a
+  **new** dict/list, they never mutate their inputs.
+- Functions < 50 lines, files 200–400 lines (800 max), nesting ≤ 4. No magic numbers: shared
+  constants go in `contentlib/config.py`, module-local ones at the top of the module.
+- **No `print()`**. CLI output goes through `contentlib.cli.common.emit / emit_json / warn`.
+- **Static imports only.** Never load a module by a computed name at runtime; write a normal
+  `import` statement at the top of the file.
+- Errors: raise `UserFixableError` (exit 2) with a message that says how to fix the input;
+  `ApprovalRequired` (3) for paid runs above the threshold; `AccountError` (4);
+  `GateNotApproved` (5). Never swallow exceptions silently. `cli/main.py` turns any
+  `ContentError` into `ERROR: <message>` on stderr + its exit code.
+- External data (CSV rows, JSON files, API responses, YAML) is validated where it enters.
+- No network in tests. DataForSEO goes through `DfsClient(transport)`; tests pass a fake
+  transport or a fake client object. Page fetches go through an injectable callable.
+- No secrets in the repo. Credentials come from env vars (`dfs.load_credentials`).
+- TDD: write the test, watch it fail, implement, watch it pass. Tests live in
+  `plugins/content-agent/scripts/tests/test_<module>.py`. Run with `uv run pytest <file>`;
+  lint with `uv run ruff check <files>` (line length 120).
+- Languages: CLI messages (stdout/stderr) are English — agents relay them. Human-facing
+  files (`reports/*.md`, `briefs/<id>.md`, `reviews/<id>.review.md`) are Arabic in the style
+  of PLAN.md, keeping technical tokens in English (decision values, type/format ids, column
+  names). CSV headers are English.
+- CSV files are written with `store.write_csv` (UTF-8 with BOM so Excel opens Arabic right).
+
+## 3. Core library (already written — read the source before using it)
+
+| Module | What it gives you |
+| --- | --- |
+| `errors` | `ContentError`, `UserFixableError`, `ApprovalRequired`, `AccountError`, `GateNotApproved` |
+| `taxonomy` | `INTENTS`, `CONTENT_TYPES`, `OBSERVED_ONLY_TYPES`, `CONTENT_FORMATS`, `DEFAULT_FORMAT`, `TYPES_WITH_FORMATS`, `STATUSES`, `STATUS_TRANSITIONS`, `PAGE_ROLES`, `intent_for()` |
+| `config` | shared constants + `Thresholds` (frozen; overridable from `niche.md`) |
+| `store` | `now_iso`, `today_iso`, `days_since`, `read_text/write_text` (atomic), `read_json/write_json`, `read_csv/write_csv`, `append_jsonl/read_jsonl`, `split_front_matter` |
+| `textutils` | `normalize_text`, `tokens`, `content_tokens`, `stem`, `word_count`, `phrase_match` (`exact`/`partial`/`none`), `similarity`, `slugify_ascii`, `normalize_url`, `host_of`, `registered_domain`, `is_arabic` |
+| `niche` | `load_niche(root) -> Niche`, `find_niche_root`, `NichePaths` (every file location) |
+| `dfs` | `DfsClient` (serp, keyword_overview, ads_search_volume, ranked_keywords, domain_gap, content_parsing, balance, labs_languages), `default_client()` |
+| `cache` | `Cache(root).get/put/key` with TTL (kinds: serp, overview, onpage, labs) |
+| `spend` | `record()`, `summary()` on `spend.jsonl` |
+| `costs` | `CostPlan`, `estimate_*`, `ensure_approved(plan, approved, threshold)` |
+| `mapio` | `load_map`, `save_map`, `validate_map`, `iter_pages`, `find_page`, `update_page`, `set_status` (transition machine + history) |
+| `gates` | `approve`, `approval`, `require`, `all_approvals`, `register_precheck`, `run_precheck` |
+| `decisions` | decision tokens, validation CSV parsing, `approved_pages(niche)` |
+| `draftfmt` | draft conventions: `page:` links and section markers |
+| `cli.common` | `emit`, `emit_json`, `warn`, `niche_from_args`, `split_csv_arg` |
+
+`NichePaths` is the only place that knows file locations. Add a property there instead of
+building paths by hand.
+
+## 4. The niche folder (data)
+
+```
+<niche>/
+  niche.md                       config (YAML front matter) + writing rules (markdown sections)
+  keywords-input.csv             keyword,type(main|secondary),notes
+  inventory.csv                  existing site pages: url,slug,title,lastmod
+  topical-map.json               written ONLY by the CLI (map build / set-status / gap promote)
+  spend.jsonl                    one line per paid API call
+  serp-cache/<kind>/<key>.json
+  formats/<id>.md                niche-specific format templates (same file format as the plugin's)
+  sources/                       fact-check corpora
+  decisions/validation.csv       human gate "validation"
+  decisions/suggestions.csv      PAA / related suggestions
+  decisions/map.csv              human gate "map"
+  decisions/gap.csv              human gate "gap"
+  decisions/calibration.csv      manual labels for the calibration (plan §5.7)
+  decisions/approvals.json       written ONLY by `approve` (run by a human)
+  runs/validation/records.json   machine state of the last validation run
+  runs/validation/overrides.json agent/human classification overrides
+  runs/gap/records.json
+  runs/calibration/result.json
+  reports/validation.md · classification.md · calibration.md · gap.md · coverage.md
+  briefs/<id>.data.json · <id>.brief.json · <id>.md
+  drafts/<id>.md
+  reviews/<id>.review.json · <id>.judgments.json · <id>.review.md
+  exports/<id>.md
+```
+
+## 5. Data contracts
+
+### 5.1 Validation record (`runs/validation/records.json`)
+
+```json
+{"generated_at": "2026-12-03T10:00:00", "location_code": 2818, "language_code": "ar", "device": "mobile",
+ "records": [{
+   "keyword": "فضل سورة الملك", "input_type": "main", "notes": "",
+   "search_volume": 5400, "keyword_difficulty": 12, "dfs_intent": "informational",
+   "classification": {
+     "intent": "informational", "content_type": "blog_post", "content_format": "guide",
+     "content_angle": null, "confidence": 0.72,
+     "status": "clear",
+     "type_shares": {"blog_post": 0.72, "video": 0.16}, "format_shares": {"guide": 0.8},
+     "alternatives": [], "top3_type": "blog_post", "low_evidence_share": 0.1,
+     "serp_features": ["people_also_ask", "featured_snippet_paragraph"],
+     "featured_snippet": "paragraph", "classified_at": "2026-12-03",
+     "source": "script", "reasons": ["blog_post holds 72% of the weighted top 10"]},
+   "results": [{"position": 1, "url": "https://…", "domain": "…", "title": "…",
+                "content_type": "blog_post", "content_format": "guide", "evidence": "strong",
+                "signals": ["url:/blog/", "title:دليل"]}],
+   "paa": ["…"], "related": ["…"],
+   "group": "فضل سورة الملك", "shared_urls_with_head": 10,
+   "nearest": {"keyword": "…", "shared_urls": 7},
+   "fit": true, "flags": [], "suggested_decision": "keep"}]}
+```
+
+- `input_type`: `main` | `secondary` | `paa` | `related` | `gap` | `manual`.
+- `classification.status`: `clear` (a type holds ≥ `type_dominance_share`) · `mixed_two` (no
+  winner, top two types together > `two_type_mixed_share`) · `mixed` · `uncertain` (too much
+  low-evidence weight) · `no_serp`.
+- `classification.source`: `script` | `onpage` | `agent` | `human`.
+- `featured_snippet`: `paragraph` | `list` | `table` | `null`.
+
+### 5.2 Decisions (`decisions/validation.csv`, `decisions/gap.csv`)
+
+Columns (`decisions.VALIDATION_COLUMNS`): `keyword, input_type, search_volume,
+keyword_difficulty, intent, content_type, content_format, content_angle, confidence, status,
+group, shared_urls_with_head, flags, suggested_decision, decision, final_type, final_format,
+final_angle, reviewer_notes`. Gap files add `competitors, best_rank, pillar_id, cluster_id`.
+
+The human fills `decision` (prefilled with the suggestion, except for mixed rows) and, when
+they disagree with the script, `final_type / final_format / final_angle`.
+
+Decision values (plan §4-B), parsed by `decisions.parse_decision`:
+
+| Token in the CSV | kind | Meaning |
+| --- | --- | --- |
+| `keep` | `keep` | a page of its own (it was a main keyword) |
+| `merge → <keyword>` (also `merge -> x`, `merge: x`) | `merge` | secondary keyword of that page |
+| `separate page` | `separate` | came in as secondary, the SERP says it needs its own page |
+| `different page type` | `different_type` | own page, but not the niche's default type |
+| `not a fit` | `not_fit` | the site cannot build this page type |
+| `drop (no volume)` / `drop (wrong intent)` | `drop` | out |
+| `new` | `new` | suggestions only: add to `keywords-input.csv` |
+| `mixed → ✋` | — | suggestion only; a human must replace it before approval |
+
+Page-creating kinds: `keep`, `separate`, `different_type` (`decisions.PAGE_KINDS`).
+
+`decisions.approved_pages(niche, gate="validation") -> list[dict]` resolves the approved file
+into page plans (merges folded into `secondary_keywords`, human `final_*` applied):
+
+```python
+{"main_keyword": str, "secondary_keywords": [str], "search_volume": int | None,
+ "keyword_difficulty": int | None, "source": "input" | "paa" | "related" | "gap" | "manual",
+ "notes": str,
+ "classification": {"intent", "content_type", "content_format", "content_angle", "confidence",
+                    "serp_features", "featured_snippet", "classified_at"}}
+```
+
+It calls `gates.require` first, so it raises `GateNotApproved` when the file is not approved.
+
+### 5.3 Topical map
+
+`templates/topical-map.schema.json` is the contract (plan §6 + `role`, `priority_score`,
+`existing_url`, `source`, `notes`, `history`, `keyword_difficulty`, `title`). Statuses and
+allowed moves are in `taxonomy.STATUS_TRANSITIONS`. Only `mapio.save_map` writes the file.
+
+`decisions/map.csv` (human gate "map"), one row per page:
+`page_id, main_keyword, secondary_keywords, search_volume, keyword_difficulty, content_type,
+content_format, content_angle, intent, confidence, pillar_id, pillar_title, cluster_id,
+cluster_title, role, related_pages, existing_url, source, notes, decision`.
+List cells use ` | ` as the separator. `role` ∈ `hub | core | supporting`; exactly one `hub`
+row per pillar. `decision` ∈ `keep | drop`.
+
+### 5.4 Format template (`formats/<id>.md`)
+
+Lookup order for a page: `<niche>/formats/<id>.md`, `<niche>/formats/<id with hyphens>.md`,
+then the plugin's `skills/write-content/references/formats/<id with hyphens>.md`.
+The id is the page's `content_format` when its type is in `TYPES_WITH_FORMATS` (blog_post),
+otherwise its `content_type` (`service_page`, `hub`, a custom type such as `text_page`).
+
+```markdown
+---
+id: how_to
+label: هاو تو (طريقة / خطوات)
+snippet_target: list            # paragraph | list | table | none (used when the SERP shows no snippet)
+sections:                       # in the required order
+  - id: quick_answer
+    label: إجابة سريعة
+    required: true
+    placement: intro            # intro = before the first H2 · body = its own H2 section
+    checks:
+      - {type: max_words, value: 80}
+  - id: steps
+    label: خطوات مرقمة
+    required: true
+    placement: body
+    checks:
+      - {type: min_numbered_items, value: 3}
+document_checks:
+  - {type: min_h2, value: 3}
+---
+Prose for the writer: what each section must do, how the intro is shaped, the snippet target.
+```
+
+Check types: `max_words`, `min_words`, `min_numbered_items` (ordered-list items or numbered
+sub-headings), `min_subheadings`, `has_table`, `has_list`, `has_ordered_list`, `has_cta`
+(a link or one of the niche CTA phrases), `min_h2` (document level), `intro_words`
+(`{type: intro_words, min: 40, max: 60}`), `min_items_same_structure`.
+
+### 5.5 Draft (`drafts/<id>.md`)
+
+```markdown
+---
+page_id: fadl-surah-al-mulk
+title: "فضل سورة الملك: …"
+meta_title: "…"
+meta_description: "…"
+---
+# فضل سورة الملك: …
+
+Intro (everything before the first H2).
+
+<!-- section: subtopics -->
+## Heading
+Text with an internal link: [تفسير سورة الملك](page:tafsir-surah-al-mulk)
+```
+
+- Internal links to map pages use `page:<page-id>` as the target (`draftfmt.PAGE_LINK`).
+  `export` turns them into real URLs once the target is published.
+- A body section of the format is marked with `<!-- section: <id> -->` on the line before its
+  heading (`draftfmt.SECTION_MARKER`). Markers are invisible when rendered and are removed by
+  `export`. A missing marker falls back to matching the brief's outline heading text.
+
+### 5.6 Brief (`briefs/<id>.brief.json` is the source of truth; `<id>.md` is rendered)
+
+```json
+{"page_id": "fadl-surah-al-mulk", "title": "…", "meta_title": "…", "meta_description": "…",
+ "main_keyword": "…", "secondary_keywords": ["…"],
+ "classification": {"intent": "informational", "content_type": "blog_post",
+                    "content_format": "guide", "content_angle": null, "confidence": 0.72},
+ "format_id": "guide",
+ "featured_snippet_target": "paragraph",
+ "target_length": {"min_words": 1200, "max_words": 1800},
+ "audience": "…", "information_gain": "…", "cta": "…",
+ "outline": [{"level": 2, "text": "…", "section": "subtopics", "notes": "…"}],
+ "must_cover": {
+   "subtopics": [{"id": "st1", "label": "…", "terms": ["…"]}],
+   "entities": [{"id": "en1", "label": "…", "terms": ["…", "spelling variant"]}],
+   "questions": [{"id": "q1", "text": "…"}]},
+ "internal_links": [{"target": "tafsir-surah-al-mulk", "anchor_hint": "…"}],
+ "sources": ["…"], "forbidden": ["…"],
+ "serp_references": [{"position": 1, "url": "…", "title": "…", "content_type": "…", "content_format": "…"}],
+ "answers": [{"question": "…", "answer": "…"}],
+ "created_at": "2026-12-03"}
+```
+
+`featured_snippet_target` ∈ `paragraph | list | table | none`. `information_gain` is mandatory.
+`briefs/<id>.data.json` is the script's research (SERP, headings, terms, links, format
+sections) that the agent curates into the brief.
+
+### 5.7 Review (`reviews/<id>.review.json`, `reviews/<id>.judgments.json`)
+
+`review run` writes the deterministic part and lists what needs a judgment:
+
+```json
+{"page_id": "…", "round": 1, "draft_sha256": "…", "ran_at": "…",
+ "checks": [{"id": "semantic_coverage", "label": "Semantic Coverage", "status": "fail",
+             "score": 0.78, "threshold": 0.85, "details": ["…"], "missing": ["st3: …"]}],
+ "needs_judgment": [{"id": "st3", "kind": "subtopic", "label": "…"}],
+ "verdict": "pending", "history": []}
+```
+
+Check ids and Arabic labels (the plan's table, in this order):
+`format_structure` هيكل الفورمات · `semantic_coverage` Semantic Coverage ·
+`paa_questions` أسئلة PAA المختارة · `featured_snippet` استهداف الـ Featured Snippet ·
+`internal_links` اللينكات الداخلية · `niche_rules` قواعد النيتش ·
+`information_gain` Information Gain موجود ·
+`main_keyword_placement` الكيوورد الأساسية في العنوان/المقدمة/H2.
+Extra checks: `fact_check` صحة المعلومات · `over_optimization` حشو الكيوورد · `meta` الميتا
+(warning only).
+Check `status`: `pass | fail | warn | needs_judgment`. Verdict: `pending | pass | revise | escalate`.
+
+The reviewer agent answers in `reviews/<id>.judgments.json`:
+
+```json
+{"draft_sha256": "…",
+ "items": [{"id": "st3", "covered": true, "evidence": "an exact quote from the draft"}],
+ "niche_rules": {"checked": ["…"], "violations": [{"rule": "…", "evidence": "quote", "fix": "…"}]},
+ "information_gain": {"present": true, "evidence": "quote"},
+ "language": {"issues": [{"evidence": "quote", "problem": "…", "fix": "…"}]},
+ "fact_check": {"issues": [{"claim": "quote", "problem": "…", "severity": "error"}]}}
+```
+
+`review finalize` trusts a judgment only when its `evidence` quote really is in the draft
+(normalized containment, at least `EVIDENCE_MIN_WORDS` words) and the hash matches the draft.
+Entities are script-only (a term must match). Sub-topics and questions can be covered by a
+verified judgment. Pass → map status `written`. A failed round returns the exact list of
+what is missing; after `max_review_rounds` failed rounds the verdict is `escalate`.
+
+### 5.8 Fact check (`niche.md` front matter → `fact_check`)
+
+```yaml
+fact_check:
+  corpora:
+    - id: quran
+      file: sources/quran-simple-clean.txt      # one unit per line: <key>|<unit>|<text>
+      quote_pattern: "﴿(?P<text>[^﴾]+)﴾"         # how a quote looks in a draft
+      citation_pattern: "\\[(?P<name>[^:\\]]+):\\s*(?P<ref>[0-9٠-٩\\-–، ,]+)\\]"
+      names_file: sources/surah-names.csv        # name,key
+      require_citation: true
+  rules:
+    - id: hadith-source
+      severity: error                            # error | warning
+      trigger_patterns: ["قال رسول الله", "في الحديث"]
+      require_patterns: ["رواه\\s+\\S+", "متفق عليه"]
+      message: "حديث من غير مصدر"
+```
+
+`factcheck.run_factcheck(niche, draft_text) -> list[dict]`, each issue
+`{"id", "severity", "kind": "misquote|missing_citation|wrong_citation|rule", "message",
+"quote", "suggestion"}`. Engine and config are generic; the Quran is only an example.
+
+## 6. CLI contract (`content-agent [--niche DIR] <command>`)
+
+Paid commands estimate first; above `approval_request_threshold` (50) requests they exit 3
+with the estimate unless `--approve-cost` is passed. Every paid call is cached and recorded
+in `spend.jsonl`. `--json` prints machine-readable output for agents.
+
+| Command | Does | Owner |
+| --- | --- | --- |
+| `niche init` / `niche check` | create / validate a niche folder | core |
+| `doctor [--online]` | tools, credentials, account balance, language availability | validate |
+| `inventory fetch [--sitemap URL]` · `inventory import FILE` · `inventory match` | existing pages → `inventory.csv`; match to planned pages | map |
+| `validate estimate` · `validate run [--approve-cost] [--refresh] [--limit N]` | plan §4-B end to end | validate |
+| `validate onpage [--approve-cost]` | tier C signals for uncertain keywords | validate |
+| `validate queue [--json]` · `validate set KW --type T [--format F] [--angle A] --by N --reason R` | agent review of uncertain cases | validate |
+| `validate classify KW [--json]` · `validate groups [--json]` · `validate report` · `validate promote-suggestions` | single keyword, grouping, rebuild reports, accept suggestions | validate |
+| `calibrate init [--count 50]` · `calibrate score` | plan §5.7 | validate |
+| `approve GATE --by NAME [--note T]` · `gates [--json]` | human approvals (`validation`, `map`, `gap`, `brief:<id>`) | core |
+| `map draft` · `map build [--allow-remove]` · `map validate` · `map show [--json] [--status S] [--pillar P]` · `map next [--json]` · `map set-status PAGE STATUS --by N [--note T] [--url U]` | plan §4-C | map |
+| `export PAGE` · `publish PAGE --url URL --by NAME` | publish-ready file; record the live URL | map |
+| `gap fetch [--approve-cost]` · `gap promote --by NAME` | plan §4-D | validate |
+| `brief data PAGE [--approve-cost] [--refresh]` · `brief check PAGE [--json]` · `brief render PAGE` | plan §4-E | brief |
+| `review run PAGE [--json]` · `review finalize PAGE [--json]` · `review score PAGE [--json]` | plan §4-G | review |
+| `factcheck PAGE [--json]` | fact-check a draft | factcheck |
+| `coverage audit [--recheck-serp] [--approve-cost] [--json]` | plan §4-H + intent shift | coverage |
+| `status [--json]` | dashboard: statuses, gates, spend, next actions | coverage |
+| `eval blind-pack [--count N]` · `eval blind-score` | blind rating of drafts | coverage |
+
+Each `cli/<group>_cmd.py` exposes `register(subparsers)` and sets
+`set_defaults(handler=fn)`; a handler takes `argparse.Namespace` and returns an int exit code
+(or `None` for 0). Handlers stay thin: parse args, call the library, emit.
+
+A module that owns a gate registers its completeness check when it is first loaded:
+`gates.register_precheck("map", check)` where `check(niche, gate)` raises `UserFixableError`.
+
+## 7. Module ownership
+
+| Owner | Library modules | CLI file(s) |
+| --- | --- | --- |
+| validate | `serp_parse`, `signals`, `classify`, `decide`, `group`, `fetcher`, `onpage`, `validate`, `validate_report`, `calibrate`, `gap`, `decisions` | `validate_cmd`, `calibrate_cmd`, `doctor_cmd`, `gap_cmd` |
+| map | `mapbuild`, `priority`, `links`, `inventory`, `export` | `map_cmd`, `inventory_cmd`, `publish_cmd` |
+| review | `mdparse`, `formats`, `checks`, `semantic`, `review` + the format files | `review_cmd` |
+| factcheck | `factcheck` | `factcheck_cmd` |
+| brief | `briefdata`, `brief` | `brief_cmd` |
+| coverage | `coverage`, `status`, `evals` | `coverage_cmd`, `status_cmd`, `evals_cmd` |
+
+Touch only the files you own. If you need something from another owner, use the interface in
+this file; if it is missing, say so in your report instead of editing their module.

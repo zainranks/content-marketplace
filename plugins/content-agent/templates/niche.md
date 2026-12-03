@@ -1,0 +1,77 @@
+---
+# ===== إعدادات بتقراها السكريبتات (YAML) — عدّل القيم، ما تغيّرش أسماء المفاتيح =====
+name: {{name}}
+domain: {{domain}}
+language_code: {{language_code}}   # كود اللغة في DataForSEO (ar, en, ...)
+location_code: {{location_code}}   # كود الدولة في DataForSEO (مصر 2818 · السعودية 2682 · الإمارات 2784)
+device: mobile                     # السيرب بيتسحب موبايل افتراضيًا
+default_content_type: blog_post
+
+# أنواع المحتوى اللي الموقع يقدر يعملها. أي كيوورد السيرب بتاعها نوع غير دول = not a fit
+# الأنواع الجاهزة: blog_post, service_page, product_page, category_page, landing_page, tool, video, forum, hub
+supported_types: {{supported_types}}
+
+# أنواع خاصة بالنيتش (اختياري). كل نوع محتاج قالب في formats/<id>.md جوه فولدر النيتش
+custom_types: []
+# مثال:
+# custom_types:
+#   - id: text_page
+#     label: صفحة نص
+#     intent: informational
+#     title_patterns: ["مكتوبة", "كاملة"]     # كلمات في عنوان النتيجة بتدل على النوع
+#     url_patterns: ["/surah/"]               # أجزاء من الرابط بتدل على النوع
+#     domains: ["quran.com"]                  # دومينات صفحاتها دايمًا من النوع ده
+
+# 3-5 منافسين أساسيين (دومين بس)
+competitors: {{competitors}}
+
+# اسم البراند وصيغه (بتتستبعد من تحليل الكلمات)
+brand_terms: []
+
+# حدود الأرقام. سيبها فاضية عشان تاخد القيم الافتراضية، أو اكتب اللي عايز تغيّره بس
+thresholds: {}
+# مثال:
+# thresholds:
+#   min_search_volume: 10            # أقل حجم بحث مقبول
+#   semantic_coverage: 0.85          # حد التغطية السيمانتك في المراجعة
+#   min_shared_urls: 4               # عدد اللينكات المشتركة عشان كيووردين يبقوا صفحة واحدة
+#   type_dominance_share: 0.60       # نسبة الوزن اللي تخلّي نوع الصفحة معتمد
+#   classification_max_age_days: 60  # بعدها البريف يعيد فحص السيرب
+#   serp_cache_ttl_days: 30
+
+# فحص صحة المعلومات (اختياري لكن مهم جدًا في النيتشات الحساسة). التفاصيل في docs/fact-check.md
+fact_check: {}
+# مثال (نيتش القرآن):
+# fact_check:
+#   corpora:
+#     - id: quran
+#       file: sources/quran-simple-clean.txt     # sura|aya|text
+#       quote_pattern: "﴿(?P<text>[^﴾]+)﴾"
+#       citation_pattern: "\\[(?P<name>[^:\\]]+):\\s*(?P<ref>[0-9٠-٩\\-–، ,]+)\\]"
+#       names_file: sources/surah-names.csv       # name,key
+#       require_citation: true
+#   rules:
+#     - id: hadith-source
+#       severity: error
+#       trigger_patterns: ["قال رسول الله", "قال النبي", "عن النبي", "في الحديث"]
+#       require_patterns: ["رواه\\s+\\S+", "متفق عليه", "صحيح|حسن|ضعيف"]
+#       message: "حديث من غير مصدر أو درجة"
+---
+# Niche: {{name}}
+
+> الجزء اللي فوق إعدادات للسكريبتات. الجزء اللي تحت بيقراه الكاتب والمراجِع (الإيجنتس) قبل أي مقال.
+> اكتب كل قسم بوضوح. القسم الفاضي معناه مفيش قاعدة.
+
+## الجمهور
+
+## التون والأسلوب
+
+## المصادر المعتمدة
+
+## قواعد صارمة
+
+## ممنوعات
+
+## CTA الافتراضي
+
+## أمثلة لكتابة ممتازة
