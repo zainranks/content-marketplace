@@ -82,8 +82,16 @@ def load_credentials() -> Credentials:
     )
 
 
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """The API answers directly. Following a redirect would hand the credentials to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201 - stdlib signature
+        return None
+
+
 def http_transport(creds: Credentials) -> Transport:
     """Real HTTPS transport. Account-level HTTP errors stop the run; the rest are retried."""
+    opener = urllib.request.build_opener(_NoRedirects)
 
     def send(method: str, path: str, payload: object) -> dict:
         body = json.dumps(payload).encode() if payload is not None else None
@@ -92,7 +100,7 @@ def http_transport(creds: Credentials) -> Transport:
             headers={"Authorization": creds.header(), "Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
                 return json.loads(response.read().decode())
         except urllib.error.HTTPError as exc:
             if exc.code in FATAL_HTTP:

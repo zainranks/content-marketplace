@@ -7,7 +7,6 @@ is the fallback and gives the headings. What is learnt is cached per URL, so lat
 from __future__ import annotations
 
 import http.client
-import ipaddress
 import json
 import re
 import urllib.error
@@ -16,9 +15,8 @@ from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from urllib.parse import urlsplit
 
-from contentlib import pagecontent
+from contentlib import pagecontent, safefetch
 from contentlib import taxonomy as tx
 from contentlib.classify import EVIDENCE_STRONG, ResultClass
 from contentlib.config import FETCH_WORKERS
@@ -29,7 +27,6 @@ from contentlib.textutils import normalize_text
 USER_AGENT = "Mozilla/5.0 (compatible; content-agent/1.0; page-type check)"
 REQUEST_TIMEOUT_SECONDS = 15
 MAX_PAGE_BYTES = 1_500_000
-ALLOWED_SCHEMES = ("http", "https")
 STRONG_SCORE = 3
 MIN_NUMBERED_HEADINGS = 3
 MIN_CTA_HITS = 2
@@ -77,37 +74,17 @@ class Evidence:
     reasons: tuple[str, ...]
 
 
-def _is_public(url: str) -> bool:
-    """http(s) only, and never a loopback/private address (a result page has no business there)."""
-    parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if parts.scheme not in ALLOWED_SCHEMES or not host or host == "localhost":
-        return False
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return True
-    return not (address.is_private or address.is_loopback or address.is_link_local or address.is_reserved)
-
-
-class _PublicRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001 - stdlib signature
-        if not _is_public(newurl):
-            return None
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def _open(request: urllib.request.Request, timeout: float):  # noqa: ANN202 - stdlib response object
-    return urllib.request.build_opener(_PublicRedirects).open(request, timeout=timeout)
-
-
 def load_page(url: str, opener: Callable | None = None) -> str | None:
-    """The page's HTML, or None when it cannot be read (blocked, not HTML, not a public http URL)."""
-    if not _is_public(url):
+    """The page's HTML, or None when it cannot be read (blocked, not HTML, not a public http URL).
+
+    The address comes from a search result, so it is opened through `safefetch`: only http(s), and
+    never a host (or a redirect) that resolves to an address inside the network.
+    """
+    if not safefetch.is_web_url(url):
         return None
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
     try:
-        with (opener or _open)(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        with (opener or safefetch.open_public)(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             content_type = (response.headers.get("Content-Type") or "").lower()
             if content_type and "html" not in content_type:
                 return None

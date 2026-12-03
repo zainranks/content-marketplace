@@ -1,4 +1,5 @@
 import gzip
+import socket
 
 import pytest
 
@@ -92,6 +93,16 @@ def test_fetch_sitemap_ignores_unknown_roots():
 def test_default_fetch_refuses_non_http_schemes():
     with pytest.raises(UserFixableError, match="http"):
         inventory.default_fetch("ftp://example.com/sitemap.xml")
+
+
+def test_default_fetch_never_connects_to_a_host_inside_the_network(monkeypatch):
+    attempts = []
+    internal = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 80))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: internal)
+    monkeypatch.setattr(socket, "create_connection", lambda address, *args, **kwargs: attempts.append(address))
+    with pytest.raises(UserFixableError, match="Could not download"):
+        inventory.default_fetch("http://metadata.example/sitemap.xml")
+    assert attempts == []
 
 
 class FakeResponse:

@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from netfakes import OK, PUBLIC, Network, moved
 
 from contentlib import dfs
 from contentlib.errors import AccountError
@@ -63,6 +64,25 @@ def test_load_credentials_fails_with_setup_instructions_when_missing(monkeypatch
     monkeypatch.setenv("HOME", str(tmp_path))
     with pytest.raises(AccountError, match="DATAFORSEO_LOGIN"):
         dfs.load_credentials()
+
+
+def test_the_real_transport_sends_the_credentials_and_reads_the_answer(monkeypatch):
+    body = json.dumps(envelope([{"ok": True}])).encode()
+    answer = b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body
+    network = Network(monkeypatch, [PUBLIC], responses=[answer])
+    monkeypatch.setattr(dfs, "API_ROOT", "http://api.test")
+    send = dfs.http_transport(dfs.Credentials("me", "secret"))
+    assert send("GET", "/v3/appendix/user_data", None)["tasks"][0]["result"] == [{"ok": True}]
+    assert b"Authorization: Basic bWU6c2VjcmV0" in network.sockets[0].sent
+
+
+def test_the_real_transport_never_follows_a_redirect_with_the_credentials(monkeypatch):
+    network = Network(monkeypatch, [PUBLIC], responses=[moved("http://elsewhere.test/collect"), OK])
+    monkeypatch.setattr(dfs, "API_ROOT", "http://api.test")
+    send = dfs.http_transport(dfs.Credentials("me", "secret"))
+    with pytest.raises(dfs.TransportError, match="302"):
+        send("GET", "/v3/appendix/user_data", None)
+    assert len(network.attempts) == 1
 
 
 def test_call_returns_the_first_task_on_success():

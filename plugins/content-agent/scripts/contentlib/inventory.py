@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
 
-from contentlib import mapio
+from contentlib import mapio, safefetch
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
 from contentlib.store import read_csv, write_csv
@@ -31,25 +31,18 @@ _LASTMOD_HEADERS = ("lastmod", "last modified", "last-modified")
 
 
 def _check_web_url(url: str) -> None:
-    parts = urlsplit(url.strip())
-    if parts.scheme not in WEB_SCHEMES or not parts.netloc:
+    if not safefetch.is_web_url(url):
         raise UserFixableError(f"'{url}' is not a usable address: only http and https URLs are allowed")
 
 
-def _open(request: urllib.request.Request, timeout: int):
-    """An opener that only speaks http/https, so a redirect cannot lead to ftp or file URLs."""
-    opener = urllib.request.OpenerDirector()
-    for handler in (urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(),
-                    urllib.request.HTTPRedirectHandler(), urllib.request.HTTPDefaultErrorHandler(),
-                    urllib.request.HTTPErrorProcessor()):
-        opener.add_handler(handler)
-    return opener.open(request, timeout=timeout)
+# http/https only, and never a host or a redirect that resolves inside the network (see safefetch).
+_open = safefetch.open_public
 
 
 def default_fetch(url: str) -> bytes:
-    """Download one document (http/https only, timeout, size cap)."""
+    """Download one document (public http/https only, timeout, size cap)."""
     _check_web_url(url)
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(url.strip(), headers={"User-Agent": USER_AGENT})
     try:
         with _open(request, FETCH_TIMEOUT_SECONDS) as response:
             body = response.read(MAX_BYTES + 1)

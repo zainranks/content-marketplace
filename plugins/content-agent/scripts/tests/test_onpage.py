@@ -1,4 +1,5 @@
 import re
+import socket
 import urllib.error
 
 import pytest
@@ -138,6 +139,15 @@ def test_load_page_returns_none_when_the_site_does_not_answer():
         raise urllib.error.URLError("blocked")
 
     assert onpage.load_page("https://a.com/x", opener=failing) is None
+
+
+def test_load_page_never_connects_to_a_host_inside_the_network(monkeypatch):
+    attempts = []
+    internal = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 80))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: internal)
+    monkeypatch.setattr(socket, "create_connection", lambda address, *args, **kwargs: attempts.append(address))
+    assert onpage.load_page("http://intranet.example/admin") is None
+    assert attempts == []
 
 
 def test_load_page_stops_at_the_size_limit():
