@@ -104,6 +104,28 @@ def test_niche_paths_point_inside_the_niche_folder(tmp_path):
     assert n.paths.brief_json("fadl-surah-al-mulk") == tmp_path / "briefs" / "fadl-surah-al-mulk.brief.json"
 
 
+def test_page_files_follow_the_documented_names(tmp_path):
+    paths = niche_mod.load_niche(write_niche(tmp_path)).paths
+    assert paths.brief_md("my-page") == tmp_path / "briefs" / "my-page.md"
+    assert paths.brief_data("my-page") == tmp_path / "briefs" / "my-page.data.json"
+    assert paths.draft("my-page") == tmp_path / "drafts" / "my-page.md"
+    assert paths.review_json("my-page") == tmp_path / "reviews" / "my-page.review.json"
+    assert paths.review_md("my-page") == tmp_path / "reviews" / "my-page.review.md"
+    assert paths.judgments("my-page") == tmp_path / "reviews" / "my-page.judgments.json"
+    assert paths.export("my-page") == tmp_path / "exports" / "my-page.md"
+    assert paths.evals == tmp_path / "evals"
+
+
+@pytest.mark.parametrize("page_id", ["../outside", "a/b", "", ".", "..", "Upper", "with space", "a" * 81, "ملك", "a_b"])
+def test_page_files_refuse_anything_that_is_not_a_page_id(tmp_path, page_id):
+    paths = niche_mod.load_niche(write_niche(tmp_path)).paths
+    locators = (paths.brief_json, paths.brief_md, paths.brief_data, paths.draft, paths.review_json,
+                paths.review_md, paths.judgments, paths.export)
+    for locate in locators:
+        with pytest.raises(UserFixableError, match="page id"):
+            locate(page_id)
+
+
 def test_thresholds_reject_out_of_range_share():
     with pytest.raises(UserFixableError, match="type_dominance_share"):
         Thresholds.from_mapping({"type_dominance_share": 1.5})

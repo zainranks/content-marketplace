@@ -63,7 +63,7 @@ def export_page(niche: Niche, page_id: str) -> tuple[Path, list[str]]:
     resolved, unresolved = draftfmt.resolve_page_links(clean, _published_urls(data))
     if page["status"] == "published" and page.get("url"):
         resolved = _with_url(resolved, page["url"])
-    target = niche.paths.exports / f"{page_id}.md"
+    target = niche.paths.export(page_id)
     write_text(target, resolved)
     return target, unresolved
 
@@ -90,7 +90,7 @@ def _dependants(niche: Niche, data: dict, page_id: str) -> list[str]:
         draft = read_text(niche.paths.draft(other["id"]))
         if other["id"] == page_id or draft is None or other["status"] not in EXPORTABLE_STATUSES:
             continue
-        if (niche.paths.exports / f"{other['id']}.md").exists() and any(
+        if niche.paths.export(other["id"]).exists() and any(
                 target == page_id for _, target in draftfmt.page_links(draft)):
             found.append(other["id"])
     return sorted(found)

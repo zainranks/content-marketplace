@@ -17,6 +17,19 @@ REQUIRED_FIELDS = ("name", "domain", "language_code", "location_code")
 DEVICES = ("mobile", "desktop")
 _TYPE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _SECTION = re.compile(r"^##\s+(.+?)\s*$", re.M)
+_PAGE_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # the same shape the map schema requires
+PAGE_ID_MAX_CHARS = 80
+
+
+def checked_page_id(page_id: str) -> str:
+    """A page id is used in file names, so anything that is not a plain id is refused here."""
+    if not isinstance(page_id, str) or len(page_id) > PAGE_ID_MAX_CHARS or not _PAGE_ID.fullmatch(page_id):
+        shown = str(page_id)[:PAGE_ID_MAX_CHARS]
+        raise UserFixableError(
+            f"'{shown}' is not a page id. A page id looks like 'fadl-surah-al-mulk' (lowercase letters, digits "
+            "and hyphens); `content-agent map show` lists them."
+        )
+    return page_id
 
 
 @dataclass(frozen=True)
@@ -96,29 +109,36 @@ class NichePaths:
         return self.root / "formats"
 
     @property
+    def evals(self) -> Path:
+        return self.root / "evals"
+
+    @property
     def approvals(self) -> Path:
         return self.decisions / "approvals.json"
 
     def brief_json(self, page_id: str) -> Path:
-        return self.briefs / f"{page_id}.brief.json"
+        return self.briefs / f"{checked_page_id(page_id)}.brief.json"
 
     def brief_md(self, page_id: str) -> Path:
-        return self.briefs / f"{page_id}.md"
+        return self.briefs / f"{checked_page_id(page_id)}.md"
 
     def brief_data(self, page_id: str) -> Path:
-        return self.briefs / f"{page_id}.data.json"
+        return self.briefs / f"{checked_page_id(page_id)}.data.json"
 
     def draft(self, page_id: str) -> Path:
-        return self.drafts / f"{page_id}.md"
+        return self.drafts / f"{checked_page_id(page_id)}.md"
 
     def review_json(self, page_id: str) -> Path:
-        return self.reviews / f"{page_id}.json"
+        return self.reviews / f"{checked_page_id(page_id)}.review.json"
 
     def review_md(self, page_id: str) -> Path:
-        return self.reviews / f"{page_id}.md"
+        return self.reviews / f"{checked_page_id(page_id)}.review.md"
 
     def judgments(self, page_id: str) -> Path:
-        return self.reviews / f"{page_id}.judgments.json"
+        return self.reviews / f"{checked_page_id(page_id)}.judgments.json"
+
+    def export(self, page_id: str) -> Path:
+        return self.exports / f"{checked_page_id(page_id)}.md"
 
 
 @dataclass(frozen=True)

@@ -28,11 +28,11 @@ JUDGMENTS_TEMPLATE = (
 
 
 def review_json_path(niche: Niche, page_id: str) -> Path:
-    return niche.paths.reviews / f"{page_id}.review.json"
+    return niche.paths.review_json(page_id)
 
 
 def review_md_path(niche: Niche, page_id: str) -> Path:
-    return niche.paths.reviews / f"{page_id}.review.md"
+    return niche.paths.review_md(page_id)
 
 
 def _sha256(text: str) -> str:
