@@ -1,0 +1,141 @@
+"""Format templates (DESIGN section 5.4): which sections a page of a given format must have.
+
+Lookup order: the niche's `formats/` folder first, then the plugin's reference templates.
+The front matter is validated here, where it enters the program.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from contentlib import taxonomy
+from contentlib.errors import UserFixableError
+from contentlib.niche import Niche
+from contentlib.store import split_front_matter
+
+PLUGIN_FORMATS = Path(__file__).resolve().parents[2] / "skills" / "write-content" / "references" / "formats"
+PLACEMENTS = ("intro", "body")
+SNIPPET_TARGETS = ("paragraph", "list", "table", "none")
+VALUE_CHECKS = ("max_words", "min_words", "min_numbered_items", "min_subheadings", "min_h2",
+                "min_items_same_structure")
+FLAG_CHECKS = ("has_table", "has_list", "has_ordered_list", "has_cta")
+RANGE_CHECKS = ("intro_words",)
+CHECK_TYPES = VALUE_CHECKS + FLAG_CHECKS + RANGE_CHECKS
+
+
+@dataclass(frozen=True)
+class CheckSpec:
+    type: str
+    params: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SectionSpec:
+    id: str
+    label: str
+    required: bool
+    placement: str
+    checks: tuple[CheckSpec, ...] = ()
+
+
+@dataclass(frozen=True)
+class FormatSpec:
+    id: str
+    label: str
+    snippet_target: str
+    sections: tuple[SectionSpec, ...]
+    document_checks: tuple[CheckSpec, ...]
+    body: str
+    path: Path
+
+
+def format_id_for(classification: dict) -> str:
+    """The template id for a page: its format for articles, its type for everything else."""
+    content_type = classification.get("content_type") or ""
+    if content_type in taxonomy.TYPES_WITH_FORMATS:
+        return classification.get("content_format") or taxonomy.DEFAULT_FORMAT
+    return content_type
+
+
+def _candidates(niche: Niche, format_id: str) -> list[Path]:
+    hyphen = format_id.replace("_", "-")
+    names = [f"{format_id}.md"] + ([f"{hyphen}.md"] if hyphen != format_id else [])
+    return [niche.paths.formats / name for name in names] + [PLUGIN_FORMATS / f"{hyphen}.md"]
+
+
+def load_format(niche: Niche, format_id: str) -> FormatSpec:
+    for path in _candidates(niche, format_id):
+        if path.exists():
+            return _parse(path)
+    niche_path, plugin_path = _candidates(niche, format_id)[0], _candidates(niche, format_id)[-1]
+    raise UserFixableError(
+        f"No format template for '{format_id}'. Looked in {niche_path} and {plugin_path}. "
+        f"To add one, copy the plugin's guide.md (skills/write-content/references/formats/guide.md) "
+        f"to {niche_path} and edit its sections."
+    )
+
+
+def _parse(path: Path) -> FormatSpec:
+    name = path.name
+    meta, body = split_front_matter(path.read_text(encoding="utf-8"), name)
+    if not meta.get("id"):
+        raise UserFixableError(f"{name}: the front matter needs an 'id'")
+    raw_sections = meta.get("sections")
+    if not isinstance(raw_sections, list) or not raw_sections:
+        raise UserFixableError(f"{name}: the front matter needs a non-empty 'sections' list")
+    snippet = str(meta.get("snippet_target") or "none")
+    if snippet not in SNIPPET_TARGETS:
+        raise UserFixableError(f"{name}: snippet_target '{snippet}' must be one of {', '.join(SNIPPET_TARGETS)}")
+    sections = tuple(_section(raw, name) for raw in raw_sections)
+    seen: set[str] = set()
+    for section in sections:
+        if section.id in seen:
+            raise UserFixableError(f"{name}: duplicate section id '{section.id}'")
+        seen.add(section.id)
+    return FormatSpec(
+        id=str(meta["id"]), label=str(meta.get("label") or meta["id"]), snippet_target=snippet,
+        sections=sections, document_checks=_checks(meta.get("document_checks"), name),
+        body=body, path=path,
+    )
+
+
+def _section(raw: object, name: str) -> SectionSpec:
+    if not isinstance(raw, dict) or not raw.get("id"):
+        raise UserFixableError(f"{name}: every section needs a section 'id'")
+    placement = str(raw.get("placement") or "body")
+    if placement not in PLACEMENTS:
+        raise UserFixableError(
+            f"{name}: section '{raw['id']}' has placement: {placement} (use {' or '.join(PLACEMENTS)})"
+        )
+    return SectionSpec(
+        id=str(raw["id"]), label=str(raw.get("label") or raw["id"]), required=bool(raw.get("required", True)),
+        placement=placement, checks=_checks(raw.get("checks"), name),
+    )
+
+
+def _checks(raw: object, name: str) -> tuple[CheckSpec, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise UserFixableError(f"{name}: checks must be a list")
+    return tuple(_check(item, name) for item in raw)
+
+
+def _check(item: object, name: str) -> CheckSpec:
+    if not isinstance(item, dict) or "type" not in item:
+        raise UserFixableError(f"{name}: every check needs a 'type', got {item!r}")
+    kind = str(item["type"])
+    params = {k: v for k, v in item.items() if k != "type"}
+    if kind not in CHECK_TYPES:
+        raise UserFixableError(f"{name}: unknown check type '{kind}'. Known: {', '.join(CHECK_TYPES)}")
+    if kind in VALUE_CHECKS and not _is_number(params.get("value")):
+        raise UserFixableError(f"{name}: check '{kind}' needs a numeric 'value'")
+    if kind in RANGE_CHECKS:
+        bounds = [params.get("min"), params.get("max")]
+        if all(b is None for b in bounds) or not all(b is None or _is_number(b) for b in bounds):
+            raise UserFixableError(f"{name}: check '{kind}' needs 'min' and/or 'max' as numbers")
+    return CheckSpec(kind, params)
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)

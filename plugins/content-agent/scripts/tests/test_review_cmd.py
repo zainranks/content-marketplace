@@ -1,0 +1,85 @@
+import hashlib
+import json
+
+import pytest
+from review_fixtures import DRAFT, PAGE_ID, make_niche, setup_page
+
+from contentlib import factcheck
+from contentlib.cli.main import main
+from contentlib.store import write_json
+
+QUOTE = "نص عام يشرح الفكرة بوضوح"
+
+
+@pytest.fixture(autouse=True)
+def quiet_factcheck(monkeypatch):
+    monkeypatch.setattr(factcheck, "run_factcheck", lambda niche, text: [])
+
+
+@pytest.fixture()
+def niche(tmp_path):
+    found = make_niche(tmp_path)
+    setup_page(found)
+    return found
+
+
+def run(capsys, niche, *argv):
+    code = main(["--niche", str(niche.root), *argv])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def write_judgments(niche, **parts):
+    digest = hashlib.sha256(DRAFT.encode("utf-8")).hexdigest()
+    body = {"draft_sha256": digest, "items": [], "niche_rules": {"checked": [], "violations": []},
+            "information_gain": {"present": True, "evidence": QUOTE}}
+    write_json(niche.paths.judgments(PAGE_ID), {**body, **parts})
+
+
+def test_review_run_prints_a_table_and_the_next_step(niche, capsys):
+    code, out, _ = run(capsys, niche, "review", "run", PAGE_ID)
+    assert code == 0
+    assert "format_structure" in out and "semantic_coverage" in out and "needs_judgment" in out
+    assert "review finalize" in out and "round 1" in out.lower()
+
+
+def test_review_run_json_emits_the_review_dict(niche, capsys):
+    code, out, _ = run(capsys, niche, "review", "run", PAGE_ID, "--json")
+    data = json.loads(out)
+    assert code == 0 and data["page_id"] == PAGE_ID and data["verdict"] == "pending"
+
+
+def test_a_revise_verdict_still_exits_zero(niche, capsys):
+    run(capsys, niche, "review", "run", PAGE_ID)
+    write_judgments(niche, information_gain={"present": False, "evidence": ""})
+    code, out, _ = run(capsys, niche, "review", "finalize", PAGE_ID)
+    assert code == 0 and "revise" in out
+    assert "information_gain" in out  # the exact list of what is missing is printed
+
+
+def test_finalize_pass_json_and_by(niche, capsys):
+    run(capsys, niche, "review", "run", PAGE_ID)
+    write_judgments(niche)
+    code, out, _ = run(capsys, niche, "review", "finalize", PAGE_ID, "--json", "--by", "dina")
+    data = json.loads(out)
+    assert code == 0 and data["verdict"] == "pass" and data["history"][-1]["by"] == "dina"
+
+
+def test_finalize_without_judgments_is_exit_2(niche, capsys):
+    run(capsys, niche, "review", "run", PAGE_ID)
+    code, _, err = run(capsys, niche, "review", "finalize", PAGE_ID)
+    assert code == 2 and err.startswith("ERROR:") and "judgments.json" in err
+
+
+def test_run_without_an_approved_brief_is_exit_5(tmp_path, capsys):
+    found = make_niche(tmp_path)
+    setup_page(found, approve=False)
+    code, _, err = run(capsys, found, "review", "run", PAGE_ID)
+    assert code == 5 and "brief:" in err
+
+
+def test_review_score_prints_coverage_and_supports_json(niche, capsys):
+    code, out, _ = run(capsys, niche, "review", "score", PAGE_ID)
+    assert code == 0 and "6/6" in out
+    code, out, _ = run(capsys, niche, "review", "score", PAGE_ID, "--json")
+    assert json.loads(out)["covered"] == 6

@@ -1,0 +1,228 @@
+"""Review rounds (plan section 4-G): the script runs the deterministic checks, a reviewer agent
+judges what a script cannot, and `finalize_review` combines both into a verdict.
+
+Files per page: `reviews/<id>.review.json` (machine state, keeps the round history),
+`reviews/<id>.judgments.json` (written by the reviewer) and `reviews/<id>.review.md` (Arabic report).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+from contentlib import checks, gates, judgments, mapio, mdparse, review_md, semantic
+from contentlib.checkresult import FAIL, NEEDS_JUDGMENT, PASS
+from contentlib.errors import UserFixableError
+from contentlib.formats import format_id_for, load_format
+from contentlib.mdparse import Draft
+from contentlib.niche import Niche
+from contentlib.store import now_iso, read_json, write_json, write_text
+
+REVIEWABLE_STATUSES = ("briefed", "written")
+CTA_SECTION = "CTA الافتراضي"
+JUDGMENTS_TEMPLATE = (
+    '{"draft_sha256": "<sha>", "items": [{"id": "st3", "covered": true, "evidence": "exact quote"}], '
+    '"niche_rules": {"checked": [], "violations": []}, "information_gain": {"present": true, "evidence": "quote"}, '
+    '"language": {"issues": []}, "fact_check": {"issues": []}}'
+)
+
+
+def review_json_path(niche: Niche, page_id: str) -> Path:
+    return niche.paths.reviews / f"{page_id}.review.json"
+
+
+def review_md_path(niche: Niche, page_id: str) -> Path:
+    return niche.paths.reviews / f"{page_id}.review.md"
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _read_brief(niche: Niche, page_id: str) -> dict:
+    path = niche.paths.brief_json(page_id)
+    if not path.exists():
+        raise UserFixableError(f"No brief at {path}. Create and approve the brief for '{page_id}' first.")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise UserFixableError(f"{path.name} is not valid JSON ({exc})") from exc
+
+
+def _read_draft(niche: Niche, page_id: str) -> str:
+    path = niche.paths.draft(page_id)
+    if not path.exists():
+        raise UserFixableError(f"No draft at {path}. Write the draft first, then run the review.")
+    return path.read_text(encoding="utf-8")
+
+
+def _map_page(niche: Niche, page_id: str) -> dict:
+    page = mapio.find_page(mapio.load_map(niche.paths.topical_map), page_id)
+    if page is None:
+        raise UserFixableError(f"Page '{page_id}' is not in the topical map; check the page id.")
+    return page
+
+
+def _cta_phrases(niche: Niche, brief: dict) -> list[str]:
+    lines = [ln.strip(" -*\t") for ln in niche.sections.get(CTA_SECTION, "").splitlines()]
+    return [phrase for phrase in [str(brief.get("cta") or ""), *lines] if phrase.strip()]
+
+
+def failed_rounds(history: list[dict]) -> int:
+    return sum(1 for entry in history if entry.get("verdict") != PASS)
+
+
+# ------------------------------------------------------------------ run
+
+def run_review(niche: Niche, page_id: str) -> dict:
+    """The deterministic checks. Writes the review json and md; the verdict stays `pending`."""
+    gates.require(niche.paths, f"brief:{page_id}")
+    page = _map_page(niche, page_id)
+    if page["status"] not in REVIEWABLE_STATUSES:
+        raise UserFixableError(
+            f"Page '{page_id}' is {page['status']}; only pages that are {' or '.join(REVIEWABLE_STATUSES)} "
+            "can be reviewed."
+        )
+    markdown = _read_draft(niche, page_id)
+    brief = _read_brief(niche, page_id)
+    draft = mdparse.parse_draft(markdown)
+    spec = load_format(niche, brief.get("format_id") or format_id_for(page["classification"]))
+    previous = read_json(review_json_path(niche, page_id), default={}) or {}
+    history = list(previous.get("history", []))
+    coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds)
+    result = {
+        "page_id": page_id,
+        "round": failed_rounds(history) + 1,
+        "draft_sha256": _sha256(markdown),
+        "ran_at": now_iso(),
+        "checks": _run_checks(niche, draft, markdown, brief, spec, coverage),
+        "needs_judgment": pending,
+        "verdict": "pending",
+        "history": history,
+    }
+    _save(niche, result)
+    return result
+
+
+def _run_checks(niche: Niche, draft: Draft, markdown: str, brief: dict, spec, coverage: dict) -> list[dict]:
+    return [
+        checks.format_structure(draft, brief, spec, _cta_phrases(niche, brief)),
+        coverage,
+        semantic.paa_questions(draft, brief),
+        checks.featured_snippet(draft, brief),
+        checks.internal_links(draft, brief),
+        checks.niche_rules_placeholder(),
+        checks.information_gain_placeholder(),
+        checks.main_keyword_placement(draft, brief),
+        checks.fact_check(niche, markdown),
+        checks.over_optimization(draft, brief, niche.thresholds),
+        checks.meta_check(draft),
+    ]
+
+
+def _save(niche: Niche, review: dict) -> None:
+    write_json(review_json_path(niche, review["page_id"]), review)
+    write_text(review_md_path(niche, review["page_id"]), review_md.render(review, niche.thresholds.max_review_rounds))
+
+
+# ------------------------------------------------------------------ finalize
+
+def _read_review(niche: Niche, page_id: str) -> dict:
+    review = read_json(review_json_path(niche, page_id))
+    if not review:
+        raise UserFixableError(f"No review to finalize for '{page_id}'. Run: content-agent review run {page_id}")
+    if review.get("verdict") != "pending":
+        raise UserFixableError(
+            f"The review of '{page_id}' is already finalized ({review['verdict']}). "
+            f"Run: content-agent review run {page_id} to start a new round."
+        )
+    return review
+
+
+def _read_judgments(niche: Niche, page_id: str, review: dict) -> dict:
+    path = niche.paths.judgments(page_id)
+    if not path.exists():
+        ids = ", ".join(item["id"] for item in review["needs_judgment"]) or "none"
+        raise UserFixableError(
+            f"{path} does not exist. The reviewer must write it: draft_sha256 = {review['draft_sha256']}, "
+            f"items for the pending ids ({ids}), niche_rules, information_gain, language, fact_check. "
+            f"Shape: {JUDGMENTS_TEMPLATE}"
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise UserFixableError(f"{path.name} is not valid JSON ({exc})") from exc
+    return judgments.check_shape(data, path.name)
+
+
+def _replace(existing: list[dict], *new: dict) -> list[dict]:
+    by_id = {check["id"]: check for check in new}
+    return [by_id.get(check["id"], check) for check in existing]
+
+
+def _verdict(all_checks: list[dict], failed_before: int, max_rounds: int) -> str:
+    if not any(check["status"] in (FAIL, NEEDS_JUDGMENT) for check in all_checks):
+        return "pass"
+    return "escalate" if failed_before + 1 >= max_rounds else "revise"
+
+
+def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
+    """Combine the script's checks with the reviewer's verified judgments into a verdict."""
+    gates.require(niche.paths, f"brief:{page_id}")
+    review = _read_review(niche, page_id)
+    markdown = _read_draft(niche, page_id)
+    digest = _sha256(markdown)
+    if review["draft_sha256"] != digest:
+        raise UserFixableError(
+            f"The draft changed after the review ran. Run: content-agent review run {page_id}, "
+            "then have the reviewer write fresh judgments."
+        )
+    data = _read_judgments(niche, page_id, review)
+    if data.get("draft_sha256") != digest:
+        raise UserFixableError(
+            f"The judgments file is for a different version of the draft (hash mismatch). "
+            f"The reviewer must re-read the current draft and set draft_sha256 to {digest}."
+        )
+    draft, brief = mdparse.parse_draft(markdown), _read_brief(niche, page_id)
+    found = judgments.verify(data, draft, brief)
+    coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds, found.accepted)
+    base_fact = next(c for c in review["checks"] if c["id"] == "fact_check")
+    updated = _replace(
+        review["checks"], coverage, semantic.paa_questions(draft, brief, found.accepted),
+        judgments.niche_rules_check(found), judgments.information_gain_check(found),
+        judgments.merged_fact_check(base_fact, found, draft),
+    )
+    history = list(review["history"])
+    verdict = _verdict(updated, failed_rounds(history), niche.thresholds.max_review_rounds)
+    entry = {"round": review["round"], "verdict": verdict, "at": now_iso(), "by": by,
+             "failed": [c["id"] for c in updated if c["status"] in (FAIL, NEEDS_JUDGMENT)]}
+    final = {
+        **review, "checks": updated, "needs_judgment": pending, "verdict": verdict,
+        "history": [*history, entry], "finalized_at": now_iso(), "warnings": list(found.language),
+        "judgments": {"accepted": sorted(found.accepted), "rejected": list(found.rejected),
+                      "unverified_violations": [v.get("rule", "") for v in found.unverified]},
+    }
+    _save(niche, final)
+    _sync_status(niche, page_id, verdict, by)
+    return final
+
+
+def _sync_status(niche: Niche, page_id: str, verdict: str, by: str) -> None:
+    data = mapio.load_map(niche.paths.topical_map)
+    status = mapio.find_page(data, page_id)["status"]  # type: ignore[index]
+    if verdict == "pass" and status == "briefed":
+        moved = mapio.set_status(data, page_id, "written", by=by, note="review passed")
+    elif verdict != "pass" and status == "written":
+        moved = mapio.set_status(data, page_id, "briefed", by=by, note=f"review {verdict}")
+    else:
+        return
+    mapio.save_map(niche.paths.topical_map, moved, known_types=niche.known_types)
+
+
+# ------------------------------------------------------------------ score
+
+def score(niche: Niche, page_id: str) -> dict:
+    """Semantic coverage only (no gate needed; used by the semantic_score.py wrapper script)."""
+    brief = _read_brief(niche, page_id)
+    draft = mdparse.parse_draft(_read_draft(niche, page_id))
+    return semantic.coverage_report(draft, brief, niche.thresholds)
