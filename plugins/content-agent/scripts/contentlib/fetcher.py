@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contentlib import cache as cache_mod
 from contentlib import costs, spend
 from contentlib.cache import Cache
-from contentlib.config import FETCH_WORKERS
+from contentlib.config import FETCH_WORKERS, GAP_MAX_COMPETITOR_RANK
 from contentlib.dfs import DfsClient, DfsError, default_client
 from contentlib.niche import Niche
 from contentlib.serp_parse import slim
@@ -181,6 +181,43 @@ class Fetcher:
 
     def store_page_signals(self, url: str, signals: dict) -> None:
         self.cache.put(cache_mod.ONPAGE, Cache.key("signals", url), {"url": url}, signals, 0)
+
+    # ---- Competitor gap (DataForSEO Labs)
+    def _gap_request(self, competitor: str, limit: int) -> dict:
+        n = self.niche
+        return {"competitor": competitor, "own_domain": n.domain, "location_code": n.location_code,
+                "language_code": n.language_code, "min_volume": n.thresholds.min_search_volume,
+                "max_rank": GAP_MAX_COMPETITOR_RANK, "limit": limit}
+
+    def _gap_entry(self, competitor: str, limit: int) -> dict | None:
+        key = Cache.key("gap", *self._gap_request(competitor, limit).values())
+        return self.cache.get(cache_mod.LABS, key, self.niche.thresholds.serp_cache_ttl_days, self._today)
+
+    def missing_gaps(self, competitors: list[str], limit: int, refresh: bool = False) -> list[str]:
+        return [c for c in competitors if refresh or self._gap_entry(c, limit) is None]
+
+    def _buy_gap(self, competitor: str, limit: int) -> tuple[list[dict], float]:
+        """Domain Intersection; when that request fails, the competitor's own ranked keywords."""
+        request = self._gap_request(competitor, limit)
+        market = (request["location_code"], request["language_code"], request["min_volume"],
+                  request["max_rank"], limit)
+        try:
+            return self._client().domain_gap(competitor, request["own_domain"], *market)
+        except DfsError as exc:
+            self.warnings.append(
+                f"Domain Intersection failed for {competitor} ({exc}); its ranked keywords were used instead")
+            return self._client().ranked_keywords(competitor, *market)
+
+    def fetch_gap(self, competitor: str, limit: int, refresh: bool = False) -> list[dict]:
+        """Keywords a competitor ranks for and this site does not (plan §4-D): keyword, search_volume,
+        keyword_difficulty, intent, rank, url."""
+        entry = None if refresh else self._gap_entry(competitor, limit)
+        if entry is None:
+            rows, cost = self._buy_gap(competitor, limit)
+            request = self._gap_request(competitor, limit)
+            entry = self.cache.put(cache_mod.LABS, Cache.key("gap", *request.values()), request, rows, cost)
+            spend.record(self.niche.paths.spend, "gap", competitor, cost)
+        return entry["result"]
 
     # ---- Cost
     def estimate(self, keywords: list[str], refresh: bool = False) -> costs.CostPlan:

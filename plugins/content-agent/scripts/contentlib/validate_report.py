@@ -19,13 +19,14 @@ HUMAN_COLUMNS = ("final_type", "final_format", "final_angle", "reviewer_notes")
 LIST_SEPARATOR = "; "
 MAX_SOURCES_LISTED = 5
 EMPTY = "—"
+EXISTING_PAGE_LABEL = " (صفحة موجودة في الخريطة)"
 ALLOWED_DECISIONS = ("`keep` · `merge → <keyword>` · `separate page` · `different page type` · `not a fit` · "
                      "`drop (no volume)` · `drop (wrong intent)`")
 ACTIONS = {
     "mixed_two": "نوعين مسيطرين على السيرب: اختار نوع التوب 3 (`{top3}`) أو اعملهم صفحتين لو الموقع يقدر",
     "mixed": "SERP مختلط: حدّد النوع بنفسك أو استبعد الكلمة",
-    "uncertain": "الإشارات ضعيفة: شغّل `content-agent validate onpage` أو راجِع النتايج وحدّد النوع",
-    "no_serp": "مفيش نتايج أو السحب فشل: أعد تشغيل الفاليديشن للكلمة دي",
+    "uncertain": "الإشارات ضعيفة: شغّل `content-agent {command} onpage` أو راجِع النتايج وحدّد النوع",
+    "no_serp": "مفيش نتايج أو السحب فشل: أعد التشغيل بـ `content-agent {command} {run_action}`",
 }
 FLAG_LEGEND = (
     "`low_volume` حجم البحث أقل من الحد · `volume_unknown` مفيش رقم لحجم البحث · "
@@ -43,6 +44,12 @@ class Target:
     report: str
     classification_report: str
     suggestions: bool = True
+    extra_columns: tuple[str, ...] = ()  # more decision-file columns, filled from record["extra"]
+    editable_extra: tuple[str, ...] = ()  # the extra columns a human decides (kept on a re-run)
+    review_steps: tuple[str, ...] = ()  # more things to check before approving
+    after_approval: tuple[str, ...] = ()  # what to run once the file is approved
+    command: str = "validate"  # the command group that works on this run...
+    run_action: str = "run"  # ...and its action that produces the run
 
 
 VALIDATION = Target("validation", "تقرير فحص الكلمات (Keyword Validation)", "validation.md", "classification.md")
@@ -81,12 +88,23 @@ def _carried(previous: dict | None, suggestion: str) -> dict:
             **{column: (previous.get(column) or "").strip() for column in HUMAN_COLUMNS}}
 
 
-def decision_rows(records: list[dict], previous_rows: list[dict]) -> list[dict]:
+def _extra_cells(record: dict, previous: dict | None, target: Target) -> dict:
+    """The target's own columns: what the script measured, except where a human already chose."""
+    measured = record.get("extra") or {}
+    cells = {}
+    for column in target.extra_columns:
+        chosen = (previous or {}).get(column) if column in target.editable_extra else None
+        cells[column] = (chosen or "").strip() or _text(measured.get(column))
+    return cells
+
+
+def decision_rows(records: list[dict], previous_rows: list[dict], target: Target = VALIDATION) -> list[dict]:
     """One row per keyword. A re-run refreshes the script's columns and keeps what a human wrote."""
     previous = {normalize_text(row.get("keyword", "")): row for row in previous_rows}
     rows = []
     for record in records:
         found = record["classification"]
+        old = previous.get(normalize_text(record["keyword"]))
         rows.append({
             "keyword": record["keyword"], "input_type": record["input_type"],
             "search_volume": _text(record["search_volume"]),
@@ -97,7 +115,8 @@ def decision_rows(records: list[dict], previous_rows: list[dict]) -> list[dict]:
             "group": record["group"], "shared_urls_with_head": _text(record["shared_urls_with_head"]),
             "flags": LIST_SEPARATOR.join(record["flags"]),
             "suggested_decision": record["suggested_decision"],
-            **_carried(previous.get(normalize_text(record["keyword"])), record["suggested_decision"]),
+            **_carried(old, record["suggested_decision"]),
+            **_extra_cells(record, old, target),
         })
     return rows
 
@@ -153,6 +172,7 @@ def _header(niche: Niche, state: dict, target: Target) -> list[str]:
         f"(تقدير ${estimate.get('usd', 0):.2f}) — المصروف الفعلي في `spend.jsonl`",
         f"- الحدود المستخدمة: أقل حجم بحث {limits.min_search_volume} · حد التجميع {limits.min_shared_urls} "
         f"لينكات مشتركة · النوع الغالب ≥ {round(limits.type_dominance_share * 100)}% من الوزن",
+        *[f"- {note}" for note in state.get("notes") or []],
         "",
     ]
 
@@ -169,11 +189,12 @@ def _summary(records: list[dict]) -> list[str]:
     return ["## ملخص القرارات المقترحة", "", *_table(["القرار المقترح", "عدد الكلمات"], rows), ""]
 
 
-def _attention(records: list[dict]) -> list[str]:
+def _attention(records: list[dict], target: Target) -> list[str]:
     rows = []
     for record in records:
         found = record["classification"]
-        action = ACTIONS.get(found["status"], "").format(top3=found.get("top3_type") or EMPTY)
+        action = ACTIONS.get(found["status"], "").format(
+            top3=found.get("top3_type") or EMPTY, command=target.command, run_action=target.run_action)
         if not action and "format_split" in record["flags"]:
             action = f"الفورمات مقسوم ({_shares(found['format_shares'])}): راجِع `content_format`"
         if action:
@@ -184,22 +205,23 @@ def _attention(records: list[dict]) -> list[str]:
             *_table(["الكلمة", "الحالة", "توزيع الأنواع في التوب 10", "المطلوب"], rows), ""]
 
 
-def _keywords(records: list[dict]) -> list[str]:
+def _keywords(records: list[dict], extra_columns: tuple[str, ...] = ()) -> list[str]:
     rows = []
     for record in records:
         found = record["classification"]
+        extra = record.get("extra") or {}
         rows.append([
             record["keyword"], record["input_type"], record["search_volume"], record["keyword_difficulty"],
             found["content_type"], found["content_format"], found["content_angle"], found["confidence"],
             found["status"], f"`{record['suggested_decision']}`" if record["suggested_decision"] else EMPTY,
-            LIST_SEPARATOR.join(record["flags"]),
+            LIST_SEPARATOR.join(record["flags"]), *(extra.get(column) for column in extra_columns),
         ])
     headers = ["الكلمة", "المدخل", "حجم البحث", "الصعوبة", "النوع", "الفورمات", "الزاوية", "الثقة", "الحالة",
-               "القرار المقترح", "ملاحظات"]
+               "القرار المقترح", "ملاحظات", *extra_columns]
     return ["## كل الكلمات", "", *_table(headers, rows), "", f"معاني الملاحظات: {FLAG_LEGEND}", ""]
 
 
-def _groups(records: list[dict]) -> list[str]:
+def _groups(records: list[dict], existing_pages: set[str]) -> list[str]:
     members: dict[str, list[dict]] = {}
     for record in records:
         if record["group"] != record["keyword"]:
@@ -209,7 +231,8 @@ def _groups(records: list[dict]) -> list[str]:
     lines = ["## المجموعات (كل مجموعة = صفحة واحدة)", ""]
     for head, joined in members.items():
         listed = "، ".join(f"{m['keyword']} ({m['shared_urls_with_head']} لينكات مشتركة)" for m in joined)
-        lines.append(f"- **{head}** ← {listed}")
+        label = f"**{head}**" + (EXISTING_PAGE_LABEL if head in existing_pages else "")
+        lines.append(f"- {label} ← {listed}")
     return [*lines, ""]
 
 
@@ -220,28 +243,31 @@ def _problems(state: dict) -> list[str]:
 
 
 def _next_steps(target: Target, suggestions: int) -> list[str]:
-    lines = [
-        "## الخطوة الجاية ✋ (موافقة بشرية)",
-        "",
-        f"1. افتح `decisions/{target.gate}.csv` وراجِع عمود `decision` لكل كلمة: متعبّي باقتراح السكريبت، "
+    steps = [
+        f"افتح `decisions/{target.gate}.csv` وراجِع عمود `decision` لكل كلمة: متعبّي باقتراح السكريبت، "
         "والكلمات المختلطة فاضية ومستنية قرارك.",
-        "2. لو مش موافق على النوع أو الفورمات، اكتب اختيارك في `final_type` / `final_format` / `final_angle` "
+        "لو مش موافق على النوع أو الفورمات، اكتب اختيارك في `final_type` / `final_format` / `final_angle` "
         "واكتب السبب في `reviewer_notes`.",
-        f"3. القيم المسموحة في `decision`: {ALLOWED_DECISIONS}",
-        f"4. لما تخلص، اكتب بنفسك في Claude Code: `! content-agent approve {target.gate} --by \"اسمك\"`",
+        *target.review_steps,
+        f"القيم المسموحة في `decision`: {ALLOWED_DECISIONS}",
+        f"لما تخلص، اكتب بنفسك في Claude Code: `! content-agent approve {target.gate} --by \"اسمك\"`",
+        *target.after_approval,
     ]
     if suggestions:
-        lines.append(
-            f"5. فيه {suggestions} اقتراح كلمات جديدة (PAA / related) في `decisions/{SUGGESTIONS_FILE}`: اكتب `new` "
+        steps.append(
+            f"فيه {suggestions} اقتراح كلمات جديدة (PAA / related) في `decisions/{SUGGESTIONS_FILE}`: اكتب `new` "
             "قدام اللي عايزه، وبعدها `content-agent validate promote-suggestions` وأعد التشغيل."
         )
-    return [*lines, ""]
+    numbered = [f"{number}. {step}" for number, step in enumerate(steps, start=1)]
+    return ["## الخطوة الجاية ✋ (موافقة بشرية)", "", *numbered, ""]
 
 
 def render_report(niche: Niche, state: dict, target: Target, suggestions: int = 0) -> str:
     records = state["records"]
-    parts = [*_header(niche, state, target), *_summary(records), *_attention(records), *_groups(records),
-             *_keywords(records), *_problems(state), *_next_steps(target, suggestions)]
+    existing_pages = {anchor["keyword"] for anchor in state.get("anchors") or []}
+    parts = [*_header(niche, state, target), *_summary(records), *_attention(records, target),
+             *_groups(records, existing_pages), *_keywords(records, target.extra_columns), *_problems(state),
+             *_next_steps(target, suggestions)]
     return "\n".join(parts)
 
 
@@ -288,7 +314,8 @@ def write_outputs(niche: Niche, state: dict, target: Target) -> None:
     """Refresh the decision file, the suggestions and both reports from a run's state."""
     records = state["records"]
     path = gates.gate_file(niche.paths, target.gate)
-    write_csv(path, decision_rows(records, read_csv(path)), decisions.VALIDATION_COLUMNS)
+    columns = [*decisions.VALIDATION_COLUMNS, *target.extra_columns]
+    write_csv(path, decision_rows(records, read_csv(path), target), columns)
     suggestions = _write_suggestions(niche, records) if target.suggestions else 0
     write_text(niche.paths.reports / target.report, render_report(niche, state, target, suggestions))
     write_text(niche.paths.reports / target.classification_report, render_classification(niche, state))

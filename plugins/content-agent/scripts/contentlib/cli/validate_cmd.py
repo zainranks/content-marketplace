@@ -1,4 +1,8 @@
-"""`validate` commands: keyword validation and SERP classification (plan §4-B, §5)."""
+"""`validate` commands: keyword validation and SERP classification (plan §4-B, §5).
+
+The commands that work on a stored run (onpage, queue, set, groups, report) are shared with the
+content gap, whose candidates take the same road: see `add_review_commands`.
+"""
 from __future__ import annotations
 
 import argparse
@@ -6,11 +10,16 @@ import argparse
 from contentlib import decisions, gates, validate
 from contentlib.cli import common
 from contentlib.cli.common import emit, emit_json, niche_from_args, warn
+from contentlib.costs import CostPlan
 from contentlib.textutils import normalize_text
+from contentlib.validate_report import VALIDATION, Target
 
 gates.register_precheck("validation", decisions.precheck)
 
-APPROVE_HINT = 'a person reviews decisions/validation.csv, then types: ! content-agent approve validation --by "<name>"'
+
+def approve_hint(target: Target) -> str:
+    return (f"a person reviews decisions/{target.gate}.csv, then types: "
+            f'! content-agent approve {target.gate} --by "<name>"')
 
 
 def _kind(found: dict) -> str:
@@ -21,35 +30,42 @@ def _counts(counts: dict[str, int]) -> str:
     return " · ".join(f"{name}: {total}" for name, total in counts.items()) or "none"
 
 
-def _estimate(args: argparse.Namespace) -> int:
-    niche = niche_from_args(args)
-    keywords, plan = validate.estimate(niche, common.make_fetcher(niche), args.refresh, args.limit)
-    threshold = niche.thresholds.approval_request_threshold
+def show_estimate(args: argparse.Namespace, counted: tuple[str, int], plan: CostPlan, target: Target) -> int:
+    """Print what a run would request. `counted` is what the run works on, e.g. ("keywords", 40)."""
+    name, count = counted
+    threshold = niche_from_args(args).thresholds.approval_request_threshold
     needs_approval = plan.requests > threshold
     if args.json:
-        emit_json({"keywords": keywords, "requests": plan.requests, "usd": plan.usd, "detail": plan.detail,
+        emit_json({name: count, "requests": plan.requests, "usd": plan.usd, "detail": plan.detail,
                    "threshold": threshold, "needs_approval": needs_approval})
         return 0
-    emit(f"{keywords} keywords: {plan.requests} requests, about ${plan.usd:.2f} ({plan.detail}).")
-    emit(f"Over the {threshold}-request limit, so the user must agree before `validate run --approve-cost`."
-         if needs_approval else f"Under the {threshold}-request limit: `validate run` can start.")
+    run = f"{target.command} {target.run_action}"
+    emit(f"{count} {name}: {plan.requests} requests, about ${plan.usd:.2f} ({plan.detail}).")
+    emit(f"Over the {threshold}-request limit, so the user must agree before `{run} --approve-cost`."
+         if needs_approval else f"Under the {threshold}-request limit: `{run}` can start.")
     return 0
 
 
-def _print_summary(summary: dict) -> None:
+def _estimate(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    keywords, plan = validate.estimate(niche, common.make_fetcher(niche), args.refresh, args.limit)
+    return show_estimate(args, ("keywords", keywords), plan, VALIDATION)
+
+
+def print_summary(summary: dict, target: Target) -> None:
+    """What a run decided and where its files are (the caller adds what comes next)."""
     estimate = summary["estimate"]
     emit(f"Validated {summary['keywords']} keywords "
          f"({estimate.get('requests', 0)} new requests, about ${estimate.get('usd', 0):.2f}).")
     emit(f"Suggested decisions — {_counts(summary['suggested'])}")
     if summary["needs_review"]:
         emit(f"{len(summary['needs_review'])} keyword(s) need a review (mixed or uncertain SERP): "
-             "see `content-agent validate queue`.")
+             f"see `content-agent {target.command} queue`.")
     for keyword, message in summary["errors"].items():
         warn(f"SERP not fetched for '{keyword}': {message}")
     for message in summary["warnings"]:
         warn(message)
     emit("Files: " + ", ".join(summary["files"].values()))
-    emit(f"Next: {APPROVE_HINT}")
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -59,14 +75,15 @@ def _run(args: argparse.Namespace) -> int:
     summary = validate.summarize(state)
     if args.json:
         emit_json(summary)
-    else:
-        _print_summary(summary)
+        return 0
+    print_summary(summary, VALIDATION)
+    emit(f"Next: {approve_hint(VALIDATION)}")
     return 0
 
 
 def _onpage(args: argparse.Namespace) -> int:
-    niche = niche_from_args(args)
-    state = validate.run_onpage(niche, common.make_fetcher(niche), approve_cost=args.approve_cost)
+    niche, target = niche_from_args(args), args.target
+    state = validate.run_onpage(niche, common.make_fetcher(niche), approve_cost=args.approve_cost, target=target)
     outcome = state["onpage"]
     left = len(validate.review_queue(state))
     if args.json:
@@ -77,7 +94,7 @@ def _onpage(args: argparse.Namespace) -> int:
         return 0
     emit(f"Read {outcome['pages_read']} page(s): {outcome['settled']} keyword(s) settled, {left} still in the queue.")
     if left:
-        emit("An agent or a person settles the rest: `content-agent validate queue`.")
+        emit(f"An agent or a person settles the rest: `content-agent {target.command} queue`.")
     return 0
 
 
@@ -89,7 +106,7 @@ def _print_results(results: list[dict]) -> None:
 
 
 def _queue(args: argparse.Namespace) -> int:
-    queue = validate.review_queue(validate.load_state(niche_from_args(args)))
+    queue = validate.review_queue(validate.load_state(niche_from_args(args), args.target))
     if args.json:
         emit_json(queue)
         return 0
@@ -102,15 +119,15 @@ def _queue(args: argparse.Namespace) -> int:
         for reason in item["reasons"]:
             emit(f"  reason: {reason}")
         _print_results(item["results"])
-    emit(f"{len(queue)} keyword(s). Settle each with: content-agent validate set \"<keyword>\" --type T "
-         "[--format F] [--angle A] --by agent --reason \"...\"")
+    emit(f"{len(queue)} keyword(s). Settle each with: content-agent {args.target.command} set \"<keyword>\" "
+         "--type T [--format F] [--angle A] --by agent --reason \"...\"")
     return 0
 
 
 def _set(args: argparse.Namespace) -> int:
     niche = niche_from_args(args)
     state = validate.set_override(niche, args.keyword, args.type, args.format, args.angle, by=args.by,
-                                  reason=args.reason)
+                                  reason=args.reason, target=args.target)
     wanted = normalize_text(args.keyword)
     record = next(r for r in state["records"] if normalize_text(r["keyword"]) == wanted)
     emit(f"{record['keyword']} → {_kind(record['classification'])} (by {args.by}). "
@@ -134,19 +151,20 @@ def _classify(args: argparse.Namespace) -> int:
 
 
 def _groups(args: argparse.Namespace) -> int:
-    found = validate.groups(validate.load_state(niche_from_args(args)))
+    found = validate.groups(validate.load_state(niche_from_args(args), args.target))
     if args.json:
         emit_json(found)
         return 0
     for entry in found:
-        emit(f"- {entry['head']} ({entry['search_volume']}) [{_kind(entry)}] {entry['suggested_decision']}")
+        outcome = "page in the map" if entry["existing_page"] else entry["suggested_decision"]
+        emit(f"- {entry['head']} ({entry['search_volume']}) [{_kind(entry)}] {outcome}")
         for member in entry["members"]:
             emit(f"    + {member['keyword']} ({member['shared_urls']} shared URLs)")
     return 0
 
 
 def _report(args: argparse.Namespace) -> int:
-    summary = validate.summarize(validate.rebuild(niche_from_args(args)))
+    summary = validate.summarize(validate.rebuild(niche_from_args(args), args.target), args.target)
     emit("Rebuilt from the last run (nothing was fetched): " + ", ".join(summary["files"].values()))
     return 0
 
@@ -161,33 +179,22 @@ def _promote(args: argparse.Namespace) -> int:
     return 0
 
 
-def _add_run_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--refresh", action="store_true", help="ignore cached SERPs and fetch them again")
-    parser.add_argument("--limit", type=int, help="only the first N keywords (for a trial run)")
+def add_run_options(parser: argparse.ArgumentParser, limit_help: str) -> None:
+    parser.add_argument("--refresh", action="store_true", help="ignore what is cached and fetch it again")
+    parser.add_argument("--limit", type=int, help=limit_help)
     parser.add_argument("--json", action="store_true")
 
 
-def register(subparsers: argparse._SubParsersAction) -> None:
-    group = subparsers.add_parser("validate", help="keyword validation and SERP classification")
-    commands = group.add_subparsers(dest="validate_command", metavar="<action>")
-
-    estimate = commands.add_parser("estimate", help="what a run would request and cost")
-    _add_run_options(estimate)
-    estimate.set_defaults(handler=_estimate)
-
-    run = commands.add_parser("run", help="volume, SERP, classification, grouping, suggested decisions")
-    _add_run_options(run)
-    run.add_argument("--approve-cost", action="store_true", help="the user agreed to the estimated cost")
-    run.set_defaults(handler=_run)
-
+def add_review_commands(commands: argparse._SubParsersAction, target: Target) -> None:
+    """The commands that work on the stored run of `target`: onpage, queue, set, groups, report."""
     pages = commands.add_parser("onpage", help="read the top pages of unsettled keywords (plan 5.3-C)")
     pages.add_argument("--approve-cost", action="store_true", help="the user agreed to the estimated cost")
     pages.add_argument("--json", action="store_true")
-    pages.set_defaults(handler=_onpage)
+    pages.set_defaults(handler=_onpage, target=target)
 
     queue = commands.add_parser("queue", help="keywords the script could not settle")
     queue.add_argument("--json", action="store_true")
-    queue.set_defaults(handler=_queue)
+    queue.set_defaults(handler=_queue, target=target)
 
     setter = commands.add_parser("set", help="record a classification for a keyword in the queue")
     setter.add_argument("keyword")
@@ -196,7 +203,31 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     setter.add_argument("--angle", help="content angle, free text")
     setter.add_argument("--by", required=True, help="'agent' or the person's name")
     setter.add_argument("--reason", required=True, help="why, in one sentence")
-    setter.set_defaults(handler=_set)
+    setter.set_defaults(handler=_set, target=target)
+
+    grouping = commands.add_parser("groups", help="which keywords share a page")
+    grouping.add_argument("--json", action="store_true")
+    grouping.set_defaults(handler=_groups, target=target)
+
+    commands.add_parser("report", help="rebuild the decision file and reports from the last run").set_defaults(
+        handler=_report, target=target)
+
+
+def register(subparsers: argparse._SubParsersAction) -> None:
+    group = subparsers.add_parser("validate", help="keyword validation and SERP classification")
+    commands = group.add_subparsers(dest="validate_command", metavar="<action>")
+    limit_help = "only the first N keywords (for a trial run)"
+
+    estimate = commands.add_parser("estimate", help="what a run would request and cost")
+    add_run_options(estimate, limit_help)
+    estimate.set_defaults(handler=_estimate)
+
+    run = commands.add_parser("run", help="volume, SERP, classification, grouping, suggested decisions")
+    add_run_options(run, limit_help)
+    run.add_argument("--approve-cost", action="store_true", help="the user agreed to the estimated cost")
+    run.set_defaults(handler=_run)
+
+    add_review_commands(commands, VALIDATION)
 
     classify = commands.add_parser("classify", help="classify one keyword from its SERP")
     classify.add_argument("keyword")
@@ -204,11 +235,5 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     classify.add_argument("--json", action="store_true")
     classify.set_defaults(handler=_classify)
 
-    grouping = commands.add_parser("groups", help="which keywords share a page")
-    grouping.add_argument("--json", action="store_true")
-    grouping.set_defaults(handler=_groups)
-
-    commands.add_parser("report", help="rebuild the decision file and reports from the last run").set_defaults(
-        handler=_report)
     commands.add_parser("promote-suggestions", help="add accepted PAA/related suggestions to the input").set_defaults(
         handler=_promote)

@@ -1,7 +1,8 @@
 """`map draft`: the proposal written to decisions/map.csv from the approved keyword decisions.
 
 Deterministic first draft; a human and an agent refine it in the CSV. Running it again keeps the
-human's edits (pillar, cluster, role, related pages, existing URL, notes, decision).
+human's edits (pillar, cluster, role, related pages, existing URL, notes, decision), the rows added by
+hand or by `gap promote`, and the keywords the gap merged into existing pages.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from contentlib.maprows import (
     join_cell,
     kept_rows,
     map_csv_path,
+    split_cell,
 )
 from contentlib.niche import Niche
 from contentlib.store import read_csv, write_csv
@@ -32,6 +34,7 @@ PLACEHOLDER_NOTES = (
     "(add it to keywords-input.csv and run `validate run`) before the page is written."
 )
 EDIT_FIELDS = ("pillar_id", "pillar_title", "cluster_id", "cluster_title", "role", "related_pages", "notes")
+CARRIED_SOURCES = ("manual", "gap")  # rows the validation decisions do not produce: kept from the last file
 
 
 @dataclass(frozen=True)
@@ -43,7 +46,7 @@ class DraftSummary:
     kept_edits: bool
 
 
-def _unique(base: str, used: set[str]) -> str:
+def unique_id(base: str, used: set[str]) -> str:
     candidate, number = base, 1
     while candidate in used:
         number += 1
@@ -66,7 +69,7 @@ def _page_ids(plans: list[dict], known: dict[str, str], reserved: set[str]) -> l
     ids = [known.get(normalize_text(p["main_keyword"])) for p in plans]
     used = {*reserved, *(i for i in ids if i)}
     return [
-        i or _unique(slugify_ascii(plan["main_keyword"]) or FALLBACK_SLUG, used)
+        i or unique_id(slugify_ascii(plan["main_keyword"]) or FALLBACK_SLUG, used)
         for i, plan in zip(ids, plans, strict=True)
     ]
 
@@ -105,7 +108,7 @@ def _pillar_names(groups, plans, old_by_kw) -> list[tuple[str, str]]:
     for group, (pid, title) in zip(groups, adopted, strict=True):
         if not pid:
             pid = GENERAL_ID if not group.phrase else slugify_ascii(group.title) or "pillar"
-            pid = _unique(pid, used)
+            pid = unique_id(pid, used)
         names.append((pid, title or (group.title if group.phrase else GENERAL_TITLE)))
     return names
 
@@ -117,7 +120,7 @@ def _cluster(group, keyword: str, pillar_id: str, seen: dict[str, tuple[str, str
     key, word = mapgroup.cluster_of(keyword, group.phrase)
     if key not in seen:
         base = f"{pillar_id}-{(slugify_ascii(word) or 'x') if key else MAIN_CLUSTER}"
-        seen[key] = (_unique(base, used), word or MAIN_TITLE)
+        seen[key] = (unique_id(base, used), word or MAIN_TITLE)
     return seen[key]
 
 
@@ -138,20 +141,23 @@ def _group_rows(group, names, plans, ids, urls, cluster_used: set[str]) -> list[
     return rows
 
 
-def _overlay(row: dict, old: dict | None) -> dict:
-    """The fresh row with the human's edits from the previous map.csv applied."""
+def _overlay(row: dict, old: dict | None, claimed: set[str]) -> dict:
+    """The fresh row with the human's edits from the previous map.csv applied. Secondary keywords the
+    row gained since (gap merges) stay, unless one now belongs to a page of the plan (`claimed`)."""
     if old is None:
         return row
     merged = {**row, **{f: cell(old, f) for f in EDIT_FIELDS if cell(old, f) or f in ("related_pages", "notes")}}
     merged["existing_url"] = cell(old, "existing_url") or row["existing_url"]
     merged["decision"] = cell(old, "decision").lower() or KEEP
+    gained = [k for k in split_cell(old.get("secondary_keywords")) if normalize_text(k) not in claimed]
+    merged["secondary_keywords"] = join_cell([*split_cell(row["secondary_keywords"]), *gained])
     return merged
 
 
 def _placeholder(niche: Niche, pillar_id: str, title: str, used: set[str]) -> dict:
     content_type, content_format = _type_cells(niche)
     return {
-        "page_id": _unique(f"{pillar_id}-hub", used), "main_keyword": title, "secondary_keywords": "",
+        "page_id": unique_id(f"{pillar_id}-hub", used), "main_keyword": title, "secondary_keywords": "",
         "search_volume": "", "keyword_difficulty": "", "content_type": content_type,
         "content_format": content_format, "content_angle": "",
         "intent": tx.intent_for(content_type, content_format, niche.custom_intents), "confidence": "0",
@@ -188,17 +194,18 @@ def draft_rows(niche: Niche) -> list[dict]:
     old_rows = read_csv(path)
     old_by_kw = {normalize_text(cell(r, "main_keyword")): r for r in old_rows}
     approved = {normalize_text(p["main_keyword"]) for p in plans}
-    kept_manual = [r for r in old_rows if cell(r, "source") == "manual" and normalize_text(
+    claimed = approved | {normalize_text(k) for p in plans for k in p["secondary_keywords"]}
+    carried = [r for r in old_rows if cell(r, "source") in CARRIED_SOURCES and normalize_text(
         cell(r, "main_keyword")) not in approved]
-    ids = _page_ids(plans, _known_ids(niche, old_rows), {cell(r, "page_id") for r in kept_manual})
+    ids = _page_ids(plans, _known_ids(niche, old_rows), {cell(r, "page_id") for r in carried})
     pages = [{"page_id": i, "main_keyword": p["main_keyword"]} for i, p in zip(ids, plans, strict=True)]
     urls = {m["page_id"]: m["url"] for m in inventory.match_pages(pages, inventory.load_inventory(niche))}
     groups = mapgroup.group_pages(plans)
-    rows, cluster_used = [], {cell(r, "cluster_id") for r in kept_manual}
+    rows, cluster_used = [], {cell(r, "cluster_id") for r in carried}
     for group, names in zip(groups, _pillar_names(groups, plans, old_by_kw), strict=True):
-        rows += [_overlay(r, old_by_kw.get(normalize_text(r["main_keyword"])))
+        rows += [_overlay(r, old_by_kw.get(normalize_text(r["main_keyword"])), claimed)
                  for r in _group_rows(group, names, plans, ids, urls, cluster_used)]
-    return _ensure_hubs([*rows, *kept_manual], niche)
+    return _ensure_hubs([*rows, *carried], niche)
 
 
 def write_draft(niche: Niche) -> DraftSummary:

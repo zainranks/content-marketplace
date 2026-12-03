@@ -75,7 +75,7 @@ corpora and custom page types live in the niche folder (`niche.md`, `formats/`, 
 | `costs` | `CostPlan`, `estimate_*`, `ensure_approved(plan, approved, threshold)` |
 | `mapio` | `load_map`, `save_map`, `validate_map`, `iter_pages`, `find_page`, `update_page`, `set_status` (transition machine + history) |
 | `gates` | `approve`, `approval`, `require`, `all_approvals`, `register_precheck`, `run_precheck` |
-| `decisions` | decision tokens, validation CSV parsing, `approved_pages(niche)` |
+| `decisions` | decision tokens, validation CSV parsing, `approved_pages(niche)`, `approved_plan(niche, gate, existing)` |
 | `draftfmt` | draft conventions: `page:` links and section markers |
 | `cli.common` | `emit`, `emit_json`, `warn`, `niche_from_args`, `split_csv_arg` |
 
@@ -102,7 +102,10 @@ building paths by hand.
   decisions/approvals.json       written ONLY by `approve` (run by a human)
   runs/validation/records.json   machine state of the last validation run
   runs/validation/overrides.json agent/human classification overrides
-  runs/gap/records.json
+  runs/gap/records.json          machine state of the last gap run (same shape + anchors, found, competitors)
+  runs/gap/overrides.json        agent/human classification overrides for gap keywords
+  runs/gap/placements.json       who gave each new page its pillar/cluster, and why (`gap place`)
+  runs/gap/dismissed.json        gap keywords a person dropped: never proposed again
   runs/calibration/result.json
   reports/validation.md · classification.md · calibration.md · gap.md · coverage.md
   briefs/<id>.data.json · <id>.brief.json · <id>.md
@@ -182,6 +185,38 @@ into page plans (merges folded into `secondary_keywords`, human `final_*` applie
 ```
 
 It calls `gates.require` first, so it raises `GateNotApproved` when the file is not approved.
+
+`decisions.approved_plan(niche, gate, existing) -> ApprovedPlan(pages, joined, dismissed)` is the
+same resolution for a file whose merges may point outside it: `existing` holds the normalized main
+keywords of pages that already exist, `joined` maps such a page's main keyword to the keywords
+merged into it, and `dismissed` lists the keywords that were dropped or marked `not a fit`.
+
+#### The content gap (`decisions/gap.csv`, plan §4-D)
+
+`validate_report.Target` describes one flavour of validation: its gate, files, extra columns and
+the command group that works on it. `VALIDATION` is the team's keywords, `gap.GAP` the competitor
+keywords. Everything in `validate` that takes a `target` (state, overrides, on-page, queue, groups,
+rebuild) works on either run.
+
+- `gap.fetch` buys each competitor's keywords the site does not rank for (Labs Domain Intersection
+  with `intersections: false`; on a failed request, Ranked Keywords plus a warning), drops what the
+  team already decided on (the map, `map.csv` kept or dropped rows, the input file, the validation
+  run, `dismissed.json`), brand searches (`brand_terms` of `niche.md`) and low volumes, keeps the
+  strongest `GAP_MAX_PROPOSALS`, then validates them like any keyword.
+- The pages of the map are **anchors**: fixed group heads built from the SERP of each page's main
+  keyword. A candidate that shares a page's SERP (≥ `min_shared_urls`) and its page type is
+  suggested as `merge → <that page's main keyword>`; the rest are new page proposals.
+- One cost approval covers the run and nothing is bought before it: an upper bound while the
+  competitor data is not cached, the exact number after.
+- Extra columns: `competitors`, `best_rank` (measured) and `pillar_id`, `cluster_id` (a person's
+  choice, prefilled when a close page exists, kept on a re-run). A row that becomes a page needs a
+  `pillar_id` of the map and a `cluster_id` that belongs to that pillar or is new;
+  `gap_promote.precheck` refuses the approval until then, and `gap place` writes a checked place.
+- `gap_promote.promote(niche, by)` applies the approved file: new pages enter `topical-map.json`
+  as `proposed` (source `gap`, role `supporting`), merged keywords join their page, dismissed
+  keywords are remembered. The same change is mirrored into `decisions/map.csv`, which reopens the
+  `map` gate; the next approved `map build` moves the kept `proposed` pages to `planned` under the
+  approver's name. Promote derives everything from the files, so it can be repeated.
 
 ### 5.3 Topical map
 
@@ -364,7 +399,9 @@ in `spend.jsonl`. `--json` prints machine-readable output for agents.
 | `approve GATE --by NAME [--note T]` · `gates [--json]` | human approvals (`validation`, `map`, `gap`, `brief:<id>`) | core |
 | `map draft` · `map build [--allow-remove]` · `map validate` · `map show [--json] [--status S] [--pillar P]` · `map next [--json]` · `map set-status PAGE STATUS --by N [--note T] [--url U]` | plan §4-C | map |
 | `export PAGE` · `publish PAGE --url URL --by NAME` | publish-ready file; record the live URL | map |
-| `gap fetch [--approve-cost]` · `gap promote --by NAME` | plan §4-D | validate |
+| `gap estimate` · `gap fetch [--approve-cost] [--refresh] [--limit N]` | plan §4-D: competitor keywords the map lacks, validated against the map | validate |
+| `gap onpage` · `gap queue` · `gap set` · `gap groups` · `gap report` | the same review commands as `validate`, on the gap run | validate |
+| `gap place KW --pillar P --cluster C --by N --reason R` · `gap promote --by NAME [--json]` | give a new page its place; apply the approved `gap.csv` (pages enter the map as `proposed`) | validate |
 | `brief data PAGE [--approve-cost] [--refresh]` · `brief check PAGE [--json]` · `brief render PAGE` | plan §4-E | brief |
 | `review run PAGE [--json]` · `review finalize PAGE [--json]` · `review score PAGE [--json]` | plan §4-G | review |
 | `factcheck PAGE [--json]` | fact-check a draft | factcheck |
@@ -383,7 +420,7 @@ A module that owns a gate registers its completeness check when it is first load
 
 | Owner | Library modules | CLI file(s) |
 | --- | --- | --- |
-| validate | `serp_parse`, `signals`, `classify`, `decide`, `group`, `fetcher`, `onpage`, `validate`, `validate_report`, `calibrate`, `gap`, `decisions` | `validate_cmd`, `calibrate_cmd`, `doctor_cmd`, `gap_cmd` |
+| validate | `serp_parse`, `signals`, `classify`, `decide`, `group`, `fetcher`, `onpage`, `validate`, `validate_report`, `calibrate`, `gap`, `gap_promote`, `decisions` | `validate_cmd`, `calibrate_cmd`, `doctor_cmd`, `gap_cmd` |
 | map | `mapbuild`, `priority`, `links`, `inventory`, `export` | `map_cmd`, `inventory_cmd`, `publish_cmd` |
 | review | `mdparse`, `formats`, `checks`, `semantic`, `review` + the format files | `review_cmd` |
 | factcheck | `factcheck` | `factcheck_cmd` |

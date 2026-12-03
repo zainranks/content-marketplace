@@ -133,6 +133,41 @@ def test_pages_are_parsed_once(tmp_path):
     assert spend.summary(niche.paths.spend)["by_kind"]["content_parsing"]["calls"] == 2
 
 
+GAP_ROW = {"keyword": "سورة الملك للاطفال", "search_volume": 1300, "keyword_difficulty": 8,
+           "intent": "informational", "rank": 3, "url": "https://rival-one.com/kids"}
+RIVALS = ["rival-one.com", "rival-two.com"]
+
+
+def test_a_competitors_gap_is_bought_once_and_logged(tmp_path):
+    fake = FakeDfs(gaps={"rival-one.com": [GAP_ROW]})
+    fetcher, niche = fetcher_for(tmp_path, fake)
+    assert fetcher.missing_gaps(RIVALS, 200) == RIVALS
+
+    assert fetcher.fetch_gap("rival-one.com", 200) == [GAP_ROW]
+    assert fetcher.fetch_gap("rival-one.com", 200) == [GAP_ROW]
+
+    assert fake.calls == [("gap", "rival-one.com", "example.com", 10, 20, 200)]
+    assert fetcher.missing_gaps(RIVALS, 200) == ["rival-two.com"]
+    assert fetcher.missing_gaps(RIVALS, 200, refresh=True) == RIVALS
+    assert fetcher.missing_gaps(RIVALS, 50) == RIVALS  # another limit is another request
+    assert spend.summary(niche.paths.spend)["by_kind"]["gap"] == {"calls": 1, "cost": 0.02}
+    fetcher.fetch_gap("rival-one.com", 200, refresh=True)
+    assert fake.count("gap") == 2
+
+
+def test_a_failed_intersection_falls_back_to_the_competitors_ranked_keywords(tmp_path):
+    fake = FakeDfs(ranked={"rival-one.com": [GAP_ROW]})
+    fake.fail = {"rival-one.com"}
+    fetcher, niche = fetcher_for(tmp_path, fake)
+
+    assert fetcher.fetch_gap("rival-one.com", 200) == [GAP_ROW]
+
+    assert ("ranked", "rival-one.com", 10, 20, 200) in fake.calls
+    assert any("rival-one.com" in warning and "ranked keywords" in warning for warning in fetcher.warnings)
+    assert fetcher.fetch_gap("rival-one.com", 200) == [GAP_ROW] and fake.count("ranked") == 1
+    assert spend.summary(niche.paths.spend)["by_kind"]["gap"] == {"calls": 1, "cost": 0.03}
+
+
 def test_estimate_counts_only_what_is_not_cached(tmp_path):
     fake = FakeDfs(serps=serps())
     fetcher, _ = fetcher_for(tmp_path, fake)

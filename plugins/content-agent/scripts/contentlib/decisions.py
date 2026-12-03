@@ -116,8 +116,12 @@ def _override_problems(row: dict, decision: Decision, known_types: set[str]) -> 
     return problems
 
 
-def check_rows(rows: list[dict], known_types: set[str]) -> list[str]:
-    """Everything that stops a decisions file from being approved, one line per problem."""
+def check_rows(rows: list[dict], known_types: set[str], existing: frozenset[str] = frozenset()) -> list[str]:
+    """Everything that stops a decisions file from being approved, one line per problem.
+
+    `existing` holds the normalized main keywords of pages that already exist outside the file
+    (the topical map, for gap decisions): a merge may point at one of them.
+    """
     parsed, problems = _parsed(rows)
     keys = [normalize_text(row.get("keyword", "")) for row in rows]
     pairs = zip(keys, parsed, strict=True)
@@ -135,6 +139,8 @@ def check_rows(rows: list[dict], known_types: set[str]) -> list[str]:
         target = normalize_text(decision.target)
         if target == key:
             problems.append(f"'{row['keyword']}': cannot merge into itself")
+        elif target in existing and target not in page_keys:
+            continue
         elif target not in keys:
             problems.append(f"'{row['keyword']}': merge target '{decision.target}' is not in the file")
         elif target not in page_keys:
@@ -208,11 +214,18 @@ def _page_plan(row: dict, record: dict, niche: Niche) -> dict:
     }
 
 
-def approved_pages(niche: Niche, gate: str = "validation") -> list[dict]:
-    """The pages a human approved: merges folded into secondary keywords, overrides applied."""
+@dataclass(frozen=True)
+class ApprovedPlan:
+    pages: list[dict]  # new pages, merges folded into their secondary keywords
+    joined: dict[str, list[str]]  # main keyword of a page that already exists -> keywords merged into it
+    dismissed: list[str]  # keywords a human dropped or marked as not a fit
+
+
+def approved_plan(niche: Niche, gate: str = "validation", existing: frozenset[str] = frozenset()) -> ApprovedPlan:
+    """What a human approved in a decisions file, overrides applied (see `check_rows` for `existing`)."""
     gates.require(niche.paths, gate)
     rows = _decision_rows(niche, gate)
-    problems = check_rows(rows, niche.known_types)
+    problems = check_rows(rows, niche.known_types, existing)
     if problems:
         raise UserFixableError(f"{gate}.csv has problems:\n  - " + "\n  - ".join(problems))
     state = read_json(niche.paths.runs / gate / "records.json", default={}) or {}
@@ -223,8 +236,20 @@ def approved_pages(niche: Niche, gate: str = "validation") -> list[dict]:
         if decision.kind in PAGE_KINDS:
             key = normalize_text(row["keyword"])
             pages[key] = _page_plan(row, records.get(key, {}), niche)
+    joined: dict[str, list[str]] = {}
     for row, decision in zip(rows, parsed, strict=True):
-        if decision.kind == MERGE:
-            target = pages[normalize_text(decision.target)]
+        if decision.kind != MERGE:
+            continue
+        target = pages.get(normalize_text(decision.target))
+        if target is None:
+            joined.setdefault(decision.target, []).append(row["keyword"].strip())
+        else:
             target["secondary_keywords"] = [*target["secondary_keywords"], row["keyword"].strip()]
-    return list(pages.values())
+    dismissed = [row["keyword"].strip() for row, decision in zip(rows, parsed, strict=True)
+                 if decision.kind in (DROP, NOT_FIT)]
+    return ApprovedPlan(list(pages.values()), joined, dismissed)
+
+
+def approved_pages(niche: Niche, gate: str = "validation") -> list[dict]:
+    """The pages a human approved: merges folded into secondary keywords, overrides applied."""
+    return approved_plan(niche, gate).pages

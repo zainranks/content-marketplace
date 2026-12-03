@@ -7,7 +7,7 @@ for the SERP again.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +30,7 @@ ONPAGE_STATUSES = (UNCERTAIN, MIXED, MIXED_TWO)
 AGENT = "agent"
 ONPAGE = "onpage"
 ACCEPTED = "new"
+EXISTING_PAGE = "existing"  # the input type of an anchor: a page that is already in the map
 PageLookup = Callable[[str], "dict | None"]
 PAGE_SUGGESTIONS = ("keep", "separate page", "different page type")
 DERIVED_FIELDS = ("group", "shared_urls_with_head", "nearest", "fit", "flags", "suggested_decision")
@@ -92,8 +93,9 @@ def _verdict(niche: Niche, snapshot: Snapshot, labelled: list[ResultClass], look
     return verdict, classes
 
 
-def _record(niche: Niche, item: InputKeyword, metrics: dict, entry: dict | None, error: str | None,
-            lookup: PageLookup | None = None) -> dict:
+def build_record(niche: Niche, item: InputKeyword, metrics: dict, entry: dict | None, error: str | None,
+                 lookup: PageLookup | None = None) -> dict:
+    """Everything known about one keyword: its metrics, its labelled top 10 and the verdict."""
     snapshot = parse_serp((entry or {}).get("result"), item.keyword)
     labelled = [classify_result(result, niche.custom_types) for result in snapshot.organic]
     fetched = ((entry or {}).get("fetched_at") or now_iso())[:10]
@@ -194,11 +196,18 @@ def _group_item(record: dict) -> group.Item:
     return group.Item(record["keyword"], record["search_volume"], record["input_type"], urls, kind)
 
 
-def finalize(niche: Niche, records: list[dict], overrides: dict) -> list[dict]:
-    """Apply overrides, group by SERP, check the fit and suggest one decision per keyword."""
-    settled = [_apply_override(r, overrides.get(_key(r["keyword"])), niche) for r in records]
-    items = [_group_item(r) for r in settled]
-    placements = group.group_keywords(items, niche.thresholds.min_shared_urls)
+def _anchor_item(anchor: dict) -> group.Item:
+    """A page that already exists: it can lead a group, it is never a row of the decision file."""
+    urls = frozenset(normalize_url(url) for url in anchor.get("urls") or [] if url)
+    kind = (anchor["content_type"], anchor.get("content_format"))
+    return group.Item(anchor["keyword"], anchor.get("search_volume"), EXISTING_PAGE, urls, kind)
+
+
+def _placed(niche: Niche, settled: list[dict], existing: list[group.Item]) -> list[dict]:
+    """Every record with its group (led by a keyword of the run or by an existing page) and its fit."""
+    items = [*existing, *(_group_item(r) for r in settled)]
+    placements = group.group_keywords(items, niche.thresholds.min_shared_urls,
+                                      fixed_heads=tuple(item.keyword for item in existing))
     near = group.nearest(items)
     placed = []
     for record in settled:
@@ -210,11 +219,25 @@ def finalize(niche: Niche, records: list[dict], overrides: dict) -> list[dict]:
             "nearest": {"keyword": neighbour[0], "shared_urls": neighbour[1]} if neighbour else None,
             "fit": fit, "flags": _flags(record, fit, niche),
         })
+    return placed
+
+
+def finalize(niche: Niche, records: list[dict], overrides: dict, anchors: Sequence[dict] = ()) -> list[dict]:
+    """Apply overrides, group by SERP, check the fit and suggest one decision per keyword.
+
+    `anchors` are the pages that already exist (keyword, search_volume, content_type, content_format,
+    urls of its top 10): a keyword that shares one's SERP and page type is merged into that page.
+    """
+    settled = [_apply_override(r, overrides.get(_key(r["keyword"])), niche) for r in records]
+    existing = [_anchor_item(anchor) for anchor in anchors]
+    placed = _placed(niche, settled, existing)
+    pages = {item.keyword for item in existing}
     heads = {r["keyword"]: _head_suggestion(r, niche) for r in placed if r["group"] == r["keyword"]}
     finished = []
     for record in placed:
         suggestion = heads.get(record["group"], "")
-        if record["group"] != record["keyword"] and suggestion in PAGE_SUGGESTIONS:
+        joins_run_page = record["group"] != record["keyword"] and suggestion in PAGE_SUGGESTIONS
+        if record["group"] in pages or joins_run_page:
             suggestion = f"merge → {record['group']}"
         finished.append({**record, "suggested_decision": suggestion})
     return finished
@@ -228,18 +251,21 @@ def _overrides_path(niche: Niche, target: Target) -> Path:
     return niche.paths.runs / target.gate / "overrides.json"
 
 
-def _overrides(niche: Niche, target: Target) -> dict:
+def load_overrides(niche: Niche, target: Target = VALIDATION) -> dict:
+    """The classifications an agent or a person recorded for this run, by normalized keyword."""
     return read_json(_overrides_path(niche, target), default={}) or {}
 
 
 def load_state(niche: Niche, target: Target = VALIDATION) -> dict:
     state = read_json(state_path(niche, target))
     if not isinstance(state, dict) or "records" not in state:
-        raise UserFixableError(f"No {target.gate} run found in this niche yet. Run it first.")
+        raise UserFixableError(f"No {target.gate} run found in this niche yet. Run it first: "
+                               f"`content-agent {target.command} {target.run_action}`.")
     return state
 
 
-def _save(niche: Niche, target: Target, state: dict) -> dict:
+def save_state(niche: Niche, target: Target, state: dict) -> dict:
+    """Store a run and refresh everything people read from it (decision file and reports)."""
     write_json(state_path(niche, target), state)
     write_outputs(niche, state, target)
     return state
@@ -254,16 +280,16 @@ def run(niche: Niche, fetcher: Fetcher, approve_cost: bool = False, refresh: boo
     costs.ensure_approved(plan, approve_cost, niche.thresholds.approval_request_threshold)
     metrics = fetcher.fetch_overview(keywords)
     entries, errors = fetcher.fetch_serps(keywords, refresh)
-    records = [_record(niche, item, metrics.get(item.keyword, {}), entries.get(item.keyword),
-                       errors.get(item.keyword), fetcher.page_signals) for item in items]
+    records = [build_record(niche, item, metrics.get(item.keyword, {}), entries.get(item.keyword),
+                            errors.get(item.keyword), fetcher.page_signals) for item in items]
     state = {
         "generated_at": now_iso(), "gate": target.gate, "location_code": niche.location_code,
         "language_code": niche.language_code, "device": niche.device,
         "estimate": {"requests": plan.requests, "usd": plan.usd, "detail": plan.detail},
         "errors": errors, "warnings": list(fetcher.warnings),
-        "records": finalize(niche, records, _overrides(niche, target)),
+        "records": finalize(niche, records, load_overrides(niche, target)),
     }
-    return _save(niche, target, state)
+    return save_state(niche, target, state)
 
 
 def estimate(niche: Niche, fetcher: Fetcher, refresh: bool = False,
@@ -279,7 +305,7 @@ def classify_keyword(niche: Niche, fetcher: Fetcher, keyword: str, refresh: bool
     if not cleaned:
         raise UserFixableError("Give the keyword to classify.")
     entries, errors = fetcher.fetch_serps([cleaned], refresh)
-    return _record(niche, InputKeyword(cleaned, "manual"), {}, entries.get(cleaned), errors.get(cleaned))
+    return build_record(niche, InputKeyword(cleaned, "manual"), {}, entries.get(cleaned), errors.get(cleaned))
 
 
 def _family(suggestion: str) -> str:
@@ -297,37 +323,48 @@ def summarize(state: dict, target: Target = VALIDATION) -> dict:
     for record in records:
         family = _family(record["suggested_decision"])
         suggested[family] = suggested.get(family, 0) + 1
+    files = {"decisions": f"decisions/{target.gate}.csv", "report": f"reports/{target.report}",
+             "classification": f"reports/{target.classification_report}"}
+    if target.suggestions:
+        files["suggestions"] = f"decisions/{SUGGESTIONS_FILE}"
     return {
         "keywords": len(records), "suggested": suggested,
         "needs_review": [r["keyword"] for r in records if r["classification"]["status"] in REVIEW_STATUSES],
         "errors": state.get("errors") or {}, "warnings": state.get("warnings") or [],
-        "estimate": state.get("estimate") or {},
-        "files": {"decisions": f"decisions/{target.gate}.csv", "report": f"reports/{target.report}",
-                  "classification": f"reports/{target.classification_report}",
-                  "suggestions": f"decisions/{SUGGESTIONS_FILE}"},
+        "estimate": state.get("estimate") or {}, "files": files,
     }
 
 
 def groups(state: dict) -> list[dict]:
-    """Every group head with the keywords that share its page."""
+    """Every page with the keywords that share it: first the pages of the map that keywords of this
+    run join, then the group heads of the run."""
     members: dict[str, list[dict]] = {}
     for record in state["records"]:
         if record["group"] != record["keyword"]:
             members.setdefault(record["group"], []).append(
                 {"keyword": record["keyword"], "shared_urls": record["shared_urls_with_head"]})
-    return [
+    existing = [
+        {"head": anchor["keyword"], "search_volume": anchor.get("search_volume"),
+         "content_type": anchor["content_type"], "content_format": anchor["content_format"],
+         "suggested_decision": "", "existing_page": True, "members": members[anchor["keyword"]]}
+        for anchor in state.get("anchors") or [] if anchor["keyword"] in members
+    ]
+    heads = [
         {"head": r["keyword"], "search_volume": r["search_volume"],
          "content_type": r["classification"]["content_type"], "content_format": r["classification"]["content_format"],
-         "suggested_decision": r["suggested_decision"], "members": members.get(r["keyword"], [])}
+         "suggested_decision": r["suggested_decision"], "existing_page": False,
+         "members": members.get(r["keyword"], [])}
         for r in state["records"] if r["group"] == r["keyword"]
     ]
+    return [*existing, *heads]
 
 
 def rebuild(niche: Niche, target: Target = VALIDATION) -> dict:
     """Recompute groups, suggestions and files from the stored records (nothing is fetched)."""
     state = load_state(niche, target)
     raw = [{k: v for k, v in record.items() if k not in DERIVED_FIELDS} for record in state["records"]]
-    return _save(niche, target, {**state, "records": finalize(niche, raw, _overrides(niche, target))})
+    records = finalize(niche, raw, load_overrides(niche, target), state.get("anchors") or ())
+    return save_state(niche, target, {**state, "records": records})
 
 
 def onpage_urls(state: dict, top: int) -> list[str]:
@@ -352,10 +389,11 @@ def run_onpage(niche: Niche, fetcher: Fetcher, approve_cost: bool = False,
     before = len(review_queue(state))
     decided = [_reclassified(record, niche, fetcher.page_signals) for record in state["records"]]
     raw = [{k: v for k, v in record.items() if k not in DERIVED_FIELDS} for record in decided]
-    records = finalize(niche, raw, _overrides(niche, target))
+    records = finalize(niche, raw, load_overrides(niche, target), state.get("anchors") or ())
     after = sum(1 for r in records if r["classification"]["status"] in REVIEW_STATUSES)
     summary = {"pages_read": len(todo), "settled": before - after, "at": now_iso()}
-    return _save(niche, target, {**state, "records": records, "warnings": list(fetcher.warnings), "onpage": summary})
+    updated = {**state, "records": records, "warnings": list(fetcher.warnings), "onpage": summary}
+    return save_state(niche, target, updated)
 
 
 def _checked_format(niche: Niche, content_type: str, content_format: str | None) -> str | None:
@@ -381,7 +419,7 @@ def set_override(niche: Niche, keyword: str, content_type: str, content_format: 
         raise UserFixableError("An override needs a reason (--reason) so the decision can be reviewed later.")
     entry = {"keyword": keyword, "content_type": content_type, "content_format": chosen_format,
              "content_angle": content_angle, "by": by, "reason": reason.strip(), "at": now_iso()}
-    write_json(_overrides_path(niche, target), {**_overrides(niche, target), _key(keyword): entry})
+    write_json(_overrides_path(niche, target), {**load_overrides(niche, target), _key(keyword): entry})
     return rebuild(niche, target)
 
 

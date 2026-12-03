@@ -49,16 +49,18 @@ def blog_results(prefix: str, count: int = 10, title: str = "فضل سورة ا�
 
 
 class FakeDfs:
-    """Stands in for DfsClient. Unknown keywords get an empty SERP; `fail` lists keywords that raise."""
+    """Stands in for DfsClient. Unknown keywords get an empty SERP; `fail` lists the keywords (SERP) and
+    competitors (gap) whose request raises."""
 
     def __init__(self, serps: dict[str, dict] | None = None, overview: dict[str, dict] | None = None,
                  ads: dict[str, int | None] | None = None, pages: dict[str, dict] | None = None,
-                 gaps: dict[str, list[dict]] | None = None) -> None:
+                 gaps: dict[str, list[dict]] | None = None, ranked: dict[str, list[dict]] | None = None) -> None:
         self.serps = serps or {}
         self.overview = overview or {}
         self.ads = ads or {}
         self.pages = pages or {}
         self.gaps = gaps or {}
+        self.ranked = ranked or {}
         self.fail: set[str] = set()
         self.ads_error = False
         self.calls: list[tuple] = []
@@ -92,7 +94,14 @@ class FakeDfs:
     def domain_gap(self, competitor: str, own_domain: str, location_code: int, language_code: str,
                    min_volume: int, max_rank: int, limit: int) -> tuple[list[dict], float]:
         self.calls.append(("gap", competitor, own_domain, min_volume, max_rank, limit))
+        if competitor in self.fail:
+            raise DfsError("40501: Invalid Field: 'target2'")
         return self.gaps.get(competitor, []), 0.02
+
+    def ranked_keywords(self, target: str, location_code: int, language_code: str, min_volume: int,
+                        max_rank: int, limit: int) -> tuple[list[dict], float]:
+        self.calls.append(("ranked", target, min_volume, max_rank, limit))
+        return self.ranked.get(target, []), 0.03
 
 
 # ---- The plan's worked example (PLAN.md §2): five keywords around one surah.

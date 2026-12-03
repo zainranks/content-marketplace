@@ -30,12 +30,23 @@ __all__ = [
 
 REMOVABLE_STATUSES = ("proposed", "planned")
 NEW_STATUS = "planned"
+PROPOSED_STATUS = "proposed"  # a page `gap promote` added: it becomes planned once its row is approved
+GAP_SOURCE = "gap"
 MANUAL_CONFIDENCE = 0
 SNIPPET_NONE = "none"
 KEPT_FROM_EXISTING = ("status", "url", "history", "title")
 
 
-def _classification(row: dict, plan: dict | None, niche: Niche) -> dict:
+def _measured(plan: dict | None, existing: dict | None) -> dict | None:
+    """What a SERP run measured for this page: the validation plan, or the gap run that proposed it."""
+    if plan is not None:
+        return plan["classification"]
+    if existing is not None and existing.get("source") == GAP_SOURCE:
+        return existing["classification"]
+    return None
+
+
+def _classification(row: dict, plan: dict | None, existing: dict | None, niche: Niche) -> dict:
     content_type = cell(row, "content_type")
     content_format = (cell(row, "content_format") or None) if content_type in tx.TYPES_WITH_FORMATS else None
     if content_type in tx.TYPES_WITH_FORMATS and content_format is None:
@@ -43,11 +54,11 @@ def _classification(row: dict, plan: dict | None, niche: Niche) -> dict:
     intent = tx.intent_for(content_type, content_format or "", niche.custom_intents)
     base = {"content_type": content_type, "content_format": content_format,
             "content_angle": cell(row, "content_angle") or None}
-    if plan is None:  # a page the human added by hand: nothing was measured for it
+    measured = _measured(plan, existing)
+    if measured is None:  # a page the human added by hand: nothing was measured for it
         given = cell(row, "intent")
         return {**base, "intent": given if given in tx.INTENTS else intent, "confidence": MANUAL_CONFIDENCE,
                 "serp_features": [], "classified_at": today_iso()}
-    measured = plan["classification"]
     unchanged = (measured["content_type"], measured["content_format"]) == (content_type, content_format)
     return {**base, "intent": measured["intent"] if unchanged else intent, "confidence": measured["confidence"],
             "serp_features": list(measured["serp_features"]),
@@ -55,19 +66,24 @@ def _classification(row: dict, plan: dict | None, niche: Niche) -> dict:
             "classified_at": measured["classified_at"]}
 
 
-def _page(row: dict, plan: dict | None, existing: dict | None, niche: Niche) -> dict:
+def _page(row: dict, plan: dict | None, existing: dict | None, niche: Niche, approver: str) -> dict:
     page = {
         "id": cell(row, "page_id"), "main_keyword": cell(row, "main_keyword"),
         "secondary_keywords": split_cell(row.get("secondary_keywords")),
         "search_volume": number_or_none(cell(row, "search_volume")),
         "keyword_difficulty": number_or_none(cell(row, "keyword_difficulty")),
-        "classification": _classification(row, plan, niche), "role": cell(row, "role"), "priority": 1,
+        "classification": _classification(row, plan, existing, niche), "role": cell(row, "role"), "priority": 1,
         "links_to": list((existing or {}).get("links_to", [])),
         "status": NEW_STATUS, "url": None, "history": [],
         "existing_url": cell(row, "existing_url") or None, "source": cell(row, "source") or "manual",
         "notes": cell(row, "notes"),
     }
-    return {**page, **{k: existing[k] for k in KEPT_FROM_EXISTING if existing and k in existing}}
+    kept = {**page, **{k: existing[k] for k in KEPT_FROM_EXISTING if existing and k in existing}}
+    if kept["status"] != PROPOSED_STATUS:
+        return kept
+    accepted = {"at": today_iso(), "from": PROPOSED_STATUS, "to": NEW_STATUS, "by": approver,
+                "note": "kept in the approved map"}
+    return {**kept, "status": NEW_STATUS, "history": [*kept["history"], accepted]}
 
 
 def _assemble(kept: list[dict], pages: dict[str, dict]) -> list[dict]:
@@ -110,8 +126,9 @@ def build_map(niche: Niche, allow_remove: bool = False) -> dict:
     current = mapio.load_map(niche.paths.topical_map) if niche.paths.topical_map.exists() else None
     existing = {p["id"]: p for _, _, p in mapio.iter_pages(current)} if current else {}
     kept = kept_rows(rows)
+    approver = (gates.approval(niche.paths, "map") or {}).get("by", "")
     pages = {cell(r, "page_id"): _page(r, plans.get(normalize_text(cell(r, "main_keyword"))),
-                                        existing.get(cell(r, "page_id")), niche) for r in kept}
+                                        existing.get(cell(r, "page_id")), niche, approver) for r in kept}
     _guard_removals(current, set(pages), allow_remove)
     data = {"niche": niche.name, "updated_at": today_iso(), "pillars": _assemble(kept, pages)}
     related = {cell(r, "page_id"): split_cell(r.get("related_pages")) for r in kept}

@@ -4,6 +4,7 @@ from support import FADL, MP3, SLEEP, TAFSIR, TEXT, blog_results, make_niche, ma
 from contentlib import validate
 from contentlib.errors import ApprovalRequired, UserFixableError
 from contentlib.store import read_csv, read_json, read_text, write_csv
+from contentlib.validate_report import Target
 
 setup = plan_setup
 
@@ -151,6 +152,67 @@ def test_an_override_settles_an_uncertain_keyword_and_the_files_follow(tmp_path)
         validate.set_override(niche, "كلمة", "podcast", None, None, by="agent", reason="x")
     with pytest.raises(UserFixableError, match="not in the last run"):
         validate.set_override(niche, "كلمة مش موجودة", "blog_post", None, None, by="agent", reason="x")
+
+
+def gap_records(niche, fetcher, keywords):
+    entries, _ = fetcher.fetch_serps(keywords)
+    return [validate.build_record(niche, validate.InputKeyword(k, "gap"), {"search_volume": 900}, entries[k], None)
+            for k in keywords]
+
+
+def existing_page(record, keyword=FADL):
+    """An anchor: a page that is already in the map, with the top 10 of its main keyword."""
+    found = record["classification"]
+    return {"keyword": keyword, "search_volume": 5400, "content_type": found["content_type"],
+            "content_format": found["content_format"], "urls": [url for url, _ in blog_results("site")]}
+
+
+def test_a_keyword_that_shares_the_serp_of_an_existing_page_is_merged_into_that_page(tmp_path):
+    niche, _, fetcher = setup(tmp_path)
+    records = gap_records(niche, fetcher, [SLEEP, TAFSIR])
+    alone = {r["keyword"]: r for r in validate.finalize(niche, records, {})}
+    assert alone[SLEEP]["suggested_decision"] == "keep"
+
+    placed = {r["keyword"]: r for r in validate.finalize(niche, records, {}, [existing_page(records[0])])}
+
+    assert placed[SLEEP]["suggested_decision"] == f"merge → {FADL}"
+    assert placed[SLEEP]["group"] == FADL and placed[SLEEP]["shared_urls_with_head"] == 7
+    assert placed[TAFSIR]["suggested_decision"] == "keep" and placed[TAFSIR]["group"] == TAFSIR
+    assert [r["keyword"] for r in placed.values()] == [SLEEP, TAFSIR]  # an anchor never becomes a row
+
+
+def test_an_existing_page_of_another_type_is_only_reported_as_the_nearest(tmp_path):
+    niche, _, fetcher = setup(tmp_path)
+    records = gap_records(niche, fetcher, [SLEEP])
+    other_type = {**existing_page(records[0]), "content_type": "text_page", "content_format": None}
+
+    placed = validate.finalize(niche, records, {}, [other_type])[0]
+
+    assert placed["suggested_decision"] == "keep" and placed["group"] == SLEEP
+    assert placed["nearest"] == {"keyword": FADL, "shared_urls": 7}
+
+
+def test_extra_columns_follow_the_record_and_keep_what_a_human_changed(tmp_path):
+    niche, _, fetcher = setup(tmp_path)
+    target = Target("gap", "عنوان", "gap.md", "gap-classification.md", suggestions=False,
+                    extra_columns=("competitors", "pillar_id"), editable_extra=("pillar_id",))
+    record = {**gap_records(niche, fetcher, [TAFSIR])[0], "extra": {"competitors": "rival-one.com", "pillar_id": "a"}}
+    state = {"generated_at": "2026-12-04T10:00:00", "location_code": 2818, "language_code": "ar",
+             "device": "mobile", "records": validate.finalize(niche, [record], {})}
+    path = niche.paths.decisions / "gap.csv"
+
+    validate.save_state(niche, target, state)
+    row = read_csv(path)[0]
+    assert (row["competitors"], row["pillar_id"], row["decision"]) == ("rival-one.com", "a", "keep")
+    assert "rival-one.com" in read_text(niche.paths.reports / "gap.md")
+
+    write_csv(path, [{**row, "competitors": "edited", "pillar_id": "b"}], list(row))
+    validate.save_state(niche, target, state)
+
+    row = read_csv(path)[0]
+    assert row["pillar_id"] == "b"  # where the page goes is the human's call
+    assert row["competitors"] == "rival-one.com"  # what the script measured is refreshed
+    assert not (niche.paths.decisions / "suggestions.csv").exists()
 
 
 def test_inputs_are_checked_before_anything_is_spent(tmp_path):

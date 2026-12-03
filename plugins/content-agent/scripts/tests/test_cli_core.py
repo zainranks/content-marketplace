@@ -1,5 +1,6 @@
 import json
 
+from contentlib import gates
 from contentlib.cli.main import main
 from contentlib.niche import load_niche
 
@@ -58,7 +59,8 @@ def test_niche_check_reports_the_loaded_configuration_as_json(tmp_path, capsys):
     assert code == 0 and data["name"] == "quran" and data["thresholds"]["min_shared_urls"] == 4
 
 
-def test_approve_and_gates_commands_record_a_named_approval(tmp_path, capsys):
+def test_approve_and_gates_commands_record_a_named_approval(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(gates, "_PRECHECKS", {})  # what a gate checks first is tested with the module that owns it
     folder = init_niche(tmp_path, capsys)
     (folder / "decisions" / "gap.csv").write_text("keyword,decision\nx,add\n", encoding="utf-8")
     code, _, err = run(capsys, "--niche", str(folder), "approve", "gap", "--by", "Khaled")

@@ -56,7 +56,7 @@ def _label(row: dict) -> str:
     return f"'{cell(row, 'page_id') or cell(row, 'main_keyword') or '(no id)'}'"
 
 
-def _is_slug(value: str) -> bool:
+def is_slug(value: str) -> bool:
     return bool(SLUG.match(value)) and len(value) <= MAX_ID_CHARS
 
 
@@ -78,7 +78,7 @@ def _number_problems(row: dict) -> list[str]:
 def _row_problems(row: dict, niche: Niche) -> list[str]:
     label, problems = _label(row), []
     for name in ("page_id", "pillar_id", "cluster_id"):
-        if not _is_slug(cell(row, name)):
+        if not is_slug(cell(row, name)):
             problems.append(f"{label}: {name} '{cell(row, name)}' must be lowercase letters, digits and hyphens")
     if not cell(row, "main_keyword"):
         problems.append(f"{label}: main_keyword is empty")

@@ -158,6 +158,36 @@ def test_approved_pages_refuses_a_file_with_problems(tmp_path):
         decisions.approved_pages(niche)
 
 
+def test_a_merge_may_point_at_a_page_that_already_exists_outside_the_file():
+    rows = [row("فضل سورة تبارك", "merge → فضل سورة الملك"), row("سورة الملك للاطفال", "keep")]
+    known_types = {"blog_post"}
+    assert any("not in the file" in p for p in decisions.check_rows(rows, known_types))
+    existing = frozenset({"فضل سوره الملك"})  # normalized main keyword of a page already in the map
+    assert decisions.check_rows(rows, known_types, existing) == []
+
+
+def test_the_approved_plan_separates_new_pages_joins_and_dismissed_keywords(tmp_path):
+    rows = [
+        row("سورة الملك للاطفال", "keep", input_type="gap"),
+        row("قصة سورة الملك للاطفال", "merge → سورة الملك للاطفال", input_type="gap"),
+        row("فضل سورة تبارك", "merge → فضل سورة الملك", input_type="gap"),
+        row("فضائل سورة الملك", "merge → فضل سورة الملك", input_type="gap"),
+        row("سورة الملك mp3", "not a fit", input_type="gap"),
+        row("ملك", "drop (no volume)", input_type="gap"),
+    ]
+    (tmp_path / "niche.md").write_text(NICHE_MD, encoding="utf-8")
+    niche = load_niche(tmp_path)
+    write_csv(niche.paths.decisions / "gap.csv", rows, decisions.VALIDATION_COLUMNS)
+    gates.approve(niche.paths, "gap", by="Khaled")
+
+    plan = decisions.approved_plan(niche, "gap", frozenset({"فضل سوره الملك"}))
+
+    assert [p["main_keyword"] for p in plan.pages] == ["سورة الملك للاطفال"]
+    assert plan.pages[0]["secondary_keywords"] == ["قصة سورة الملك للاطفال"] and plan.pages[0]["source"] == "gap"
+    assert plan.joined == {"فضل سورة الملك": ["فضل سورة تبارك", "فضائل سورة الملك"]}
+    assert plan.dismissed == ["سورة الملك mp3", "ملك"]
+
+
 def test_precheck_blocks_approval_of_an_unfinished_file(tmp_path):
     niche = make_niche(tmp_path, [row("a", "keep"), row("b", "")])
     with pytest.raises(UserFixableError, match="empty"):
