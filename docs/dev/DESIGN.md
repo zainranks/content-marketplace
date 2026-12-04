@@ -64,7 +64,7 @@ corpora and custom page types live in the niche folder (`niche.md`, `formats/`, 
 | Module | What it gives you |
 | --- | --- |
 | `errors` | `ContentError`, `UserFixableError`, `ApprovalRequired`, `AccountError`, `GateNotApproved` |
-| `taxonomy` | `INTENTS`, `CONTENT_TYPES`, `OBSERVED_ONLY_TYPES`, `CONTENT_FORMATS`, `DEFAULT_FORMAT`, `TYPES_WITH_FORMATS`, `STATUSES`, `STATUS_TRANSITIONS`, `PAGE_ROLES`, `intent_for()` |
+| `taxonomy` | `INTENTS`, `CONTENT_TYPES`, `OBSERVED_ONLY_TYPES`, `CONTENT_FORMATS`, `DEFAULT_FORMAT`, `TYPES_WITH_FORMATS`, `STATUSES`, `STATUS_TRANSITIONS`, `PAGE_ROLES`, `intent_for()`, `page_kind()` (`type/format`, or the bare type for types without formats) |
 | `config` | shared constants + `Thresholds` (frozen; overridable from `niche.md`) |
 | `store` | `now_iso`, `today_iso`, `days_since`, `read_text/write_text` (atomic), `read_json/write_json`, `read_csv/write_csv`, `append_jsonl/read_jsonl`, `split_front_matter` |
 | `textutils` | `normalize_text`, `tokens`, `content_tokens`, `stem`, `word_count`, `phrase_match` (`exact`/`partial`/`none`), `similarity`, `slugify_ascii`, `normalize_url`, `host_of`, `registered_domain`, `is_arabic` |
@@ -73,7 +73,9 @@ corpora and custom page types live in the niche folder (`niche.md`, `formats/`, 
 | `cache` | `Cache(root).get/put/key` with TTL (kinds: serp, overview, onpage, labs) |
 | `spend` | `record()`, `summary()` on `spend.jsonl` |
 | `costs` | `CostPlan`, `estimate_*`, `ensure_approved(plan, approved, threshold)` |
-| `mapio` | `load_map`, `save_map`, `validate_map`, `iter_pages`, `find_page`, `update_page`, `set_status` (transition machine + history) |
+| `mapio` | `load_map`, `save_map`, `validate_map`, `iter_pages`, `find_page`, `update_page`, `set_status` (transition machine + history), `add_note` (a history entry that keeps the status) |
+| `reading` | a stored classification against a fresh SERP reading: `compare()` → `same / changed / unsettled / unclear`, `stamped()`, `snapshot()`, `never_measured()`, `observed_before()`, `observed_now()`, `kind_of()` (see 5.3) |
+| `applied` | `record(niche, step)`, `is_due(niche, step)` for `map_draft`, `map_build`, `gap_promote`: which approved file a step last ran on (`runs/applied.json`) |
 | `gates` | `approve`, `approval`, `require`, `all_approvals`, `register_precheck`, `run_precheck` |
 | `decisions` | decision tokens, validation CSV parsing, `approved_pages(niche)`, `approved_plan(niche, gate, existing)` |
 | `draftfmt` | draft conventions: `page:` links and section markers |
@@ -89,7 +91,7 @@ building paths by hand.
   niche.md                       config (YAML front matter) + writing rules (markdown sections)
   keywords-input.csv             keyword,type(main|secondary),notes
   inventory.csv                  existing site pages: url,slug,title,lastmod
-  topical-map.json               written ONLY by the CLI (map build / set-status / gap promote)
+  topical-map.json               written ONLY by the CLI (see "Who writes the map" below)
   spend.jsonl                    one line per paid API call
   serp-cache/<kind>/<key>.json
   formats/<id>.md                niche-specific format templates (same file format as the plugin's)
@@ -99,6 +101,7 @@ building paths by hand.
   decisions/map.csv              human gate "map"
   decisions/gap.csv              human gate "gap"
   decisions/calibration.csv      manual labels for the calibration (plan §5.7)
+  decisions/blind-eval.csv       a person's blind ratings (`eval blind-pack` writes the empty sheet)
   decisions/approvals.json       written ONLY by `approve` (run by a human)
   runs/validation/records.json   machine state of the last validation run
   runs/validation/overrides.json agent/human classification overrides
@@ -107,12 +110,20 @@ building paths by hand.
   runs/gap/placements.json       who gave each new page its pillar/cluster, and why (`gap place`)
   runs/gap/dismissed.json        gap keywords a person dropped: never proposed again
   runs/calibration/result.json
-  reports/validation.md · classification.md · calibration.md · gap.md · coverage.md
+  runs/applied.json              which approved file `map draft`, `map build`, `gap promote` last ran on
+  runs/coverage/audit.json       the last coverage audit (5.9); keeps the last SERP re-check's findings
+  runs/evals/key.json            which blind item is which draft: nobody opens it before scoring
+  runs/evals/result.json         the blind eval's score
+  reports/validation.md · classification.md · calibration.md · gap.md · coverage.md · blind-eval.md
   briefs/<id>.data.json · <id>.brief.json · <id>.md
   drafts/<id>.md
   reviews/<id>.review.json · <id>.judgments.json · <id>.review.md
   exports/<id>.md
+  evals/reference/*.md           articles written by people, the yardstick of the blind eval
+  evals/blind/item-NN.md         the shuffled, unlabeled pack a person rates
 ```
+
+**Who writes the map.** Only `mapio.save_map`, reached from: `map build`, `map set-status`, `gap promote`, `approve brief:<id>` (planned / needs_rewrite → briefed), `brief data` (records a SERP reading that needs no decision), `brief reclassify`, `brief keep`, `review finalize` (briefed ↔ written), `publish`, `coverage audit --recheck-serp` (readings, published → needs_rewrite) and `coverage keep`.
 
 ## 5. Data contracts
 
@@ -224,6 +235,17 @@ rebuild) works on either run.
 `existing_url`, `source`, `notes`, `history`, `keyword_difficulty`, `title`). Statuses and
 allowed moves are in `taxonomy.STATUS_TRANSITIONS`. Only `mapio.save_map` writes the file.
 
+**The SERP reading (`classification.serp_observed`).** The map keeps two things apart: the kind of page the team builds (`content_type` / `content_format`) and the kind a clear SERP showed when it was last read (`serp_observed`: `type`, `type/format`, or null when the SERP was not clear or never read). They may differ: a person's `final_type` in validation.csv, a hub, a kind kept on purpose. `reading.compare` is the one comparison behind the brief re-check (plan 4-E step 1) and the Intent Shift audit (plan 5.6), and it always measures against the reading, never against the team's kind:
+
+| Outcome | Meaning | What the scripts do |
+| --- | --- | --- |
+| `same` | a clear SERP still shows what it showed | record the reading (`reading.stamped`: date, confidence, features) |
+| `changed` | a clear SERP shows another kind | nothing in the classification: a person decides |
+| `unsettled` | the SERP showed a kind and shows none now | nothing: a person decides |
+| `unclear` | it showed none before and shows none now | record the reading (only the date moves) |
+
+Rule: `serp_observed` moves to another kind only through a person's decision (validation approval, `brief reclassify`, `brief keep`, `coverage keep`). A kind typed by hand (`confidence` 0, no reading: a placeholder hub, a row added in map.csv) is set against the SERP the first time it is read. A map written before the field existed counts a measured page as having shown its own kind. `map build` keeps the newest reading of a page that already exists; the row in map.csv decides the kind.
+
 `decisions/map.csv` (human gate "map"), one row per page:
 `page_id, main_keyword, secondary_keywords, search_volume, keyword_difficulty, content_type,
 content_format, content_angle, intent, confidence, pillar_id, pillar_title, cluster_id,
@@ -316,7 +338,18 @@ Text with an internal link: [تفسير سورة الملك](page:tafsir-surah-a
 
 `featured_snippet_target` ∈ `paragraph | list | table | none`. `information_gain` is mandatory.
 `briefs/<id>.data.json` is the script's research (SERP, headings, terms, links, format
-sections) that the agent curates into the brief.
+sections) that the agent curates into the brief. The team-facing copy of this contract is
+`skills/content-brief/references/brief-json.md`.
+
+`data.json` → `classification_check` is step 1 of the plan's brief stage:
+`{checked, reason, checked_at, outcome, changed, needs_human, map_updated, previous, current, resolved?}`.
+`reason` ∈ `refresh | needs_rewrite | unmeasured | stale | fresh` (the SERP is bought again only for
+`refresh` and `stale`); `outcome` is `reading.compare`. With `needs_human` (changed or unsettled) the map
+is left alone and a person answers: `brief reclassify PAGE --by NAME` adopts the SERP's kind (and writes it
+into the page's row of `decisions/map.csv`, which reopens the `map` gate so the next build keeps it), or
+`brief keep PAGE --by NAME` stays with the planned kind. Both record the reading and write `resolved`.
+Until then the open check is a **problem** of `brief check`, so the brief can be neither rendered nor
+approved.
 
 ### 5.7 Review (`reviews/<id>.review.json`, `reviews/<id>.judgments.json`)
 
@@ -380,6 +413,29 @@ fact_check:
 `{"id", "severity", "kind": "misquote|missing_citation|wrong_citation|rule", "message",
 "quote", "suggestion"}`. Engine and config are generic; the Quran is only an example.
 
+### 5.9 Coverage audit (`runs/coverage/audit.json`, `reports/coverage.md`)
+
+`{niche, generated_at, summary, coverage, missing_pages, links, stale, intent_shift}`. `intent_shift` is
+`{checked: false, due, command}` until a paid re-check has run, then:
+
+```json
+{"checked": true, "checked_at": "2026-12-04", "due": 12, "unchanged": 9, "unclear": 1,
+ "shifted": [{"id": "…", "keyword": "…", "page_status": "published", "old": "blog_post/guide",
+              "new": "service_page", "action": "needs_rewrite", "first_reading": false,
+              "reading": {"content_type": "service_page", "status": "clear", "confidence": 0.8, "…": "…"}}],
+ "unsettled": [{"id": "…", "keyword": "…", "page_status": "published", "status": "mixed", "reading": {}}],
+ "errors": {"keyword": "message"}, "decided": {"page-id": {"decision": "keep", "by": "…", "at": "…"}},
+ "command": "…", "estimate": {"requests": 12, "usd": 0.02}}
+```
+
+`action`: a published page whose earlier reading changed goes to `needs_rewrite` (plan 5.6); a written
+page, or a kind nobody ever set against a SERP (`first_reading`), is `reported` only. A finding is never
+recorded as seen by the audit. It is **open** while `reading.compare(page classification, finding.reading)`
+is still `changed` or `unsettled` (`coverage_decide.open_findings`), so it closes by itself whichever way
+a person answers: `coverage keep PAGE --by NAME` (the page stays as it is; a page the audit moved is
+published again), or a new brief with `brief reclassify` / `brief keep`. A free audit (no re-check)
+carries the last re-check's section over.
+
 ## 6. CLI contract (`content-agent [--niche DIR] <command>`)
 
 Paid commands estimate first; above `approval_request_threshold` (50) requests they exit 3
@@ -402,16 +458,22 @@ in `spend.jsonl`. `--json` prints machine-readable output for agents.
 | `gap estimate` · `gap fetch [--approve-cost] [--refresh] [--limit N]` | plan §4-D: competitor keywords the map lacks, validated against the map | validate |
 | `gap onpage` · `gap queue` · `gap set` · `gap groups` · `gap report` | the same review commands as `validate`, on the gap run | validate |
 | `gap place KW --pillar P --cluster C --by N --reason R` · `gap promote --by NAME [--json]` | give a new page its place; apply the approved `gap.csv` (pages enter the map as `proposed`) | validate |
-| `brief data PAGE [--approve-cost] [--refresh]` · `brief check PAGE [--json]` · `brief render PAGE` | plan §4-E | brief |
+| `brief data PAGE [--approve-cost] [--refresh] [--json]` · `brief check PAGE [--json]` · `brief render PAGE` | plan §4-E | brief |
+| `brief reclassify PAGE --by NAME [--note T]` · `brief keep PAGE --by NAME [--note T]` | a person's answer to the classification re-check (5.6) | brief |
 | `review run PAGE [--json]` · `review finalize PAGE [--json]` · `review score PAGE [--json]` | plan §4-G | review |
 | `factcheck PAGE [--json]` | fact-check a draft | factcheck |
-| `coverage audit [--recheck-serp] [--approve-cost] [--json]` | plan §4-H + intent shift | coverage |
+| `coverage audit [--recheck-serp] [--approve-cost] [--json]` | plan §4-H + intent shift (5.9) | coverage |
+| `coverage keep PAGE --by NAME [--note T]` | a person's answer to an Intent Shift finding: the page stays as it is | coverage |
 | `status [--json]` | dashboard: statuses, gates, spend, next actions | coverage |
 | `eval blind-pack [--count N]` · `eval blind-score` | blind rating of drafts | coverage |
 
 Each `cli/<group>_cmd.py` exposes `register(subparsers)` and sets
 `set_defaults(handler=fn)`; a handler takes `argparse.Namespace` and returns an int exit code
 (or `None` for 0). Handlers stay thin: parse args, call the library, emit.
+
+Commands that record a person's decision under their name are typed by that person and never run by
+the model (the plugin's guard hook refuses them): `approve`, `publish`, `map set-status`,
+`brief reclassify`, `brief keep`, `coverage keep`.
 
 A module that owns a gate registers its completeness check when it is first loaded:
 `gates.register_precheck("map", check)` where `check(niche, gate)` raises `UserFixableError`.
@@ -424,8 +486,9 @@ A module that owns a gate registers its completeness check when it is first load
 | map | `mapbuild`, `priority`, `links`, `inventory`, `export` | `map_cmd`, `inventory_cmd`, `publish_cmd` |
 | review | `mdparse`, `formats`, `checks`, `semantic`, `review` + the format files | `review_cmd` |
 | factcheck | `factcheck` | `factcheck_cmd` |
-| brief | `briefdata`, `brief` | `brief_cmd` |
-| coverage | `coverage`, `status`, `evals` | `coverage_cmd`, `status_cmd`, `evals_cmd` |
+| brief | `briefdata`, `brief`, `brief_recheck`, `brief_render` | `brief_cmd` |
+| coverage | `coverage`, `coverage_intent`, `coverage_run`, `coverage_report`, `coverage_decide`, `covmd`, `status`, `status_next`, `evals`, `evals_score`, `evals_report` | `coverage_cmd`, `status_cmd`, `evals_cmd` |
+| core | `reading`, `applied` (and the modules of section 3) | `gates_cmd`, `niche_cmd`, `main`, `common` |
 
 Touch only the files you own. If you need something from another owner, use the interface in
 this file; if it is missing, say so in your report instead of editing their module.
