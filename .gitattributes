@@ -1,0 +1,6 @@
+# Scripts run on every machine of the team: keep their line endings as LF on Windows checkouts too.
+*.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+plugins/content-agent/bin/* text eol=lf

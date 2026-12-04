@@ -1,0 +1,16 @@
+{
+  "name": "content-marketplace",
+  "owner": {
+    "name": "Content Team"
+  },
+  "metadata": {
+    "description": "The content team's private marketplace: one plugin that runs the whole content workflow."
+  },
+  "plugins": [
+    {
+      "name": "content-agent",
+      "source": "./plugins/content-agent",
+      "description": "SERP-driven content workflow: validate keywords, build the topical map, brief, write, review and audit, for any niche."
+    }
+  ]
+}

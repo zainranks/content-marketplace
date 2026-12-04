@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "dataforseo": {
+      "command": "npx",
+      "args": ["-y", "dataforseo-mcp-server@3.1.4"],
+      "env": {
+        "DATAFORSEO_USERNAME": "${DATAFORSEO_USERNAME:-}",
+        "DATAFORSEO_LOGIN": "${DATAFORSEO_LOGIN:-}",
+        "DATAFORSEO_PASSWORD": "${DATAFORSEO_PASSWORD:-}"
+      }
+    }
+  }
+}

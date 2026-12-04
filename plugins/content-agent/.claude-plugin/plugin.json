@@ -1,0 +1,10 @@
+{
+  "name": "content-agent",
+  "version": "0.1.0",
+  "description": "SERP-driven content workflow for any niche: keyword validation and page-type classification, topical map, content gap, briefs, writing, scored review with fact checks, and coverage audits. Human approval at every gate.",
+  "author": {
+    "name": "Content Team"
+  },
+  "license": "UNLICENSED",
+  "keywords": ["seo", "content", "topical-map", "serp", "dataforseo", "arabic"]
+}

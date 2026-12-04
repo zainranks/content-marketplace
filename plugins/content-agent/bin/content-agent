@@ -1,0 +1,36 @@
+#!/bin/sh
+# content-agent: the plugin's command line (scripts/content.py).
+#
+# With uv (https://docs.astral.sh/uv/) the script runs in its own environment: uv reads the
+# dependencies written at the top of content.py and installs them once. Without uv, any Python 3.10+
+# that already has pyyaml and jsonschema is used. Nothing is installed into the system Python.
+set -eu
+
+self=$0
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case $target in
+    /*) self=$target ;;
+    *) self=$(dirname "$self")/$target ;;
+  esac
+done
+script=$(cd "$(dirname "$self")/../scripts" && pwd -P)/content.py
+
+if command -v uv >/dev/null 2>&1; then
+  exec uv run --quiet --script "$script" "$@"
+fi
+
+ready='import sys, yaml, jsonschema; sys.exit(0 if sys.version_info >= (3, 10) else 1)'
+for python in python3 python3.13 python3.12 python3.11 python3.10 python; do
+  if command -v "$python" >/dev/null 2>&1 && "$python" -c "$ready" >/dev/null 2>&1; then
+    exec "$python" "$script" "$@"
+  fi
+done
+
+cat >&2 <<'EOF'
+content-agent cannot start: it needs uv, or a Python 3.10+ that has pyyaml and jsonschema.
+The simplest fix is to install uv (one command, no admin rights), then open a new terminal:
+  macOS / Linux:  curl -LsSf https://astral.sh/uv/install.sh | sh
+  Windows:        powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+EOF
+exit 127
