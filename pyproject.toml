@@ -13,19 +13,19 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["plugins/content-agent/scripts/tests"]
-pythonpath = ["plugins/content-agent/scripts", "plugins/content-agent/scripts/tests"]
+pythonpath = ["plugins/content-agent/scripts", "plugins/content-agent/scripts/tests", "plugins/content-agent/hooks"]
 addopts = "-q"
 
 [tool.ruff]
 line-length = 120
 target-version = "py310"
-src = ["plugins/content-agent/scripts"]
+src = ["plugins/content-agent/scripts", "plugins/content-agent/hooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.coverage.run]
-source = ["plugins/content-agent/scripts/contentlib"]
+source = ["plugins/content-agent/scripts/contentlib", "plugins/content-agent/hooks"]
 
 [tool.coverage.report]
 fail_under = 80
