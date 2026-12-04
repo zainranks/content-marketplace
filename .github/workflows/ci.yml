@@ -40,3 +40,10 @@ jobs:
             | python plugins/content-agent/hooks/guard.py
           code=$?
           test "$code" -eq 2
+      - name: A pattern Python 3.9 cannot read does not open the gates
+        run: |
+          set +e
+          printf '%s' '{"tool_name":"Bash","tool_input":{"command":"touch [z-a]; content-agent approve map --by x"},"cwd":"."}' \
+            | python plugins/content-agent/hooks/guard.py
+          code=$?
+          test "$code" -eq 2

@@ -1,6 +1,8 @@
 """The plugin's PreToolUse guard (hooks/guard.py): who may run what, and which files only the scripts write."""
 import ast
+import fnmatch
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -10,6 +12,7 @@ import pytest
 from guardkit import FACT_CHECKER, RESEARCHER, REVIEWER, WRITER, bash, make_site, write
 
 import guard
+import guard_shell
 from contentlib.cli.main import build_parser
 
 GUARD_FILE = Path(guard.__file__)
@@ -58,9 +61,38 @@ def test_a_command_that_records_a_persons_decision_is_refused(site, command):
     "echo $(content-agent approve map --by Khaled)",
     "bash <<EOF\ncontent-agent approve map --by Khaled\nEOF",
     "python3 -c \"import subprocess; subprocess.run(['content-agent', 'approve', 'map', '--by', 'K'])\"",
+    "content-agent {approve,map} --by Khaled",
+    "{content-agent,approve} map --by Khaled",
+    "content-agent ap{prove,} map --by Khaled",
+    "content-agent $'\\x61pprove' map --by Khaled",
+    "content-agent $'\\141pprove' map --by Khaled",
+    "content-agent $'appro\\u0076e' map --by Khaled",
+    "bash -c \"content-agent $'\\x61pprove' map --by Khaled\"",
 ])
 def test_the_refusal_does_not_depend_on_how_the_command_is_spelled(site, command):
     assert bash(command, site)[0] == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "echo $'line one\\nline two'",
+    "content-agent {status,doctor}",
+    "awk '{print $1}' quran/keywords-input.csv",
+    "find quran -name '*.md' -exec cat {} \\;",
+])
+def test_shell_expansions_alone_are_not_refused(site, command):
+    assert bash(command, site) == ("allow", "")
+
+
+@pytest.mark.parametrize("text, decoded", [
+    ("$'\\x61b'", "ab"),
+    ("$'\\141'", "a"),
+    ("$'\\u00e9'", "é"),
+    ("$'it\\'s'", "it's"),
+    ("$'tab\\there'", "tab\there"),
+    ("$'\\q'", "\\q"),
+])
+def test_ansi_strings_are_decoded_the_way_bash_decodes_them(text, decoded):
+    assert shlex.split(guard_shell.ansi_decoded(f"echo {text}")) == ["echo", decoded]
 
 
 def test_a_refusal_also_gives_the_full_path_of_the_command(site):
@@ -277,6 +309,51 @@ def test_the_shell_cannot_change_them_either(site, command):
 
 
 @pytest.mark.parametrize("command", [
+    "cp -R /tmp/x/ quran",
+    "cp -a /tmp/x/ quran/",
+    "ditto /tmp/x quran",
+    "cp -R /tmp/y/quran .",
+    "rsync -a /tmp/x/ quran",
+    "rsync -av /tmp/y/quran ./",
+])
+def test_a_folder_copied_over_a_niche_cannot_replace_the_scripts_files(site, command):
+    assert bash(command, site)[0] == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "cp -R /tmp/x quran",
+    "cp -R /tmp/formats/ quran/formats",
+    "cp /tmp/x/notes.md quran/",
+    "rsync -a /tmp/x/ quran/drafts",
+])
+def test_a_folder_copied_beside_the_scripts_files_is_fine(site, command):
+    assert bash(command, site) == ("allow", "")
+
+
+LIBRARY_LINE ="cd plugins/content-agent/scripts && python3 -c \"from contentlib import niche, store, mapio; {}\""
+
+
+@pytest.mark.parametrize("code", [
+    "p = niche.load_niche('quran').paths; store.write_json(p.approvals, {})",
+    "p = niche.load_niche('quran').paths; mapio.save_map(p.topical_map, {})",
+    "p = niche.load_niche('quran').paths; open(p.judgments('x'), 'w').write('{}')",
+    "p = niche.load_niche('quran').paths; open(p.spend, 'a').write('')",
+    "import shutil; shutil.rmtree(niche.load_niche('quran').paths.serp_cache)",
+])
+def test_code_cannot_reach_them_through_the_library_either(site, code):
+    assert bash(LIBRARY_LINE.format(code), site)[0] == "deny"
+
+
+def test_code_that_skips_the_cost_question_asks_the_person(site):
+    code = "from contentlib import validate, fetcher; validate.run(n, fetcher.Fetcher(n), approve_cost=True)"
+    assert bash(f'python3 -c "{code}"', site)[0] == "ask"
+
+
+def test_code_that_uses_the_library_for_other_things_runs(site):
+    assert bash(LIBRARY_LINE.format("print(niche.load_niche('quran').name)"), site) == ("allow", "")
+
+
+@pytest.mark.parametrize("command", [
     "cat quran/topical-map.json",
     "jq '.pillars[0].title' quran/topical-map.json",
     "jq . quran/topical-map.json > /tmp/copy.json",
@@ -306,6 +383,40 @@ def test_a_path_the_guard_cannot_resolve_is_judged_by_its_name(site):
 def test_a_command_the_guard_cannot_parse_is_still_checked(site):
     assert bash("content-agent approve map --by 'Khaled", site)[0] == "deny"
     assert bash("echo 'unbalanced", site) == ("allow", "")
+
+
+BAD_RANGE = "[z-a]"  # Python 3.9's fnmatch refuses this range; newer versions match nothing with it
+SYSTEM_PYTHON = Path("/usr/bin/python3")
+
+
+def _strict_patterns(monkeypatch) -> None:
+    """fnmatch the way Python 3.9 behaves: a reversed range is an error."""
+    real = fnmatch.fnmatchcase
+
+    def strict(name: str, pattern: str) -> bool:
+        if BAD_RANGE in pattern:
+            raise re.error("bad character range z-a")
+        return real(name, pattern)
+
+    monkeypatch.setattr(fnmatch, "fnmatchcase", strict)
+
+
+@pytest.mark.parametrize("command", [
+    f"touch {BAD_RANGE}; content-agent approve map --by Sara",
+    f"echo x > {BAD_RANGE}; content-agent approve map --by Sara",
+])
+def test_a_pattern_python_cannot_read_does_not_open_the_gates(site, monkeypatch, command):
+    _strict_patterns(monkeypatch)
+    assert bash(command, site)[0] == "deny"
+
+
+@pytest.mark.skipif(not SYSTEM_PYTHON.exists(), reason="no system python3 here")
+def test_the_system_python_refuses_a_person_command_behind_a_bad_pattern(site):
+    event = {"tool_name": "Bash", "tool_input": {"command": f"touch {BAD_RANGE}; content-agent approve map --by S"},
+             "cwd": str(site)}
+    done = subprocess.run([str(SYSTEM_PYTHON), str(GUARD_FILE)], input=json.dumps(event), capture_output=True,
+                          text=True, timeout=30, check=False)
+    assert done.returncode == 2, done.stderr
 
 
 # ------------------------------------------------------------------ the process

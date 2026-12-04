@@ -22,6 +22,8 @@ import re
 import shlex
 from typing import NamedTuple
 
+import guard_globs
+
 CLI_NAMES = ("content-agent", "content.py")
 WRAPPERS = {  # the plugin's scripts that run one fixed command each (skills/*/scripts)
     "classify_serp.py": ("validate", "classify"),
@@ -72,6 +74,9 @@ FIND, REMOVER, MOVER = "find", "rm", "mv"
 COPIERS = frozenset({"cp", MOVER, "install", "ln", "rsync", "ditto"})  # what they put in a folder keeps its name
 REACHERS = frozenset({FIND, REMOVER, *COPIERS})  # they reach files that the line does not name
 RECURSIVE_OPTION = "--recursive"
+ARCHIVE_OPTION = "--archive"  # `cp -a`, `rsync -a`: folders with everything in them
+FOLDER_COPIERS = frozenset({"cp", "rsync"})  # they take whole folders when told to
+CONTENTS_COPIER = "ditto"  # it always copies what is inside its source folders
 BELOW = "**"  # in a pattern: the folders at any depth
 FIND_NAMES = ("-name", "-iname")  # followed by the pattern of the names `find` keeps
 FIND_NOT = ("!", "-not")
@@ -92,6 +97,13 @@ _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(?:(['\"])([^'\"\n]+)\1|(\\?)([A-Za
 _MARKED = re.compile(MARK + r"(\d+)" + MARK + r"\Z")
 _SPECIAL = re.compile(r"[#'\"\\]")
 _FIND_SWITCH = re.compile(r"-[HLPEXdsx]\Z")  # the switches that stand before the folders `find` starts from
+_ANSI = re.compile(r"(?<!\\)\$'((?:[^'\\]|\\.)*)'", re.S)
+_ESCAPE = re.compile(r"\\(?:([abeEfnrtv\\'\"?])|([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})"
+                     r"|U([0-9A-Fa-f]{1,8})|c(.))", re.S)
+SIMPLE_ESCAPES = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
+                  "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+CONTROL_MASK = 0x1F  # `\cX` is X with only its five low bits kept
+OCTAL, HEX = 8, 16
 
 
 class Reading(NamedTuple):
@@ -127,9 +139,39 @@ def plain(word: str) -> bool:
     return bool(_PLAIN.match(word))
 
 
+def uses_library(text: str) -> bool:
+    """True when a text names the scripts' library (`from contentlib import ...`)."""
+    return bool(_LIBRARY_WORD.search(text))
+
+
 def mentions(text: str) -> bool:
     """True when a text names the command line or imports its library."""
-    return bool(_CLI_WORD.search(text) or _LIBRARY_WORD.search(text))
+    return bool(_CLI_WORD.search(text)) or uses_library(text)
+
+
+def _unescaped(match: re.Match) -> str:
+    simple, octal, byte, short, long, control = match.groups()
+    if simple:
+        return SIMPLE_ESCAPES[simple]
+    if control:
+        return chr(ord(control) & CONTROL_MASK)
+    try:
+        return chr(int(octal, OCTAL) if octal else int(byte or short or long, HEX))
+    except (ValueError, OverflowError):  # past the last character there is: bash leaves it too
+        return match.group()
+
+
+def ansi_decoded(text: str) -> str:
+    """The text with each `$'...'` string replaced by what bash makes of it (`$'\\x61'` is `a`), quoted
+    for the shell. Found by pattern, so a `$'` inside another quote is decoded too: the guard reads
+    this form beside the text itself, never instead of it."""
+    return _ANSI.sub(lambda match: shlex.quote(_ESCAPE.sub(_unescaped, match.group(1))), text)
+
+
+def _braced(token: str) -> list[str]:
+    """The words a token stands for once its brace lists are written out (`{approve,map}` is two words).
+    A token with a space in it is a quoted text, which the shell leaves alone."""
+    return [token] if _spaced(token) else guard_globs.forms(token)
 
 
 def _merged(readings: list) -> Reading:
@@ -270,7 +312,7 @@ def _commands(tokens: list[str], bodies: list) -> tuple[list[Command], frozenset
     while index < len(tokens):
         token, index = tokens[index], index + 1
         if not _is_punctuation(token):
-            words.append(token)
+            words += _braced(token)
             continue
         scopes = [char for char in token if char in (SCOPE_IN, SCOPE_OUT)]
         if scopes or "`" in token or not ("<" in token or ">" in token):
@@ -453,8 +495,26 @@ def _reach(words: list[str]) -> list[str]:
     taken = given[:-1] if name == MOVER else given if name == REMOVER and _recursive(args) else []
     reach = [f"{arg.rstrip('/')}/{BELOW}" for arg in taken]
     if name in COPIERS and len(given) > 1:
-        reach += [f"{given[-1].rstrip('/')}/{os.path.basename(arg.rstrip('/'))}" for arg in given[:-1]]
+        target = given[-1].rstrip("/") or "/"
+        reach += [f"{target}/{os.path.basename(arg.rstrip('/'))}" for arg in given[:-1]]
+        if _copies_folders(name, args):
+            reach += [_landing(name, arg, target) for arg in given[:-1]]
     return reach
+
+
+def _copies_folders(name: str, args: list[str]) -> bool:
+    """True for a copy that takes folders with everything in them (`cp -R`, `cp -a`, `rsync -a`, `ditto`)."""
+    short = [arg for arg in args if arg.startswith("-") and not arg.startswith("--")]
+    archive = ARCHIVE_OPTION in args or any("a" in arg for arg in short)
+    return name == CONTENTS_COPIER or (name in FOLDER_COPIERS and (_recursive(args) or archive))
+
+
+def _landing(name: str, source: str, target: str) -> str:
+    """Everything a copied folder may replace, as a pattern: below the target itself when what is inside
+    the folder is copied (`ditto`, or a source that ends in `/`), below the folder's copy otherwise."""
+    if name == CONTENTS_COPIER or source.endswith("/"):
+        return f"{target}/{BELOW}"
+    return f"{target}/{os.path.basename(source.rstrip('/'))}/{BELOW}"
 
 
 def _folders(args: list[str], here: str | None) -> list:

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 from collections import deque
 
 WILDCARDS = frozenset("*?[")
@@ -125,11 +126,20 @@ def _entries(folder: str, folders: Folders) -> list:
     return found
 
 
+def fits(name: str, pattern: str) -> bool:
+    """fnmatch that never fails: a pattern Python cannot read (Python 3.9 refuses a reversed range such
+    as `[z-a]`) is taken to fit every name, so the guard errs on the side of refusing."""
+    try:
+        return fnmatch.fnmatchcase(name, pattern)
+    except re.error:
+        return True
+
+
 def _fits(name: str, part: str) -> bool:
     """True when a file name matches one part of a pattern, the way the shell matches it."""
     if name.startswith(".") and not part.startswith("."):
         return False
-    return fnmatch.fnmatchcase(name, part.replace("[^", "[!"))
+    return fits(name, part.replace("[^", "[!"))
 
 
 def _below(starts: list[str], folders: Folders, files: bool) -> list[str]:

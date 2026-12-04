@@ -18,15 +18,16 @@ or code), the command line as a whole may not name a command of rule 1. A file c
 the line spells it, and also when the shell or the program would fill it in: a brace list, a pattern
 (`quran/*.json`, guard_globs.py), a variable the line itself sets, everything below a folder handed
 to `rm -r`, `mv` or a `find` that changes things, the name a copied file keeps in the folder it lands
-in, and a path counted from a folder option (`git -C DIR`).
+in, everything below the place a copied folder lands (`cp -R`, `rsync -a`, `ditto`), and a path
+counted from a folder option (`git -C DIR`). A `$'...'` string is also read decoded.
 
 What it is not: a sandbox. It stops the shortcut an agent takes in one step. It does not see:
 - a command prepared over several steps (a script written first and run later, a copy of the launcher
   under another name), or anything a person runs themselves;
 - a name that only exists once the line runs: pieces joined by the shell or by code
   (`a=content; "$a-agent"`, `'app' + 'rove'`), the output of another command, text that is decoded;
-- what a program does to a whole folder it is handed, other than `rm -r`, `mv` and `find`
-  (`git checkout .`, `git clean`, `git reset --hard`, unpacking an archive, `rsync --delete`);
+- what a program does to a whole folder it is handed, other than `rm -r`, `mv`, `find` and the folder
+  copies above (`git checkout .`, `git clean`, `git reset --hard`, unpacking an archive);
 - patterns only one shell knows, a `find` whose tests stand in escaped brackets, and a pattern over
   more files than guard_globs.py looks at: those are judged by the names written on the line.
 
@@ -98,6 +99,11 @@ FRAGMENTS = (  # names that mean a protected file wherever they stand in a path 
     "topical-map.json", "approvals.json", "spend.jsonl", "serp-cache", ".data.json", ".review.json", ".review.md",
     ".judgments.json", ".factcheck.json",
 )
+LIBRARY_PATHS = (  # the library's names for those files (`paths.approvals`, `paths.judgments(page)`)
+    "approvals", "topical_map", "spend", "serp_cache", "runs", "brief_data", "review_json", "review_md", "judgments",
+    "factcheck",
+)
+LIBRARY_COST = "approve_cost"  # the library's form of --approve-cost
 OWNED_SAMPLES = (  # one name of each kind of protected file or folder, for judging a pattern by its name
     "topical-map.json", "approvals.json", "spend.jsonl", "page.data.json", "page.review.json", "page.review.md",
     "page.judgments.json", "page.factcheck.json", "decisions", "runs", "serp-cache",
@@ -108,6 +114,7 @@ MAX_FILL_STEPS = 8  # a variable may hold another one; this many are filled in, 
 # the two folders of the scripts inside a text: `runs/...` anywhere, `.../runs` and `.../decisions` at the end of a path
 _FOLDER = re.compile(r"(?<![\w.-])runs/|/(?:runs|decisions)(?![\w./?=&-])")
 _WORD = re.compile(r"[A-Za-z]+(?:[_-][A-Za-z]+)*")
+_LIBRARY_PATH = re.compile(r"\.(" + "|".join(LIBRARY_PATHS) + r")\b")
 _VARIABLE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")  # `$NAME` and `${NAME}`
 
 HUMAN_WHY = (
@@ -141,6 +148,8 @@ OWNED_WHY = "{rel} is written by the scripts only: {why}."
 SHELL_WHY = ("this command could change {rel}, which only the scripts (or the agent that owns it) write. To read "
              "it use the Read tool, `cat`, `jq` or a `content-agent ... --json` command, and pipe that into your "
              "own program when you need one (`cat FILE | python3 -c ...`).")
+LIBRARY_WHY = ("this code reaches `{name}`, a file of the scripts, through their library, and only the content-agent "
+               "commands write it. To read it use the Read tool, `cat`, `jq` or a `content-agent ... --json` command.")
 SCOPE_WHY = ("the {role} agent writes {scope} in a niche folder and nothing else (asked: {rel}). Return what you "
              "found to your caller instead.")
 RESERVED_WHY = ("{rel} is written by the {owner} agent only, so that nobody grades a draft they worked on. "
@@ -286,6 +295,17 @@ def _hidden_rule(command: str, reading: guard_shell.Reading, role: str | None) -
     return (ASK, COST_WHY) if COST_STEM in command else ALLOWED
 
 
+def _library_rule(command: str) -> tuple[str, str]:
+    """Code that imports the scripts' library reaches their files by the library's own names, which
+    spell no file name: those names are refused, and its form of --approve-cost asks the person."""
+    if not guard_shell.uses_library(command):
+        return ALLOWED
+    found = _LIBRARY_PATH.search(command)
+    if found:
+        return _deny(LIBRARY_WHY.format(name=found.group(1)))
+    return (ASK, COST_WHY) if LIBRARY_COST in command else ALLOWED
+
+
 def _fragment(word: str, relative: bool) -> str | None:
     """The protected name inside a word that is not a plain, known path: a line of code, a path
     through a variable or a glob, or (`relative`) a path whose folder the text does not give."""
@@ -427,24 +447,35 @@ def _by_name(reading: guard_shell.Reading) -> tuple[str, str]:
     protected name, or when its last part is a pattern a protected name fits (`*.json`, `**`)."""
     for word, _ in reading.written:
         last = word.rstrip("/").rsplit("/", 1)[-1]
-        fits = guard_globs.wild(last) and any(fnmatch.fnmatchcase(name, last) for name in OWNED_SAMPLES)
+        fits = guard_globs.wild(last) and any(guard_globs.fits(name, last) for name in OWNED_SAMPLES)
         if fits or _fragment(word, relative=True):
             return _deny(SHELL_WHY.format(rel=word))
     return ALLOWED
 
 
 def _files_verdict(reading: guard_shell.Reading) -> tuple[str, str]:
-    """The files rule. A bug in it must not open the gates: the words are then judged by their names."""
+    """The files rule. A bug in it must not open the gates: the words are then judged by their names,
+    and if that fails too the command is refused."""
     try:
         return _files_rule(reading)
     except Exception:  # noqa: BLE001 - whatever went wrong, the words are judged by their names
+        pass
+    try:
         return _by_name(reading)
+    except Exception:  # noqa: BLE001 - nothing could be judged: refuse rather than let it through
+        return _deny(SHELL_WHY.format(rel="a file of the scripts"))
+
+
+def _verdicts(command: str, cwd: str, role: str | None) -> list:
+    reading = _reading(command, cwd)
+    verdicts = [_call_rule(list(args), role, command) for args in reading.calls]
+    return [*verdicts, _hidden_rule(command, reading, role), _library_rule(command), _files_verdict(reading)]
 
 
 def _bash_rule(command: str, cwd: str, role: str | None) -> tuple[str, str]:
-    reading = _reading(command, cwd)
-    verdicts = [_call_rule(list(args), role, command) for args in reading.calls]
-    verdicts += [_hidden_rule(command, reading, role), _files_verdict(reading)]
+    """The line is judged as written and, when it holds `$'...'` strings, once more with them decoded."""
+    verdicts = [verdict for text in dict.fromkeys([command, guard_shell.ansi_decoded(command)])
+                for verdict in _verdicts(text, cwd, role)]
     for kind in (DENY, ASK):
         found = next((verdict for verdict in verdicts if verdict[0] == kind), None)
         if found:
