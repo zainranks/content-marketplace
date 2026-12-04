@@ -30,6 +30,9 @@ EVIDENCE_MIN_WORDS = 4  # a reviewer's quote must be at least this long (unless 
 CALIBRATION_KEYWORDS = 50  # plan 5.7: the first 50 keywords are labelled by hand
 CALIBRATION_TARGET = 0.90  # script/human agreement needed before the automation is trusted
 
+MAX_APPROVAL_REQUESTS = 50  # plan §9: above this many requests a person approves the cost; a niche may only go lower
+REQUEST_LIMIT_FIELD = "approval_request_threshold"
+
 _SHARE_FIELDS = (
     "semantic_coverage", "type_dominance_share", "two_type_mixed_share",
     "format_dominance_share", "max_unknown_share", "keyword_density_max",
@@ -53,7 +56,7 @@ class Thresholds:
     classification_max_age_days: int = 60
     max_review_rounds: int = 3
     keyword_density_max: float = 0.025
-    approval_request_threshold: int = 50
+    approval_request_threshold: int = MAX_APPROVAL_REQUESTS
     brief_top_pages: int = 5
 
     @classmethod
@@ -91,6 +94,11 @@ def _cast_threshold(name: str, raw: object) -> int | float:
         raise UserFixableError(f"Threshold {name} must be between 0 and 1, got {value}")
     if not is_share and value < 0:
         raise UserFixableError(f"Threshold {name} must not be negative, got {value}")
+    if name == REQUEST_LIMIT_FIELD and value > MAX_APPROVAL_REQUESTS:
+        raise UserFixableError(
+            f"Threshold {name} can be lowered but not raised past {MAX_APPROVAL_REQUESTS} (plan §9: a person "
+            f"approves every run above {MAX_APPROVAL_REQUESTS} requests), got {value}"
+        )
     return value
 
 

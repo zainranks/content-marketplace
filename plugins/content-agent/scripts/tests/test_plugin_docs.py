@@ -96,6 +96,7 @@ def test_the_agents_match_the_roles_the_guard_knows():
     "The content-agent plugin is not a command, and neither is `content-agent`.",
     "`/content-agent:setup-niche`, `content-agent:seo-researcher`, `plugins/content-agent/bin`",
     '```\ncontent-agent gap place "كلمة" --pillar p --cluster c --by agent --reason "why"\n```',
+    '```json\n{ "permissions": { "allow": ["Bash(content-agent *)"] } }\n```',
 ])
 def test_real_commands_pass_the_text_check(text):
     assert problems_in(text) == []

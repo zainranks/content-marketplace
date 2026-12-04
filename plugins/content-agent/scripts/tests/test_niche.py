@@ -132,6 +132,12 @@ def test_thresholds_reject_out_of_range_share():
         Thresholds.from_mapping({"type_dominance_share": 1.5})
 
 
+def test_the_request_limit_can_be_lowered_but_not_raised_past_the_plans_50():
+    assert Thresholds.from_mapping({"approval_request_threshold": 20}).approval_request_threshold == 20
+    with pytest.raises(UserFixableError, match="approval_request_threshold"):
+        Thresholds.from_mapping({"approval_request_threshold": 100000})
+
+
 def test_known_types_include_the_niche_custom_types(tmp_path):
     niche = niche_mod.load_niche(write_niche(tmp_path))
     assert "text_page" in niche.known_types

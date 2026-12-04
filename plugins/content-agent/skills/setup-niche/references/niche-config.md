@@ -58,7 +58,7 @@ to `supported_types` when the site builds it.
 | `classification_max_age_days` | 60 | a brief re-checks the SERP of a page classified longer ago |
 | `max_review_rounds` | 3 | failed review rounds before a person takes over |
 | `keyword_density_max` | 0.025 | above it the review fails the draft for over-optimisation |
-| `approval_request_threshold` | 50 | paid requests one run may make without the person's yes |
+| `approval_request_threshold` | 50 | paid requests one run may make without the person's yes; can be lowered, never raised past 50 |
 | `brief_top_pages` | 5 | competitor pages read for a brief |
 
 Shares are numbers between 0 and 1; the rest are whole numbers.

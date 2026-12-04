@@ -52,7 +52,9 @@ corpora and custom page types live in the niche folder (`niche.md`, `formats/`, 
 - External data (CSV rows, JSON files, API responses, YAML) is validated where it enters.
 - No network in tests. DataForSEO goes through `DfsClient(transport)`; tests pass a fake
   transport or a fake client object. Page fetches go through an injectable callable.
-- No secrets in the repo. Credentials come from env vars (`dfs.load_credentials`).
+- No secrets in the repo. Credentials come from env vars (`dfs.load_credentials`); when those are not
+  set, from the `env` of the `dataforseo` MCP server in the member's own `~/.claude.json` (the same
+  account that member's MCP already uses). They are never printed or written anywhere.
 - TDD: write the test, watch it fail, implement, watch it pass. Tests live in
   `plugins/content-agent/scripts/tests/test_<module>.py`. Run with `uv run pytest <file>`;
   lint with `uv run ruff check <files>` (line length 120).

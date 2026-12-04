@@ -22,7 +22,7 @@ FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n(.*)\Z", re.S)
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 FENCE = re.compile(r"^\s*(```|~~~)")
 MENTION = re.compile(r"(?<![\w/:.@-])content-agent(?![\w/:.@-])(?P<rest>[^\n]*)")
-PLACEHOLDER = re.compile(r"^(?:<.*|\.\.\.|…)$")  # <command>, ..., …: the text stops being literal here
+PLACEHOLDER = re.compile(r"^(?:<.*|\.\.\.|…|\*)$")  # <command>, ..., …, a permission's *: not literal from here
 STOP_TOKENS = frozenset({"|", "||", "&&", ";", ">", ">>", "<", "2>&1"})
 WRAPPING = "[]\"'(),"
 ROOT_REFERENCE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]*[\w-])")
@@ -83,7 +83,7 @@ def _problem(rest: str, root: argparse.ArgumentParser) -> str | None:
     while index < len(tokens):
         token = tokens[index]
         index += 1
-        if token in STOP_TOKENS or PLACEHOLDER.match(token):
+        if token in STOP_TOKENS or PLACEHOLDER.match(token.strip(WRAPPING)):
             return None
         if token.startswith("-"):
             name = token.split("=", 1)[0]

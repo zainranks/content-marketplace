@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 
 from contentlib import cache as cache_mod
 from contentlib import costs, spend
@@ -79,25 +79,42 @@ class Fetcher:
             self.warnings.append(f"{keyword}: {unresolved} of the results came back as a Google redirect, "
                                  "so its address is unknown")
 
+    def _keep_serp(self, keyword: str, outcome: tuple[dict | None, float] | DfsError, errors: dict) -> None:
+        """Caches and logs one SERP that came back, or notes why it did not."""
+        if isinstance(outcome, DfsError):
+            errors[keyword] = str(outcome)
+            return
+        n = self.niche
+        result, cost = outcome
+        request = {"keyword": keyword, "location_code": n.location_code,
+                   "language_code": n.language_code, "device": n.device}
+        self.cache.put(cache_mod.SERP, self._serp_key(keyword), request, slim(result), cost)
+        spend.record(n.paths.spend, "serp", keyword, cost)
+        self._note_redirects(keyword, result)
+
+    def _buy_serps(self, todo: list[str], errors: dict) -> None:
+        """Each SERP is kept as soon as it arrives, so a run that stops partway (no credit left, Ctrl-C)
+        keeps and logs everything it paid for, including the requests that were still on their way."""
+        pool = ThreadPoolExecutor(max_workers=max(1, min(self._workers, len(todo))))
+        futures = {pool.submit(self._fetch_one_serp, keyword): keyword for keyword in todo}
+        kept: set[Future] = set()
+        try:
+            for future in as_completed(futures):
+                kept.add(future)
+                self._keep_serp(futures[future], future.result(), errors)
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+            for future, keyword in futures.items():
+                if future not in kept and not future.cancelled() and future.exception() is None:
+                    self._keep_serp(keyword, future.result(), errors)
+
     def fetch_serps(self, keywords: list[str], refresh: bool = False) -> tuple[dict[str, dict], dict[str, str]]:
         """Cache entries (`result`, `fetched_at`) per keyword, and the keywords that failed."""
         todo = self.missing_serps(keywords, refresh)
         errors: dict[str, str] = {}
         if todo:
             self._client()  # fail early, on the calling thread, when credentials are missing
-            with ThreadPoolExecutor(max_workers=max(1, min(self._workers, len(todo)))) as pool:
-                outcomes = list(pool.map(self._fetch_one_serp, todo))
-            n = self.niche
-            for keyword, outcome in zip(todo, outcomes, strict=True):
-                if isinstance(outcome, DfsError):
-                    errors[keyword] = str(outcome)
-                    continue
-                result, cost = outcome
-                request = {"keyword": keyword, "location_code": n.location_code,
-                           "language_code": n.language_code, "device": n.device}
-                self.cache.put(cache_mod.SERP, self._serp_key(keyword), request, slim(result), cost)
-                spend.record(n.paths.spend, "serp", keyword, cost)
-                self._note_redirects(keyword, result)
+            self._buy_serps(todo, errors)
         entries = {k: self.serp_entry(k) for k in keywords if k not in errors}
         return {k: entry for k, entry in entries.items() if entry is not None}, errors
 
@@ -119,6 +136,7 @@ class Fetcher:
         self.cache.put(cache_mod.OVERVIEW, self._overview_key(keyword), {"keyword": keyword}, metrics, 0)
 
     def _labs_overview(self, keywords: list[str]) -> dict[str, dict]:
+        """Labs volumes, each batch cached as soon as it arrives (a run that stops keeps what it paid for)."""
         n = self.niche
         found: dict[str, dict] = {}
         for batch in _batches(keywords, costs.OVERVIEW_BATCH):
@@ -131,6 +149,7 @@ class Fetcher:
                     found[keyword] = {"search_volume": row.get("search_volume"),
                                       "keyword_difficulty": row.get("keyword_difficulty"),
                                       "intent": row.get("intent"), "source": "labs"}
+                    self._store_overview(keyword, found[keyword])
         return found
 
     def _ads_volumes(self, keywords: list[str]) -> dict[str, dict] | None:
@@ -157,8 +176,6 @@ class Fetcher:
         todo = self.missing_overview(keywords, refresh)
         if todo:
             from_labs = self._labs_overview(todo)
-            for keyword, metrics in from_labs.items():
-                self._store_overview(keyword, metrics)
             from_ads = self._ads_volumes([k for k in todo if k not in from_labs])
             for keyword, metrics in (from_ads or {}).items():
                 self._store_overview(keyword, metrics)

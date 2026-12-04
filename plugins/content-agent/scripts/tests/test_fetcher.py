@@ -1,7 +1,7 @@
 import pytest
 from support import FakeDfs, blog_results, make_niche, make_serp
 
-from contentlib import spend
+from contentlib import costs, spend
 from contentlib.errors import AccountError
 from contentlib.fetcher import Fetcher
 from contentlib.store import read_jsonl
@@ -212,3 +212,47 @@ def test_a_refresh_asks_again_only_for_the_volumes_that_were_unknown(tmp_path):
     assert metrics[KEYWORDS[1]]["search_volume"] == 880
     assert ("overview", (KEYWORDS[1],)) in fake.calls and fake.count("overview") == 2
     assert fetcher.missing_overview(KEYWORDS, refresh=True) == []
+
+
+class CreditRunsOut(FakeDfs):
+    """The account runs out of credit at one keyword: that SERP and every Google Ads request is refused."""
+
+    def __init__(self, stop_at: str, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.stop_at = stop_at
+
+    def serp(self, keyword, *args, **kwargs):
+        if keyword == self.stop_at:
+            raise AccountError("40210: no credit left")
+        return super().serp(keyword, *args, **kwargs)
+
+    def keyword_overview(self, keywords, *args, **kwargs):
+        if self.stop_at in keywords:
+            raise AccountError("40210: no credit left")
+        return super().keyword_overview(keywords, *args, **kwargs)
+
+
+def test_serps_bought_before_a_run_stops_are_kept_and_logged(tmp_path):
+    keywords = ["k1", "k2", "k3", "k4"]
+    fake = CreditRunsOut("k3")
+    niche = make_niche(tmp_path)
+    fetcher = Fetcher(niche, client_factory=lambda: fake, workers=1)
+
+    with pytest.raises(AccountError):
+        fetcher.fetch_serps(keywords)
+
+    missing = fetcher.missing_serps(keywords)
+    assert missing[0] == "k3" and set(missing) <= {"k3", "k4"}  # k4 is kept too when it was already on its way
+    assert spend.summary(niche.paths.spend)["by_kind"]["serp"]["calls"] == len(keywords) - len(missing)
+
+
+def test_labs_volumes_bought_before_a_run_stops_are_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(costs, "OVERVIEW_BATCH", 1)
+    fake = CreditRunsOut(KEYWORDS[1], overview={KEYWORDS[0]: {"search_volume": 5400, "keyword_difficulty": 12,
+                                                              "intent": "informational"}})
+    fetcher, _ = fetcher_for(tmp_path, fake)
+
+    with pytest.raises(AccountError):
+        fetcher.fetch_overview(KEYWORDS)
+
+    assert fetcher.missing_overview(KEYWORDS) == [KEYWORDS[1]]
