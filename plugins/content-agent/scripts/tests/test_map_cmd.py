@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from contentlib import decisions, gates, inventory, mapbuild, mapio
+from contentlib import applied, decisions, gates, inventory, mapbuild, mapio
 from contentlib.cli import inventory_cmd
 from contentlib.cli.main import main
 from contentlib.niche import load_niche
@@ -233,3 +233,13 @@ def test_export_before_the_review_passed_exits_2(capsys, niche):
     ready_map(capsys, niche)
     code, _, err = run(capsys, niche, "export", FADL_ID)
     assert code == 2 and "review" in err
+
+
+def test_draft_and_build_record_the_approved_file_they_ran_on(capsys, niche):
+    assert applied.is_due(niche, "map_draft") is True  # validation is approved and no map is drafted yet
+    ready_map(capsys, niche)
+    assert applied.is_due(niche, "map_draft") is False and applied.is_due(niche, "map_build") is False
+    rows = read_csv(niche.paths.decisions / "map.csv")
+    write_csv(niche.paths.decisions / "map.csv", [{**r, "notes": "edited"} for r in rows], mapbuild.MAP_COLUMNS)
+    run(capsys, niche, "approve", "map", "--by", "K")
+    assert applied.is_due(niche, "map_build") is True  # approved again with other content: not built yet

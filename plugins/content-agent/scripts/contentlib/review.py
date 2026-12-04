@@ -35,8 +35,9 @@ def review_md_path(niche: Niche, page_id: str) -> Path:
     return niche.paths.review_md(page_id)
 
 
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+def draft_digest(markdown: str) -> str:
+    """The fingerprint that ties a review round and its judgments to one exact draft."""
+    return hashlib.sha256(markdown.encode("utf-8")).hexdigest()
 
 
 def _read_brief(niche: Niche, page_id: str) -> dict:
@@ -93,7 +94,7 @@ def run_review(niche: Niche, page_id: str) -> dict:
     result = {
         "page_id": page_id,
         "round": failed_rounds(history) + 1,
-        "draft_sha256": _sha256(markdown),
+        "draft_sha256": draft_digest(markdown),
         "ran_at": now_iso(),
         "checks": _run_checks(niche, draft, markdown, brief, spec, coverage),
         "needs_judgment": pending,
@@ -171,7 +172,7 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
     gates.require(niche.paths, f"brief:{page_id}")
     review = _read_review(niche, page_id)
     markdown = _read_draft(niche, page_id)
-    digest = _sha256(markdown)
+    digest = draft_digest(markdown)
     if review["draft_sha256"] != digest:
         raise UserFixableError(
             f"The draft changed after the review ran. Run: content-agent review run {page_id}, "

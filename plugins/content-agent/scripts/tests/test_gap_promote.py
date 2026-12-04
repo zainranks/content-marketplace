@@ -17,7 +17,7 @@ from gapkit import (
 from mapkit import cluster, map_of, page, pillar
 from support import FADL, SLEEP, make_niche
 
-from contentlib import decisions, gap, gap_promote, gates, mapbuild, mapio
+from contentlib import applied, decisions, gap, gap_promote, gates, mapbuild, mapio
 from contentlib.errors import GateNotApproved, UserFixableError
 from contentlib.store import read_csv, read_json, read_text, write_csv
 
@@ -298,3 +298,10 @@ def test_keywords_dropped_in_the_map_file_are_not_proposed_again(tmp_path):
 
     assert KIDS not in [record["keyword"] for record in state["records"]]
     assert FADL in [anchor["keyword"] for anchor in state["anchors"]]
+
+
+def test_promote_records_the_approved_gap_file_it_applied(tmp_path):
+    niche, _, _ = approved_gap(tmp_path)
+    assert applied.is_due(niche, "gap_promote") is True
+    gap_promote.promote(niche, by="Khaled")
+    assert applied.is_due(niche, "gap_promote") is False

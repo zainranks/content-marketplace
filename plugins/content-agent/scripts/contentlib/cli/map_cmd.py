@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 
-from contentlib import gates, mapbuild, mapio, priority
+from contentlib import applied, gates, mapbuild, mapio, priority
 from contentlib.cli.common import emit, emit_json, niche_from_args
 from contentlib.errors import UserFixableError
 from contentlib.maprows import map_csv_path
@@ -24,6 +24,7 @@ def _load(niche: Niche) -> dict:
 def _draft(args: argparse.Namespace) -> int:
     niche = niche_from_args(args)
     summary = mapbuild.write_draft(niche)
+    applied.record(niche, "map_draft")
     emit(
         f"Drafted {_count(summary.rows, 'row')} in {_count(summary.pillars, 'pillar')} -> {map_csv_path(niche)} "
         f"({_count(summary.placeholder_hubs, 'placeholder hub')}, "
@@ -41,6 +42,7 @@ def _build(args: argparse.Namespace) -> int:
     before = mapio.page_ids(_load(niche)) if niche.paths.topical_map.exists() else set()
     data = mapbuild.build_map(niche, allow_remove=args.allow_remove)
     mapio.save_map(niche.paths.topical_map, data, known_types=niche.known_types)
+    applied.record(niche, "map_build")
     after = mapio.page_ids(data)
     emit(f"Built topical-map.json: {_count(len(after), 'page')} in {_count(len(data['pillars']), 'pillar')}.")
     if before - after:

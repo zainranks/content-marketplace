@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from contentlib import decisions, gap, gates, inventory, links, mapio, priority
+from contentlib import applied, decisions, gap, gates, inventory, links, mapio, priority
 from contentlib.errors import UserFixableError
 from contentlib.mapdraft import unique_id
 from contentlib.maprows import KEEP, MAP_COLUMNS, cell, is_slug, join_cell, map_csv_path, split_cell
@@ -266,4 +266,5 @@ def promote(niche: Niche, by: str) -> dict:
     if mirrored != map_rows:
         write_csv(map_csv_path(niche), mirrored, MAP_COLUMNS)
     _remember_dismissed(niche, plan.dismissed)
+    applied.record(niche, "gap_promote")
     return {"added": added, "joined": joined, "dismissed": list(plan.dismissed)}
