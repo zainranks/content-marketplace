@@ -214,6 +214,24 @@ def test_a_refresh_asks_again_only_for_the_volumes_that_were_unknown(tmp_path):
     assert fetcher.missing_overview(KEYWORDS, refresh=True) == []
 
 
+def test_keyword_ideas_are_bought_once_per_seed_and_logged(tmp_path):
+    fake = FakeDfs()
+    fake.related = {"seed": [{"keyword": "related one", "search_volume": 100}]}
+    fake.suggested = {"seed": [{"keyword": "seed two", "search_volume": 50}]}
+    fetcher, niche = fetcher_for(tmp_path, fake)
+    assert fetcher.missing_ideas(["seed"], 40) == ["seed"]
+
+    rows = fetcher.keyword_ideas("seed", 40)
+
+    assert rows == [{"keyword": "related one", "search_volume": 100, "source": "labs_related"},
+                    {"keyword": "seed two", "search_volume": 50, "source": "labs_suggestions"}]
+    assert fetcher.keyword_ideas("seed", 40) == rows
+    assert (fake.count("related"), fake.count("suggestions")) == (1, 1)
+    assert ("related", "seed", 40) in fake.calls
+    assert fetcher.missing_ideas(["seed"], 40) == [] and fetcher.missing_ideas(["seed"], 40, refresh=True) == ["seed"]
+    assert [entry["kind"] for entry in read_jsonl(niche.paths.spend)] == ["related_keywords", "keyword_suggestions"]
+
+
 class CreditRunsOut(FakeDfs):
     """The account runs out of credit at one keyword: that SERP and every Google Ads request is refused."""
 

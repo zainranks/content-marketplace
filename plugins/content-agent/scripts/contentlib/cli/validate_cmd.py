@@ -6,13 +6,16 @@ content gap, whose candidates take the same road: see `add_review_commands`.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 
-from contentlib import calibrate, competitors, decisions, gates, validate
+from contentlib import calibrate, competitors, decisions, gates, ideas, validate
 from contentlib.cli import common
 from contentlib.cli.common import emit, emit_json, niche_from_args, warn
 from contentlib.costs import CostPlan
 from contentlib.textutils import normalize_text
 from contentlib.validate_report import VALIDATION, Target
+
+IDEAS_TARGET = dataclasses.replace(VALIDATION, run_action="ideas")  # what `show_estimate` names as the run
 
 PERCENT = 100
 CALIBRATION_NOTE = ("Advice (plan 5.7): these labels have not been compared with a person's yet — "
@@ -185,6 +188,25 @@ def _promote(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ideas(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    fetcher = common.make_fetcher(niche)
+    if args.estimate:
+        chosen = ideas.seeds(niche, args.seeds)
+        plan = ideas.estimate(niche, fetcher, chosen, args.per_seed, args.refresh)
+        return show_estimate(args, ("seed keywords", len(chosen)), plan, IDEAS_TARGET)
+    summary = ideas.run(niche, fetcher, approve_cost=args.approve_cost, refresh=args.refresh,
+                        limit=args.seeds, per_seed=args.per_seed)
+    if args.json:
+        emit_json(summary)
+        return 0
+    emit(f"{summary['ideas']} idea(s) from {summary['seeds']} seed keyword(s) are in {summary['file']}, "
+         "beside the PAA and related searches.")
+    emit("Next: a person writes `new` in the decision column of the ones to take, then "
+         "`content-agent validate promote-suggestions` and `content-agent validate run`.")
+    return 0
+
+
 def _competitors(args: argparse.Namespace) -> int:
     niche = niche_from_args(args)
     found = competitors.from_validation(niche, args.limit)
@@ -259,6 +281,15 @@ def register(subparsers: argparse._SubParsersAction) -> None:
 
     commands.add_parser("promote-suggestions", help="add accepted PAA/related suggestions to the input").set_defaults(
         handler=_promote)
+
+    finder = commands.add_parser("ideas", help="new keyword ideas around the main keywords (DataForSEO Labs, paid)")
+    finder.add_argument("--seeds", type=int, help="only the first N main keywords")
+    finder.add_argument("--per-seed", type=int, default=ideas.DEFAULT_PER_SEED, help="ideas asked from each source")
+    finder.add_argument("--refresh", action="store_true", help="ignore what is cached and fetch it again")
+    finder.add_argument("--estimate", action="store_true", help="only show what it would request and cost")
+    finder.add_argument("--approve-cost", action="store_true", help="the user agreed to the estimated cost")
+    finder.add_argument("--json", action="store_true")
+    finder.set_defaults(handler=_ideas)
 
     rivals = commands.add_parser("competitors", help="the sites that rank for the niche's keywords (free)")
     rivals.add_argument("--limit", type=int, default=competitors.DEFAULT_LIMIT, help="how many sites to list")

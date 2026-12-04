@@ -64,6 +64,8 @@ class FakeDfs:
         self.fail: set[str] = set()
         self.ads_error = False
         self.ads_spelling: dict[str, str] = {}  # keyword -> the spelling Google Ads answers with
+        self.related: dict[str, list[dict]] = {}  # seed -> Labs related keywords
+        self.suggested: dict[str, list[dict]] = {}  # seed -> Labs keyword suggestions
         self.calls: list[tuple] = []
 
     def count(self, name: str) -> int:
@@ -87,6 +89,16 @@ class FakeDfs:
         if self.ads_error:
             raise DfsError("40501: Invalid Field: 'keywords'")
         return {self.ads_spelling.get(k, k).lower(): self.ads.get(k) for k in keywords}, 0.09
+
+    def related_keywords(self, keyword: str, location_code: int, language_code: str,
+                         limit: int) -> tuple[list[dict], float]:
+        self.calls.append(("related", keyword, limit))
+        return list(self.related.get(keyword, []))[:limit], 0.0105
+
+    def keyword_suggestions(self, keyword: str, location_code: int, language_code: str,
+                            limit: int) -> tuple[list[dict], float]:
+        self.calls.append(("suggestions", keyword, limit))
+        return list(self.suggested.get(keyword, []))[:limit], 0.0102
 
     def content_parsing(self, url: str, accept_language: str = "") -> tuple[dict | None, float]:
         self.calls.append(("page", url))

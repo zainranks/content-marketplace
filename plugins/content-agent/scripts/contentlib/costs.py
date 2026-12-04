@@ -20,6 +20,7 @@ LABS_REQUEST_USD = 0.01
 LABS_ITEM_USD = 0.0001
 OVERVIEW_BATCH = 700
 ADS_VOLUME_BATCH = 1000
+IDEA_REQUESTS_PER_SEED = 2  # Labs related keywords + keyword suggestions
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,13 @@ def estimate_pages(new_pages: int) -> CostPlan:
 def estimate_gap(competitors: int, limit: int) -> CostPlan:
     usd = competitors * (LABS_REQUEST_USD + limit * LABS_ITEM_USD)
     return CostPlan(competitors, round(usd, 4), f"{competitors} competitor(s), up to {limit} keywords each")
+
+
+def estimate_ideas(new_seeds: int, per_seed: int) -> CostPlan:
+    """Two Labs requests per seed not in the cache: related keywords and keyword suggestions."""
+    requests = IDEA_REQUESTS_PER_SEED * new_seeds
+    usd = requests * (LABS_REQUEST_USD + per_seed * LABS_ITEM_USD)
+    return CostPlan(requests, round(usd, 4), f"{new_seeds} seed keyword(s), up to {per_seed} ideas from each source")
 
 
 def ensure_approved(plan: CostPlan, approved: bool, threshold: int) -> None:

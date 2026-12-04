@@ -71,7 +71,10 @@ export DATAFORSEO_PASSWORD="..."
 
 ## الفلوس
 
-- كل أمر بيصرف (`validate run`، `gap fetch`، `brief data` …) ليه تقدير ببلاش قبله، وأي عملية فوق
+- كيووردز جديدة حوالين الكيووردز الأساسية: `content-agent validate ideas --estimate` الأول، وبعد موافقتك
+  `validate ideas` بيضيف أفكار DataForSEO Labs (Related Keywords وKeyword Suggestions) اللي حجمها كفاية لـ
+  `decisions/suggestions.csv`، وانت بتكتب `new` قدام اللي عايزه.
+- كل أمر بيصرف (`validate run`، `validate ideas`، `gap fetch`، `brief data` …) ليه تقدير ببلاش قبله، وأي عملية فوق
   **50 request** بتقف وتستنى موافقتك على التقدير.
 - السيرب بيتخزن 30 يوم، والأحجام 90 يوم، فمفيش حاجة بتتشترى مرتين. `--refresh` بس لما تطلب داتا جديدة.
 - كل request مدفوع بيتسجل في `spend.jsonl` بتاع النيتش، و`content-agent status` بيعرض المجموع.

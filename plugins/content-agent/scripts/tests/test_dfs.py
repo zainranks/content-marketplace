@@ -187,6 +187,27 @@ def test_ranked_keywords_flattens_items():
     assert rows[0]["rank"] == 5 and rows[0]["keyword_difficulty"] is None
 
 
+def test_related_keywords_follow_the_searches_related_to_the_seed():
+    item = {"keyword_data": {"keyword": "تفسير سورة الملك", "keyword_info": {"search_volume": 900}}}
+    api, transport = client(envelope(result=[{"items": [item, {"keyword_data": {}}]}], cost=0.0105))
+    rows, cost = api.related_keywords("سورة الملك", 2818, "ar", limit=50)
+    path, payload = transport.calls[0][1], transport.calls[0][2][0]
+    assert path.endswith("/dataforseo_labs/google/related_keywords/live")
+    assert (payload["keyword"], payload["location_code"], payload["language_code"]) == ("سورة الملك", 2818, "ar")
+    assert (payload["depth"], payload["limit"]) == (2, 50)
+    assert rows == [{"keyword": "تفسير سورة الملك", "search_volume": 900}] and cost == 0.0105
+
+
+def test_keyword_suggestions_are_longer_searches_that_hold_the_seed():
+    item = {"keyword": "سورة الملك مكتوبة", "keyword_info": {"search_volume": 2400}}
+    api, transport = client(envelope(result=[{"items": [item]}], cost=0.0102))
+    rows, cost = api.keyword_suggestions("سورة الملك", 2818, "ar", limit=50)
+    path, payload = transport.calls[0][1], transport.calls[0][2][0]
+    assert path.endswith("/dataforseo_labs/google/keyword_suggestions/live")
+    assert (payload["keyword"], payload["limit"]) == ("سورة الملك", 50)
+    assert rows == [{"keyword": "سورة الملك مكتوبة", "search_volume": 2400}] and cost == 0.0102
+
+
 def test_content_parsing_returns_the_page_item():
     page = {"type": "content_parsing_element", "status_code": 200, "page_content": {"main_topic": []}}
     api, transport = client(envelope(result=[{"items": [page]}], cost=0.000125))

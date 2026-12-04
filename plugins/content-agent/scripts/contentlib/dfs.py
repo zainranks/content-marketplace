@@ -26,7 +26,10 @@ OVERVIEW_PATH = "/v3/dataforseo_labs/google/keyword_overview/live"
 ADS_VOLUME_PATH = "/v3/keywords_data/google_ads/search_volume/live"
 RANKED_PATH = "/v3/dataforseo_labs/google/ranked_keywords/live"
 INTERSECTION_PATH = "/v3/dataforseo_labs/google/domain_intersection/live"
-CONTENT_PARSING_PATH = "/v3/on_page/content_parsing/live"
+RELATED_PATH = "/v3/dataforseo_labs/google/related_keywords/live"
+SUGGESTIONS_PATH = "/v3/dataforseo_labs/google/keyword_suggestions/live"
+RELATED_DEPTH = 2  # two levels of "searches related to": up to 72 keywords per seed
+CONTENT_PARSING_PATH ="/v3/on_page/content_parsing/live"
 USER_PATH = "/v3/appendix/user_data"
 LABS_LOCATIONS_PATH = "/v3/dataforseo_labs/locations_and_languages"
 
@@ -122,6 +125,11 @@ def _flat_keyword_row(keyword_data: dict, serp_element: dict) -> dict:
         "rank": serp_element.get("rank_group"),
         "url": serp_element.get("url") or "",
     }
+
+
+def _idea(keyword_data: dict) -> dict:
+    return {"keyword": keyword_data.get("keyword") or "",
+            "search_volume": (keyword_data.get("keyword_info") or {}).get("search_volume")}
 
 
 def _first_result(task: dict) -> dict:
@@ -233,6 +241,25 @@ class DfsClient:
             for item in _first_result(task).get("items") or []
         ]
         return rows, float(task.get("cost") or 0)
+
+    def related_keywords(self, keyword: str, location_code: int, language_code: str,
+                         limit: int) -> tuple[list[dict], float]:
+        """Searches Google lists as related to the seed, two levels deep (up to 72), highest volume first."""
+        task = self.call("POST", RELATED_PATH, [{
+            "keyword": keyword, "location_code": location_code, "language_code": language_code,
+            "depth": RELATED_DEPTH, "limit": limit,
+        }])
+        rows = [_idea(item.get("keyword_data") or {}) for item in _first_result(task).get("items") or []]
+        return [row for row in rows if row["keyword"]], float(task.get("cost") or 0)
+
+    def keyword_suggestions(self, keyword: str, location_code: int, language_code: str,
+                            limit: int) -> tuple[list[dict], float]:
+        """Longer searches that hold the seed phrase, highest volume first."""
+        task = self.call("POST", SUGGESTIONS_PATH, [{
+            "keyword": keyword, "location_code": location_code, "language_code": language_code, "limit": limit,
+        }])
+        rows = [_idea(item) for item in _first_result(task).get("items") or []]
+        return [row for row in rows if row["keyword"]], float(task.get("cost") or 0)
 
     def content_parsing(self, url: str, accept_language: str = "") -> tuple[dict | None, float]:
         """Structured content (headings and text) of one page; None when the page gave nothing."""

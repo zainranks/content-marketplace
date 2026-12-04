@@ -78,6 +78,10 @@ Help the person through `decisions/validation.csv` and `reports/validation.md`:
 - `decisions/suggestions.csv` lists People Also Ask and related searches: the person writes `new` in
   `decision` for the ones worth adding, then `content-agent validate promote-suggestions` adds them to
   `keywords-input.csv` and a new `content-agent validate run` measures them (only they cost).
+- When the person wants more keywords than the SERPs gave, `content-agent validate ideas --estimate` shows
+  what DataForSEO Labs (related keywords and keyword suggestions around each `main` keyword) would cost;
+  after they agree, `content-agent validate ideas` adds the ideas with enough volume to the same
+  `suggestions.csv` (with their volume), and they are accepted the same way, with `new`.
 
 You may edit `decisions/validation.csv` when the person tells you what to write. Then ask them to type:
 

@@ -463,7 +463,8 @@ in `spend.jsonl`. `--json` prints machine-readable output for agents.
 | `validate onpage [--approve-cost]` | tier C signals for uncertain keywords | validate |
 | `validate queue [--json]` · `validate set KW --type T [--format F] [--angle A] --by N --reason R` | agent review of uncertain cases | validate |
 | `validate classify KW [--json]` · `validate groups [--json]` · `validate report` · `validate promote-suggestions` | single keyword, grouping, rebuild reports, accept suggestions | validate |
-| `validate competitors [--limit N] [--json]` | the domains that rank most often in the stored SERPs (free) | validate |
+| `validate ideas [--seeds N] [--per-seed N] [--estimate] [--approve-cost] [--refresh] [--json]` | plan §9 Labs Related Keywords + Keyword Suggestions around each `main` keyword (2 requests per seed, cached 30 days); ideas at or above `min_search_volume` join `decisions/suggestions.csv` (kept in `runs/validation/ideas.json`) | ideas |
+| `validate competitors [--limit N] [--json]` | the domains that rank most often in the stored SERPs (free); stands in for Labs SERP Competitors | validate |
 | `calibrate init [--count 50]` · `calibrate score` | plan §5.7 | validate |
 | `approve GATE --by NAME [--note T]` · `gates [--json]` | human approvals (`validation`, `map`, `gap`, `brief:<id>`) | core |
 | `map draft` · `map build [--allow-remove]` · `map validate` · `map show [--json] [--status S] [--pillar P]` · `map next [--json]` · `map set-status PAGE STATUS --by N [--note T] [--url U]` | plan §4-C | map |

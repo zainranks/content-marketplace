@@ -22,6 +22,8 @@ from contentlib.textutils import normalize_text
 ADS_MAX_CHARS = 80
 ADS_MAX_WORDS = 10
 _ADS_FORBIDDEN = re.compile(r"[,!@%^()={};~`<>?\\|]")
+RELATED, SUGGESTIONS = "related_keywords", "keyword_suggestions"
+IDEA_SOURCES = {RELATED: "labs_related", SUGGESTIONS: "labs_suggestions"}  # endpoint -> source label
 NO_DATA = {"search_volume": None, "keyword_difficulty": None, "intent": None, "source": "none"}
 
 
@@ -211,6 +213,38 @@ class Fetcher:
 
     def store_page_signals(self, url: str, signals: dict) -> None:
         self.cache.put(cache_mod.ONPAGE, Cache.key("signals", url), {"url": url}, signals, 0)
+
+    # ---- Keyword ideas (DataForSEO Labs: Related Keywords, Keyword Suggestions)
+    def _idea_entry(self, endpoint: str, seed: str, limit: int) -> dict | None:
+        n = self.niche
+        key = Cache.key(endpoint, seed, n.location_code, n.language_code, limit)
+        return self.cache.get(cache_mod.LABS, key, n.thresholds.serp_cache_ttl_days, self._today)
+
+    def missing_ideas(self, seeds: list[str], limit: int, refresh: bool = False) -> list[str]:
+        """Seeds whose ideas (from either endpoint) are not cached."""
+        return [seed for seed in seeds
+                if refresh or any(self._idea_entry(endpoint, seed, limit) is None for endpoint in IDEA_SOURCES)]
+
+    def _buy_ideas(self, endpoint: str, seed: str, limit: int) -> dict:
+        n = self.niche
+        ask = self._client().related_keywords if endpoint == RELATED else self._client().keyword_suggestions
+        rows, cost = ask(seed, n.location_code, n.language_code, limit)
+        request = {"keyword": seed, "location_code": n.location_code, "language_code": n.language_code,
+                   "limit": limit}
+        key = Cache.key(endpoint, seed, n.location_code, n.language_code, limit)
+        entry = self.cache.put(cache_mod.LABS, key, request, rows, cost)
+        spend.record(n.paths.spend, endpoint, seed, cost)
+        return entry
+
+    def keyword_ideas(self, seed: str, limit: int, refresh: bool = False) -> list[dict]:
+        """New keyword ideas around one seed: Labs related keywords, then keyword suggestions, each
+        bought once per cache window. Every row says which endpoint it came from."""
+        found: list[dict] = []
+        for endpoint, source in IDEA_SOURCES.items():
+            entry = None if refresh else self._idea_entry(endpoint, seed, limit)
+            entry = entry or self._buy_ideas(endpoint, seed, limit)
+            found += [{**row, "source": source} for row in entry["result"]]
+        return found
 
     # ---- Competitor gap (DataForSEO Labs)
     def _gap_request(self, competitor: str, limit: int) -> dict:

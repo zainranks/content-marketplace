@@ -68,7 +68,8 @@ HUMAN_ONLY = (
     ("coverage", "keep"),
 )
 PAID = (
-    ("validate", "run"), ("validate", "onpage"), ("validate", "classify"), ("gap", "fetch"), ("gap", "onpage"),
+    ("validate", "run"), ("validate", "onpage"), ("validate", "classify"), ("validate", "ideas"), ("gap", "fetch"),
+    ("gap", "onpage"),
     ("brief", "data"),
 )
 HEADS = frozenset(path[0] for path in (*HUMAN_ONLY, *PAID, RECHECK_COMMAND) if len(path) > 1)

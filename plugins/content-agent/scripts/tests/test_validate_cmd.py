@@ -56,6 +56,23 @@ def test_run_stops_with_exit_3_until_the_cost_is_approved(tmp_path, capsys, monk
     assert code == 0 and fake.count("serp") == 2
 
 
+def test_ideas_estimate_then_buy_and_land_in_the_suggestions(tmp_path, capsys, monkeypatch):
+    niche, fake, _ = plan_setup(tmp_path, thresholds={"approval_request_threshold": 4})
+    fake.related = {FADL: [{"keyword": "فضل سورة الملك قبل النوم", "search_volume": 300}]}
+    use_fake_dfs(monkeypatch, fake)
+
+    code, out, _ = run_cli(capsys, niche, "validate", "ideas", "--estimate")
+    assert code == 0 and "6 requests" in out and fake.calls == []
+    code, _, err = run_cli(capsys, niche, "validate", "ideas")
+    assert code == 3 and "--approve-cost" in err and fake.calls == []
+
+    code, out, _ = run_cli(capsys, niche, "validate", "ideas", "--seeds", "1", "--per-seed", "20")
+    assert code == 0 and "1 idea(s)" in out and "decisions/suggestions.csv" in out
+    assert ("related", FADL, 20) in fake.calls and fake.count("related") == 1
+    rows = read_csv(niche.paths.decisions / "suggestions.csv")
+    assert [row["keyword"] for row in rows] == ["فضل سورة الملك قبل النوم"]
+
+
 def test_queue_then_set_settles_an_uncertain_keyword(tmp_path, capsys, monkeypatch):
     niche, fake, _ = plan_setup(tmp_path, *weak_example())
     use_fake_dfs(monkeypatch, fake)

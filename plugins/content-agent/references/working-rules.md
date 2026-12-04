@@ -56,7 +56,7 @@ Editing a file a person approved (a decision CSV, a brief) reopens its approval:
 ## Money
 
 - These commands spend DataForSEO credit: `validate run`, `validate onpage`, `validate classify`,
-  `gap fetch`, `gap onpage`, `brief data`, and `coverage audit --recheck-serp`. Only the main
+  `validate ideas`, `gap fetch`, `gap onpage`, `brief data`, and `coverage audit --recheck-serp`. Only the main
   conversation and the seo-researcher agent run them.
 - Before a paid run, run its free estimate (`content-agent validate estimate`, `content-agent gap estimate`)
   and show it. Above the niche's request limit (50 by default) the command stops with exit 3.

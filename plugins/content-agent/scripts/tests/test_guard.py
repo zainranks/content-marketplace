@@ -139,6 +139,7 @@ PAID_COMMANDS = [
     "content-agent validate run",
     "content-agent validate onpage",
     'content-agent validate classify "فضل سورة الملك"',
+    "content-agent validate ideas --seeds 3",
     "content-agent gap fetch --limit 100",
     "content-agent gap onpage",
     "content-agent brief data fadl",

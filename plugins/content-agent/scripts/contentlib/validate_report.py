@@ -1,20 +1,22 @@
 """What a validation run leaves for people (plan §4-B output, §5.4-6): the decision file a human
 approves, the Arabic report, the reason behind every label, and the keyword suggestions taken
-from People Also Ask and related searches.
+from People Also Ask, related searches and the Labs ideas of `validate ideas`.
 """
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 from contentlib import decisions, gates
 from contentlib.niche import Niche
-from contentlib.store import read_csv, write_csv, write_text
+from contentlib.store import read_csv, read_json, write_csv, write_text
 from contentlib.textutils import normalize_text
 
 SUGGESTIONS_FILE = "suggestions.csv"
-SUGGESTION_COLUMNS = ["keyword", "source", "seen_in", "from_keywords", "decision"]
+SUGGESTION_COLUMNS = ["keyword", "source", "search_volume", "seen_in", "from_keywords", "decision"]
+IDEAS_FOLDER, IDEAS_FILE = "validation", "ideas.json"
 HUMAN_COLUMNS = ("final_type", "final_format", "final_angle", "reviewer_notes")
 LIST_SEPARATOR = "; "
 MAX_SOURCES_LISTED = 5
@@ -122,39 +124,68 @@ def decision_rows(records: list[dict], previous_rows: list[dict], target: Target
 
 
 # ---- decisions/suggestions.csv
-def _mentions(records: list[dict]) -> Iterator[tuple[str, str, str]]:
+def ideas_path(niche: Niche) -> Path:
+    """The keyword ideas bought from DataForSEO Labs (`validate ideas`), kept apart from the run state."""
+    return niche.paths.runs / IDEAS_FOLDER / IDEAS_FILE
+
+
+def stored_ideas(niche: Niche) -> dict[str, list[dict]]:
+    """seed -> its ideas ({keyword, search_volume, source}) from the last `validate ideas` runs."""
+    stored = read_json(ideas_path(niche))
+    seeds = stored.get("seeds") if isinstance(stored, dict) else None
+    return seeds if isinstance(seeds, dict) else {}
+
+
+def _mentions(records: list[dict], ideas: dict[str, list[dict]]) -> Iterator[tuple[str, str, str, int | None]]:
     for record in records:
         for source in ("paa", "related"):
             for phrase in record.get(source) or []:
-                yield " ".join(str(phrase).split()), source, record["keyword"]
+                yield " ".join(str(phrase).split()), source, record["keyword"], None
+    for seed, rows in ideas.items():
+        for row in rows:
+            yield " ".join(str(row.get("keyword", "")).split()), row.get("source", ""), seed, row.get("search_volume")
 
 
-def suggestion_rows(records: list[dict], known: set[str], previous_rows: list[dict]) -> list[dict]:
-    """PAA questions and related searches that are not keywords yet, most repeated first."""
+def _volume(entry: dict) -> int:
+    return entry["volume"] if isinstance(entry["volume"], int) else -1
+
+
+def suggestion_rows(records: list[dict], known: set[str], previous_rows: list[dict],
+                    ideas: dict[str, list[dict]] | None = None) -> list[dict]:
+    """PAA questions, related searches and Labs ideas that are not keywords yet: most repeated first,
+    then highest volume."""
     found: dict[str, dict] = {}
-    for phrase, source, keyword in _mentions(records):
+    for phrase, source, keyword, volume in _mentions(records, ideas or {}):
         key = normalize_text(phrase)
         if not key or key in known:
             continue
-        entry = found.setdefault(key, {"keyword": phrase, "sources": [], "origins": []})
+        entry = found.setdefault(key, {"keyword": phrase, "sources": [], "origins": [], "volume": None})
         if source not in entry["sources"]:
             entry["sources"].append(source)
         if keyword not in entry["origins"]:
             entry["origins"].append(keyword)
+        entry["volume"] = volume if volume is not None and volume > _volume(entry) else entry["volume"]
     answered = {normalize_text(row.get("keyword", "")): (row.get("decision") or "").strip() for row in previous_rows}
-    ordered = sorted(found.items(), key=lambda pair: -len(pair[1]["origins"]))
-    return [{"keyword": entry["keyword"], "source": "+".join(entry["sources"]), "seen_in": len(entry["origins"]),
+    ordered = sorted(found.items(), key=lambda pair: (-len(pair[1]["origins"]), -_volume(pair[1])))
+    return [{"keyword": entry["keyword"], "source": "+".join(entry["sources"]),
+             "search_volume": "" if entry["volume"] is None else entry["volume"], "seen_in": len(entry["origins"]),
              "from_keywords": LIST_SEPARATOR.join(entry["origins"][:MAX_SOURCES_LISTED]),
              "decision": answered.get(key, "")} for key, entry in ordered]
 
 
-def _write_suggestions(niche: Niche, records: list[dict]) -> int:
+def refresh_suggestions(niche: Niche, records: list[dict]) -> list[dict]:
+    """Rewrites decisions/suggestions.csv from a run's records and the stored Labs ideas, keeping the
+    person's answers."""
     known = {normalize_text(record["keyword"]) for record in records}
     known |= {normalize_text(row.get("keyword", "")) for row in read_csv(niche.paths.keywords_input)}
     path = niche.paths.decisions / SUGGESTIONS_FILE
-    rows = suggestion_rows(records, known, read_csv(path))
+    rows = suggestion_rows(records, known, read_csv(path), stored_ideas(niche))
     write_csv(path, rows, SUGGESTION_COLUMNS)
-    return len(rows)
+    return rows
+
+
+def _write_suggestions(niche: Niche, records: list[dict]) -> int:
+    return len(refresh_suggestions(niche, records))
 
 
 # ---- reports/<gate>.md
