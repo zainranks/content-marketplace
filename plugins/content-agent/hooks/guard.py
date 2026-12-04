@@ -12,13 +12,23 @@ It keeps four promises of the workflow, whatever the model decides to try:
    cache and the run state cannot be edited by hand, through the shell or from a line of code.
 4. Nobody grades their own work: the writer writes drafts only, and each review file has one author.
 
-A shell command is read the way the shell would run it (guard_shell.py). Where a content-agent call
-cannot be read word for word (it goes through a variable, another program's input, a script file or
-code), the command line as a whole may not name a command of rule 1.
+Every shell command is read the way the shell would run it (guard_shell.py). Where a content-agent
+call cannot be read word for word (it goes through a variable, another program's input, a script file
+or code), the command line as a whole may not name a command of rule 1. A file counts as named when
+the line spells it, and also when the shell or the program would fill it in: a brace list, a pattern
+(`quran/*.json`, guard_globs.py), a variable the line itself sets, everything below a folder handed
+to `rm -r`, `mv` or a `find` that changes things, the name a copied file keeps in the folder it lands
+in, and a path counted from a folder option (`git -C DIR`).
 
-What it is not: a sandbox. It stops the shortcut an agent takes in one step. A command prepared over
-several steps to hide what it does (a script written first and run later, a copy of the launcher under
-another name) gets through, and so does anything a person runs themselves.
+What it is not: a sandbox. It stops the shortcut an agent takes in one step. It does not see:
+- a command prepared over several steps (a script written first and run later, a copy of the launcher
+  under another name), or anything a person runs themselves;
+- a name that only exists once the line runs: pieces joined by the shell or by code
+  (`a=content; "$a-agent"`, `'app' + 'rove'`), the output of another command, text that is decoded;
+- what a program does to a whole folder it is handed, other than `rm -r`, `mv` and `find`
+  (`git checkout .`, `git clean`, `git reset --hard`, unpacking an archive, `rsync --delete`);
+- patterns only one shell knows, a `find` whose tests stand in escaped brackets, and a pattern over
+  more files than guard_globs.py looks at: those are judged by the names written on the line.
 
 Input: the hook's JSON on stdin. Output: exit 2 with the reason on stderr to refuse, a JSON `ask`
 decision on stdout to ask the person, silence to let the call through. If reading a shell command
@@ -35,6 +45,7 @@ import re
 import shlex
 import sys
 
+import guard_globs
 import guard_shell
 
 ALLOW, DENY, ASK = "allow", "deny", "ask"
@@ -87,13 +98,17 @@ FRAGMENTS = (  # names that mean a protected file wherever they stand in a path 
     "topical-map.json", "approvals.json", "spend.jsonl", "serp-cache", ".data.json", ".review.json", ".review.md",
     ".judgments.json", ".factcheck.json",
 )
+OWNED_SAMPLES = (  # one name of each kind of protected file or folder, for judging a pattern by its name
+    "topical-map.json", "approvals.json", "spend.jsonl", "page.data.json", "page.review.json", "page.review.md",
+    "page.judgments.json", "page.factcheck.json", "decisions", "runs", "serp-cache",
+)
 LONGEST_PATH = 4096  # a longer word, or one with a line break in it, is a text and not a path
-TRIGGERS = (*guard_shell.NAMES, guard_shell.LIBRARY, "topical-map", "approvals.json", "spend.jsonl",
-            "serp-cache", "runs", "decisions", ".data.json", ".review.", ".judgments.json", ".factcheck.json")
+MAX_FILLED = 16  # the forms one word may take once the variables of the line are filled in
+MAX_FILL_STEPS = 8  # a variable may hold another one; this many are filled in, one after the other
 # the two folders of the scripts inside a text: `runs/...` anywhere, `.../runs` and `.../decisions` at the end of a path
 _FOLDER = re.compile(r"(?<![\w.-])runs/|/(?:runs|decisions)(?![\w./?=&-])")
 _WORD = re.compile(r"[A-Za-z]+(?:[_-][A-Za-z]+)*")
-_QUOTING = re.compile(r"[\"'\\\n]")
+_VARIABLE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")  # `$NAME` and `${NAME}`
 
 HUMAN_WHY = (
     "`content-agent {name}` records a person's decision under their name, so a person types it. Ask the person "
@@ -164,6 +179,11 @@ def niche_path(raw: str, cwd: str) -> tuple[str, str] | None:
 def _first_match(rel: str, table: tuple) -> str | None:
     lowered = rel.lower()
     return next((value for pattern, value in table if fnmatch.fnmatchcase(lowered, pattern)), None)
+
+
+def _protected(rel: str) -> bool:
+    """True for a path inside a niche folder that the scripts, or one agent alone, write."""
+    return bool(_first_match(rel, OWNED) or _first_match(rel, RESERVED))
 
 
 def _write_rule(raw: str, cwd: str, role: str | None) -> tuple[str, str]:
@@ -285,34 +305,111 @@ def _is_path(word: str) -> bool:
             and len(word) <= LONGEST_PATH)
 
 
-def _owned_in_shell(word: str, cwd: str | None) -> str | None:
-    """The file of the scripts (or of one agent) that a shell word names, if it names one."""
-    if not word:
-        return None
+def _is_pattern(word: str) -> bool:
+    """True for a word the shell matches against the files that exist, written out in the text."""
+    return (guard_globs.wild(word) and not guard_shell.dynamic(word) and not word.startswith("-")
+            and "\n" not in word and len(word) <= LONGEST_PATH)
+
+
+def _real(folder: str) -> str:
+    try:
+        return os.path.realpath(folder)
+    except (ValueError, OSError):
+        return folder
+
+
+def _reached(pattern: str, cwd: str, folders: guard_globs.Folders) -> str | None:
+    """The first file of the scripts among the files a pattern reaches. A file is looked up only when
+    its real path carries a protected name or when it is a link."""
+    real: dict = {}
+    for path in guard_globs.matches(pattern, cwd, folders):
+        folder, name = os.path.split(path)
+        if folder not in real:
+            real[folder] = _real(folder)
+        if not (_fragment(os.path.join(real[folder], name), relative=False) or os.path.islink(path)):
+            continue
+        found = niche_path(path, cwd)
+        if found and _protected(found[1]):
+            return found[1]
+    return None
+
+
+def _owned_form(word: str, cwd: str | None, folders: guard_globs.Folders) -> str | None:
+    """The protected file one written-out form of a word names: looked up as a path, matched as a
+    pattern against the files that exist, or judged by the names inside it."""
     readable = cwd is not None and _is_path(word)
     found = niche_path(word, cwd) if readable else None
-    if found and (_first_match(found[1], OWNED) or _first_match(found[1], RESERVED)):
+    if found and _protected(found[1]):
         return found[1]
     if readable and guard_shell.plain(word):
         return None
+    if cwd is not None and _is_pattern(word):  # the folders it spells were looked at: only its wildcards are guessed
+        return _reached(word, cwd, folders) or _fragment(_wild_tail(word), relative=False)
     return _fragment(word, relative=cwd is None)
 
 
-def _uses(word: str, variable: str) -> bool:
-    return bool(re.search(r"\$\{?" + re.escape(variable) + r"(?![A-Za-z0-9_])", word))
+def _wild_tail(pattern: str) -> str:
+    """The part of a pattern from its first wildcard on: `quran/reviews/*.json` gives `*.json`."""
+    parts = pattern.split("/")
+    first = next((index for index, part in enumerate(parts) if guard_globs.wild(part)), len(parts))
+    return "/".join(parts[first:])
+
+
+def _owned_in_shell(word: str, cwd: str | None, folders: guard_globs.Folders) -> str | None:
+    """The file of the scripts (or of one agent) that a shell word names, if it names one: as it
+    stands, and with its brace lists written out."""
+    if not word:
+        return None
+    short = "\n" not in word and len(word) <= LONGEST_PATH
+    for form in dict.fromkeys([word, *(guard_globs.forms(word) if short else ())]):
+        rel = _owned_form(form, cwd, folders)
+        if rel:
+            return rel
+    return None
+
+
+def _values(named: tuple) -> dict:
+    """The values each variable is given on the command line itself."""
+    known: dict = {}
+    for variable, value, _ in named:
+        known.setdefault(variable, []).append(value)
+    return known
+
+
+def _step(form: str, values: dict) -> list[str]:
+    """A form with its first known variable filled in: one form per value the variable is given."""
+    names = ((found, found.group(1) or found.group(2)) for found in _VARIABLE.finditer(form))
+    found, name = next(((found, name) for found, name in names if name in values), (None, ""))
+    if found is None:
+        return [form]
+    return [form[:found.start()] + value + form[found.end():] for value in values[name]]
+
+
+def _filled(word: str, here: str | None, known: dict) -> list[str]:
+    """The forms of a word once the variables the line itself gives a value are filled in, with `$HOME`
+    and `$PWD`: in `N=quran; rm $N/*.json` the last word is `quran/*.json`. Other variables stay."""
+    if "$" not in word or "\n" in word or len(word) > LONGEST_PATH:
+        return []
+    values = {"HOME": [os.path.expanduser("~")], **({"PWD": [here]} if here else {}), **known}
+    forms = [word]
+    for _ in range(MAX_FILL_STEPS):
+        grown = [filled for form in forms for filled in _step(form, values)][:MAX_FILLED]
+        if grown == forms:
+            break
+        forms = grown
+    return [form for form in forms if form != word]
 
 
 def _files_rule(reading: guard_shell.Reading) -> tuple[str, str]:
-    """Refuses a command that could write to a protected file: named in a word it writes to, or held
-    in a variable that such a word uses."""
+    """Refuses a command that could write to a protected file named in a word it writes to: as the
+    word stands, or with the variables the line gives a value filled in."""
+    folders = guard_globs.Folders()
+    known = _values(reading.named)
     for word, here in reading.written:
-        rel = _owned_in_shell(word, here)
-        if rel:
-            return _deny(SHELL_WHY.format(rel=rel))
-    for variable, word, here in reading.named:
-        rel = _owned_in_shell(word, here)
-        if rel and any(_uses(written, variable) for written, _ in reading.written):
-            return _deny(SHELL_WHY.format(rel=rel))
+        for form in (word, *_filled(word, here, known)):
+            rel = _owned_in_shell(form, here, folders)
+            if rel:
+                return _deny(SHELL_WHY.format(rel=rel))
     return ALLOWED
 
 
@@ -325,13 +422,29 @@ def _reading(command: str, cwd: str) -> guard_shell.Reading:
         return guard_shell.Reading(unread=True, written=((command, None),))
 
 
+def _by_name(reading: guard_shell.Reading) -> tuple[str, str]:
+    """The files rule when looking at the disk failed: a written word is refused when it carries a
+    protected name, or when its last part is a pattern a protected name fits (`*.json`, `**`)."""
+    for word, _ in reading.written:
+        last = word.rstrip("/").rsplit("/", 1)[-1]
+        fits = guard_globs.wild(last) and any(fnmatch.fnmatchcase(name, last) for name in OWNED_SAMPLES)
+        if fits or _fragment(word, relative=True):
+            return _deny(SHELL_WHY.format(rel=word))
+    return ALLOWED
+
+
+def _files_verdict(reading: guard_shell.Reading) -> tuple[str, str]:
+    """The files rule. A bug in it must not open the gates: the words are then judged by their names."""
+    try:
+        return _files_rule(reading)
+    except Exception:  # noqa: BLE001 - whatever went wrong, the words are judged by their names
+        return _by_name(reading)
+
+
 def _bash_rule(command: str, cwd: str, role: str | None) -> tuple[str, str]:
-    squeezed = _QUOTING.sub("", command.lower())  # `content-a""gent` and `c\ontent-agent` are the same name
-    if not any(marker in squeezed for marker in TRIGGERS):
-        return ALLOWED
     reading = _reading(command, cwd)
     verdicts = [_call_rule(list(args), role, command) for args in reading.calls]
-    verdicts += [_hidden_rule(command, reading, role), _files_rule(reading)]
+    verdicts += [_hidden_rule(command, reading, role), _files_verdict(reading)]
     for kind in (DENY, ASK):
         found = next((verdict for verdict in verdicts if verdict[0] == kind), None)
         if found:

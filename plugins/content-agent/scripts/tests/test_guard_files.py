@@ -320,6 +320,7 @@ def test_a_pattern_reaches_the_files_the_shell_would_hand_over(tmp_path):
     assert reached("*/nothing.json", tmp_path) == []
     assert reached("missing/*.json", tmp_path) == []
     assert reached(str(tmp_path / "a") + "/*.md", tmp_path) == ["a/y.md"]
+    assert reached("~\x00x/*.json", tmp_path) == []
 
 
 def test_a_pattern_does_not_go_round_in_circles(tmp_path):
@@ -332,6 +333,7 @@ def test_a_pattern_stops_at_its_bounds(tmp_path, monkeypatch):
     fill(tmp_path, [f"f{number}.json" for number in range(30)])
     monkeypatch.setattr(guard_globs, "MAX_ENTRIES", 10)
     assert len(guard_globs.matches("*.json", str(tmp_path), guard_globs.Folders())) == 10
+    monkeypatch.setattr(guard_globs, "MAX_ENTRIES", 100)
     folders = guard_globs.Folders()
     folders.patterns = 1
     assert guard_globs.matches("f1.*", str(tmp_path), folders)
@@ -345,7 +347,8 @@ def test_a_pattern_cut_short_is_judged_by_its_name(site, monkeypatch):
 
 
 def test_a_big_tree_is_walked_quickly(site):
-    fill(site, [f"big/d{folder}/f{number}.txt" for folder in range(BIG_TREE_FOLDERS) for number in range(BIG_TREE_FILES)])
+    fill(site, [f"big/d{folder}/f{number}.txt"
+                for folder in range(BIG_TREE_FOLDERS) for number in range(BIG_TREE_FILES)])
     started = time.monotonic()
     assert bash("rm -rf big", site) == ("allow", "")
     assert bash("find big -name '*.txt' -delete", site) == ("allow", "")
@@ -363,11 +366,24 @@ def test_a_big_tree_is_walked_quickly(site):
     "find " + "a " * 3000 + "-delete",
     "rm -rf " + "../" * 300,
     "git " + "-C x " * 2000 + "checkout",
+    "rm ~\x00x/*.json",
+    "rm '~nobody\x00/*' quran/topical-map.jso?",
 ])
 def test_no_pattern_makes_the_guard_slow_or_fail(site, command):
     started = time.monotonic()
     assert bash(command, site)[0] in VERDICTS
     assert time.monotonic() - started < QUICK_SECONDS
+
+
+def test_a_failure_while_matching_does_not_open_the_gates(site, monkeypatch):
+    def broken(pattern, cwd, folders):
+        raise RuntimeError("a bug in the matcher")
+
+    monkeypatch.setattr(guard_globs, "matches", broken)
+    assert refused("rm quran/*.json", site)
+    assert refused("rm -rf quran/reviews", site)
+    assert bash("rm build/*.pyc", site) == ("allow", "")
+    assert bash("content-agent status", site) == ("allow", "")
 
 
 def test_the_names_a_pattern_is_checked_against_are_the_guards_own(site):

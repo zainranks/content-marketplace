@@ -16,6 +16,7 @@ Standard library only, and no syntax newer than Python 3.9 (it runs with the mac
 """
 from __future__ import annotations
 
+import itertools
 import os
 import re
 import shlex
@@ -67,6 +68,18 @@ WRITE_FLAGS = {
     "find": ("-delete", "-exec", "-ok", "-fprint", "-fls"),
 }
 WRITE_MARKS = {"awk": ("system", "getline", "|", ">")}  # in its program text: it runs or writes something
+FIND, REMOVER, MOVER = "find", "rm", "mv"
+COPIERS = frozenset({"cp", MOVER, "install", "ln", "rsync", "ditto"})  # what they put in a folder keeps its name
+REACHERS = frozenset({FIND, REMOVER, *COPIERS})  # they reach files that the line does not name
+RECURSIVE_OPTION = "--recursive"
+BELOW = "**"  # in a pattern: the folders at any depth
+FIND_NAMES = ("-name", "-iname")  # followed by the pattern of the names `find` keeps
+FIND_NOT = ("!", "-not")
+FIND_RUNS = ("-exec", "-execdir", "-ok", "-okdir")  # followed by a program `find` runs on what it finds
+FIND_REMOVES = "-delete"
+FOLDER_OPTIONS = ("-C", "--directory", "--cwd", "--chdir", "--work-tree")  # `-C DIR`: the program works in DIR
+FOLDER_SHORT = "-C"  # also written in one word: `make -Cbuild`
+MAX_FOLDERS = 8  # the folder options followed for one program; beyond that its words are judged by their names
 _ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)\Z", re.S)
 _CLI_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(re.escape(name) for name in NAMES) + r")(?![\w/.-])")
 _LIBRARY_WORD = re.compile(r"(?<![\w/.=-])contentlib(?![\w/-])")
@@ -78,6 +91,7 @@ _BACKTICKS = re.compile(r"(?<!\\)`([^`]*)(?<!\\)`")
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(?:(['\"])([^'\"\n]+)\1|(\\?)([A-Za-z_][\w.-]*))")
 _MARKED = re.compile(MARK + r"(\d+)" + MARK + r"\Z")
 _SPECIAL = re.compile(r"[#'\"\\]")
+_FIND_SWITCH = re.compile(r"-[HLPEXdsx]\Z")  # the switches that stand before the folders `find` starts from
 
 
 class Reading(NamedTuple):
@@ -404,15 +418,77 @@ def _reached(name: str, rest: list[str], scripts: list[str], here: str | None, d
     return _merged(found)
 
 
+def _recursive(args: list[str]) -> bool:
+    """True when `rm` is told to take folders with everything in them (`-r`, `-Rf`, `--recursive`)."""
+    short = [arg for arg in args if arg.startswith("-") and not arg.startswith("--")]
+    return RECURSIVE_OPTION in args or any("r" in arg.lower() for arg in short)
+
+
+def _find_reach(args: list[str]) -> list[str]:
+    """The files a `find` reaches when it deletes them or hands them to a program that does more than
+    print, as patterns: each name it asks for (every name, when it asks for none or for all but some)
+    at any depth below each folder it starts from."""
+    runs = [index for index, arg in enumerate(args[:-1]) if arg in FIND_RUNS]
+    if FIND_REMOVES not in args and all(only_text(_name(args[index + 1]), args[index + 2:]) for index in runs):
+        return []
+    starts = itertools.takewhile(lambda arg: arg and not arg.startswith("-") and arg not in FIND_NOT,
+                                 itertools.dropwhile(_FIND_SWITCH.match, args))
+    names = [args[index + 1] for index, arg in enumerate(args[:-1]) if arg in FIND_NAMES]
+    if not names or any(arg in FIND_NOT for arg in args):
+        names = ["*"]
+    return [f"{start.rstrip('/')}/{BELOW}/{name}" for start in (list(starts) or ["."]) for name in names]
+
+
+def _reach(words: list[str]) -> list[str]:
+    """The files a program reaches without naming them, as patterns: everything below what `rm -r` and
+    `mv` are handed, what a `find` that changes things finds, and the name a copied file gets in the
+    folder it lands in. The program is looked for behind `sudo`, `env`, `git` and the like."""
+    at = next((index for index, word in enumerate(words) if _name(word) in REACHERS), None)
+    if at is None:
+        return []
+    name, args = _name(words[at]), words[at + 1:]
+    if name == FIND:
+        return _find_reach(args)
+    given = [arg for arg in args if arg and not arg.startswith("-")]
+    taken = given[:-1] if name == MOVER else given if name == REMOVER and _recursive(args) else []
+    reach = [f"{arg.rstrip('/')}/{BELOW}" for arg in taken]
+    if name in COPIERS and len(given) > 1:
+        reach += [f"{given[-1].rstrip('/')}/{os.path.basename(arg.rstrip('/'))}" for arg in given[:-1]]
+    return reach
+
+
+def _folders(args: list[str], here: str | None) -> list:
+    """The folders a program is told to work in (`git -C DIR`, `tar --directory=DIR`, `make -CDIR`), each
+    counted from the one before. None stands for a folder that cannot be known, and for the ones past
+    the first `MAX_FOLDERS`."""
+    found: list = []
+    at = here
+    for index, arg in enumerate(args):
+        option, joined, attached = arg.partition("=")
+        if option in FOLDER_OPTIONS:
+            value = attached if joined else args[index + 1] if index + 1 < len(args) else ""
+        else:
+            value = arg[len(FOLDER_SHORT):] if arg.startswith(FOLDER_SHORT) and not arg.startswith("--") else ""
+        if not value or value.startswith("-"):
+            continue
+        if len(found) >= MAX_FOLDERS:
+            return [*found, None]
+        at = _moved(at, [value])
+        found.append(at)
+    return found
+
+
 def _runner(name: str, rest: list[str], feeds: list, here: str | None, depth: int, bodies: list) -> Reading:
     """A program that is not content-agent and does more than print: it may run content-agent, hand a
-    script to a shell, or write to the files it names."""
+    script to a shell, or write to the files it names or reaches, here or in a folder it is sent to."""
     scripts = [arg for arg in rest[1:] if name in STRING_RUNNERS and _spaced(arg)]
     readings = [_reached(name, rest, scripts, here, depth, bodies)]
     readings += [_read(script, here, depth + 1, bodies) for script in scripts]
     readings += _fed(name, feeds, here, depth)
     blind = name in SOURCES or (name in SHELLS and not scripts and not feeds)
-    words = tuple((_clean(word), here) for word in rest if word not in scripts)
+    own = [word for word in rest if word not in scripts]
+    places = dict.fromkeys([here, *_folders(rest[1:], here)])
+    words = tuple((_clean(word), place) for place in places for word in (*own, *_reach(own)))
     return _merged([*readings, Reading(unread=blind, written=words)])
 
 
