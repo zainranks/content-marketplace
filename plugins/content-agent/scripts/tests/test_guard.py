@@ -7,36 +7,19 @@ import sys
 from pathlib import Path
 
 import pytest
+from guardkit import FACT_CHECKER, RESEARCHER, REVIEWER, WRITER, bash, make_site, write
 
 import guard
 from contentlib.cli.main import build_parser
 
 GUARD_FILE = Path(guard.__file__)
-RESEARCHER = "content-agent:seo-researcher"
-WRITER = "content-agent:content-writer"
-REVIEWER = "content-agent:content-reviewer"
-FACT_CHECKER = "content-agent:fact-checker"
 DFS_TOOL = "mcp__plugin_content-agent_dataforseo__api_request"
 
 
 @pytest.fixture()
 def site(tmp_path):
     """A workspace with one niche folder in it."""
-    niche = tmp_path / "quran"
-    for folder in ("decisions", "runs/validation", "serp-cache/serp", "briefs", "drafts", "reviews"):
-        (niche / folder).mkdir(parents=True)
-    (niche / "niche.md").write_text("---\nname: quran\n---\n", encoding="utf-8")
-    return tmp_path
-
-
-def bash(command: str, cwd: Path, agent: str | None = None) -> tuple[str, str]:
-    event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)}
-    return guard.decide({**event, **({"agent_type": agent} if agent else {})})
-
-
-def write(path: str, cwd: Path, agent: str | None = None, tool: str = "Write") -> tuple[str, str]:
-    event = {"tool_name": tool, "tool_input": {"file_path": path}, "cwd": str(cwd)}
-    return guard.decide({**event, **({"agent_type": agent} if agent else {})})
+    return make_site(tmp_path)
 
 
 # ------------------------------------------------------------------ commands only a person types

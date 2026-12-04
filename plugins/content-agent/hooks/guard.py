@@ -9,12 +9,21 @@ It keeps four promises of the workflow, whatever the model decides to try:
    there or in the main conversation, and a run above the niche's request limit (`--approve-cost`)
    becomes a question to the person.
 3. The scripts' files are changed by the scripts: the topical map, the approvals, the spend log, the
-   cache and the run state cannot be edited by hand or through the shell.
+   cache and the run state cannot be edited by hand, through the shell or from a line of code.
 4. Nobody grades their own work: the writer writes drafts only, and each review file has one author.
 
+A shell command is read the way the shell would run it (guard_shell.py). Where a content-agent call
+cannot be read word for word (it goes through a variable, another program's input, a script file or
+code), the command line as a whole may not name a command of rule 1.
+
+What it is not: a sandbox. It stops the shortcut an agent takes in one step. A command prepared over
+several steps to hide what it does (a script written first and run later, a copy of the launcher under
+another name) gets through, and so does anything a person runs themselves.
+
 Input: the hook's JSON on stdin. Output: exit 2 with the reason on stderr to refuse, a JSON `ask`
-decision on stdout to ask the person, silence to let the call through. Any failure of the guard
-itself lets the call through (exit 1 with a note): it must never take a session down.
+decision on stdout to ask the person, silence to let the call through. If reading a shell command
+fails, the line is judged by the words that stand on it. Any other failure of the guard itself lets
+the call through (exit 1 with a note): it must never take a session down.
 Standard library only, and no syntax newer than Python 3.9.
 """
 from __future__ import annotations
@@ -22,6 +31,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import re
 import shlex
 import sys
 
@@ -33,8 +43,9 @@ DENY_EXIT, SKIPPED_EXIT = 2, 1
 PREFIX = "content-agent guard: "
 NICHE_FILE = "niche.md"
 NICHE_OPTION = "--niche"
-COST_FLAG = "--approve-cost"
-RECHECK_COMMAND, RECHECK_FLAG = ("coverage", "audit"), "--recheck-serp"
+VALUE_OPTIONS = (NICHE_OPTION,)  # the options that take a value and can come before the command
+COST_FLAG, COST_STEM = "--approve-cost", "--approve"
+RECHECK_COMMAND, RECHECK_FLAG, RECHECK_STEM = ("coverage", "audit"), "--recheck-serp", "--recheck"
 RESEARCHER = "seo-researcher"
 DFS_TOOLS = "mcp__plugin_content-agent_dataforseo__"
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
@@ -48,19 +59,22 @@ PAID = (
     ("validate", "run"), ("validate", "onpage"), ("validate", "classify"), ("gap", "fetch"), ("gap", "onpage"),
     ("brief", "data"),
 )
+HEADS = frozenset(path[0] for path in (*HUMAN_ONLY, *PAID, RECHECK_COMMAND) if len(path) > 1)
 
 MAP_WHY = ("content-agent commands write it (map build, gap promote, review finalize, publish). To change a page, "
            "edit its row in decisions/map.csv, have a person approve the map, then run `content-agent map build`")
 APPROVALS_WHY = 'an approval exists only when a person types `! content-agent approve <gate> --by "<name>"`'
+DECISIONS_WHY = "the folder holds the approvals; edit the decision file you mean (decisions/map.csv, ...) instead"
 SPEND_WHY = "the paid commands keep this log"
 CACHE_WHY = "it holds what DataForSEO answered; pass --refresh to the command to ask again"
 RUNS_WHY = "it is the state of the commands; use the command that owns it (`validate set`, `gap place`, ...)"
 DATA_WHY = "`content-agent brief data <page>` writes the research"
 REVIEW_WHY = "`content-agent review run` and `review finalize` write it"
 OWNED = (
-    ("topical-map.json", MAP_WHY), ("decisions/approvals.json", APPROVALS_WHY), ("spend.jsonl", SPEND_WHY),
-    ("serp-cache", CACHE_WHY), ("serp-cache/*", CACHE_WHY), ("runs", RUNS_WHY), ("runs/*", RUNS_WHY),
-    ("briefs/*.data.json", DATA_WHY), ("reviews/*.review.json", REVIEW_WHY), ("reviews/*.review.md", REVIEW_WHY),
+    ("topical-map.json", MAP_WHY), ("decisions", DECISIONS_WHY), ("decisions/approvals.json", APPROVALS_WHY),
+    ("spend.jsonl", SPEND_WHY), ("serp-cache", CACHE_WHY), ("serp-cache/*", CACHE_WHY), ("runs", RUNS_WHY),
+    ("runs/*", RUNS_WHY), ("briefs/*.data.json", DATA_WHY), ("reviews/*.review.json", REVIEW_WHY),
+    ("reviews/*.review.md", REVIEW_WHY),
 )
 RESERVED = (("reviews/*.judgments.json", "content-reviewer"), ("reviews/*.factcheck.json", "fact-checker"))
 ROLE_SCOPE = {
@@ -69,9 +83,17 @@ ROLE_SCOPE = {
     "fact-checker": ("reviews/*.factcheck.json",),
     RESEARCHER: (),
 }
-DISTINCTIVE_NAMES = ("topical-map.json", "approvals.json", "spend.jsonl")
-TRIGGERS = (*guard_shell.CLI_NAMES, "topical-map", "approvals.json", "spend.jsonl", "serp-cache", "runs",
-            ".data.json", ".review.", ".judgments.json", ".factcheck.json")
+FRAGMENTS = (  # names that mean a protected file wherever they stand in a path or in a line of code
+    "topical-map.json", "approvals.json", "spend.jsonl", "serp-cache", ".data.json", ".review.json", ".review.md",
+    ".judgments.json", ".factcheck.json",
+)
+LONGEST_PATH = 4096  # a longer word, or one with a line break in it, is a text and not a path
+TRIGGERS = (*guard_shell.NAMES, guard_shell.LIBRARY, "topical-map", "approvals.json", "spend.jsonl",
+            "serp-cache", "runs", "decisions", ".data.json", ".review.", ".judgments.json", ".factcheck.json")
+# the two folders of the scripts inside a text: `runs/...` anywhere, `.../runs` and `.../decisions` at the end of a path
+_FOLDER = re.compile(r"(?<![\w.-])runs/|/(?:runs|decisions)(?![\w./?=&-])")
+_WORD = re.compile(r"[A-Za-z]+(?:[_-][A-Za-z]+)*")
+_QUOTING = re.compile(r"[\"'\\\n]")
 
 HUMAN_WHY = (
     "`content-agent {name}` records a person's decision under their name, so a person types it. Ask the person "
@@ -80,6 +102,12 @@ HUMAN_WHY = (
     "If their shell does not find `content-agent`, the same command with its full path:\n"
     "  ! {full}\n"
     "Do not run it for them and do not record the decision in any other way."
+)
+HIDDEN_WHY = (
+    "this command line reaches content-agent in a way the guard cannot read (through a variable, another "
+    "program's input, a script file or code) and it names `{name}`, a command that records a person's decision. "
+    "Write every content-agent call plainly, as its own command with its words spelled out. `{name}` itself is "
+    "typed by the person: ! content-agent {name} ..."
 )
 PAID_WHY = (
     "`content-agent {name}` spends DataForSEO credit, and the {role} agent does not spend. Paid lookups run in the "
@@ -96,7 +124,8 @@ COST_WHY = (
 )
 OWNED_WHY = "{rel} is written by the scripts only: {why}."
 SHELL_WHY = ("this command could change {rel}, which only the scripts (or the agent that owns it) write. To read "
-             "it use the Read tool, `cat`, `jq` or `content-agent map show --json`.")
+             "it use the Read tool, `cat`, `jq` or a `content-agent ... --json` command, and pipe that into your "
+             "own program when you need one (`cat FILE | python3 -c ...`).")
 SCOPE_WHY = ("the {role} agent writes {scope} in a niche folder and nothing else (asked: {rel}). Return what you "
              "found to your caller instead.")
 RESERVED_WHY = ("{rel} is written by the {owner} agent only, so that nobody grades a draft they worked on. "
@@ -115,8 +144,13 @@ def role_of(agent_type: object) -> str | None:
 
 
 def niche_path(raw: str, cwd: str) -> tuple[str, str] | None:
-    """(niche folder, path inside it) for a file that lives under a folder holding niche.md."""
-    full = os.path.normpath(os.path.join(cwd, os.path.expanduser(raw)))
+    """(niche folder, path inside it) for a file that lives under a folder holding niche.md. Links are
+    followed, so a link into a niche folder names the file it points to. None also for a name the
+    system cannot look up."""
+    try:
+        full = os.path.realpath(os.path.join(cwd, os.path.expanduser(raw)))
+    except (ValueError, OSError):
+        return None
     current = full
     while True:
         parent = os.path.dirname(current)
@@ -149,62 +183,155 @@ def _write_rule(raw: str, cwd: str, role: str | None) -> tuple[str, str]:
     return ALLOWED
 
 
-def subcommand(args: list[str]) -> tuple[str, ...]:
-    """The command path of a content-agent call, e.g. ('map', 'set-status'); options are skipped."""
-    rest = list(args)
-    words: list[str] = []
+def _takes_value(item: str) -> bool:
+    """True for an option that is followed by its value (`--niche DIR`), written in full or shortened
+    the way argparse used to accept (`--nic DIR`). `--niche=DIR` is one word and takes nothing."""
+    return "=" not in item and any(len(item) > 2 and option.startswith(item) for option in VALUE_OPTIONS)
+
+
+def command_path(args: list[str]) -> tuple[tuple[str, ...], bool]:
+    """(the command path of a content-agent call, e.g. ('map', 'set-status'); True when every word that
+    decides it is written out). Options are skipped. The second word is read only where it can matter,
+    and a word the shell fills in when it runs makes the path a guess."""
+    rest, words, literal = list(args), [], True
     while rest and len(words) < 2:
         item = rest.pop(0)
-        if item == NICHE_OPTION:
-            rest[:1] = []
-        elif not item.startswith("-"):
-            words.append(item)
-    return tuple(words)
+        value = rest.pop(0) if _takes_value(item) and rest else ""
+        literal = literal and not guard_shell.dynamic(item) and not guard_shell.dynamic(value)
+        if item.startswith("-"):
+            continue
+        words.append(item)
+        if literal and item not in HEADS:
+            break
+    return tuple(words), literal
 
 
-def _call_rule(args: list[str], role: str | None) -> tuple[str, str]:
-    path = subcommand(args)
+def _flagged(args: list[str], flag: str, stem: str, text: str) -> bool:
+    """True when a call carries `flag`: written out or shortened among its words, or anywhere in `text`
+    (the command line, given when some of the call's words are filled in by the shell)."""
+    names = [arg.split("=", 1)[0] for arg in args]
+    return any(len(name) > 2 and flag.startswith(name) for name in names) or (bool(text) and stem in text)
+
+
+def _call_rule(args: list[str], role: str | None, command: str = "") -> tuple[str, str]:
+    path, _ = command_path(args)
     human = next((known for known in HUMAN_ONLY if path[:len(known)] == known), None)
     if human:
         tail = shlex.join(args)
         return _deny(HUMAN_WHY.format(name=" ".join(human), typed=f"content-agent {tail}",
                                       full=f"{shlex.quote(LAUNCHER)} {tail}"))
-    paid = path in PAID or (path == RECHECK_COMMAND and RECHECK_FLAG in args)
+    loose = command if any(guard_shell.dynamic(arg) for arg in args) else ""
+    paid = path in PAID or (path == RECHECK_COMMAND and _flagged(args, RECHECK_FLAG, RECHECK_STEM, loose))
     if paid and role not in (None, RESEARCHER):
         return _deny(PAID_WHY.format(name=" ".join(path), role=role))
-    if COST_FLAG in args:
+    if _flagged(args, COST_FLAG, COST_STEM, loose):
         return ASK, COST_WHY
     return ALLOWED
 
 
+def _words(text: str) -> list[str]:
+    """The words of a command line or of code, with `set_status` read as `set-status`."""
+    return [word.replace("_", "-") for word in _WORD.findall(text)]
+
+
+def _named(command: str, words: list[str]) -> tuple[str, ...] | None:
+    """The person's command that a command line names: its own word stands on the line (and, for a
+    two-word command, its first word appears somewhere, as in `brief_recheck.keep`)."""
+    present = set(words)
+    return next((path for path in HUMAN_ONLY
+                 if path[-1] in present and all(head in command for head in path[:-1])), None)
+
+
+def _adjacent(words: list[str], pair: tuple[str, ...]) -> bool:
+    return any(tuple(words[index:index + len(pair)]) == pair for index in range(len(words)))
+
+
+def _hidden_rule(command: str, reading: guard_shell.Reading, role: str | None) -> tuple[str, str]:
+    """The rule for a command line that reaches content-agent in a way that cannot be read word for
+    word: what it may not do is judged by the words that stand anywhere on the line."""
+    unread = reading.unread or any(not command_path(list(args))[1] for args in reading.calls)
+    if not unread or not guard_shell.mentions(command):
+        return ALLOWED
+    words = _words(command)
+    human = _named(command, words)
+    if human:
+        return _deny(HIDDEN_WHY.format(name=" ".join(human)))
+    paid = next((path for path in PAID if _adjacent(words, path)), None)
+    paid = paid or next((path for name, path in guard_shell.WRAPPERS.items() if path in PAID and name in command),
+                        None)
+    if paid is None and _adjacent(words, RECHECK_COMMAND) and RECHECK_STEM in command:
+        paid = RECHECK_COMMAND
+    if paid and role not in (None, RESEARCHER):
+        return _deny(PAID_WHY.format(name=" ".join(paid), role=role))
+    return (ASK, COST_WHY) if COST_STEM in command else ALLOWED
+
+
+def _fragment(word: str, relative: bool) -> str | None:
+    """The protected name inside a word that is not a plain, known path: a line of code, a path
+    through a variable or a glob, or (`relative`) a path whose folder the text does not give."""
+    lowered = word.lower()
+    found = next((name for name in FRAGMENTS if name in lowered), None)
+    folder = None if found else _FOLDER.search(lowered)
+    if folder:
+        return folder.group().strip("/")
+    if found is None and relative and guard_shell.plain(word) and _first_match(lowered.strip("/"), OWNED):
+        return word
+    return found
+
+
+def _is_path(word: str) -> bool:
+    """True for a word that can be looked up as one path, written out in the text."""
+    return (not word.startswith("-") and not guard_shell.unknown_path(word) and "\n" not in word
+            and len(word) <= LONGEST_PATH)
+
+
 def _owned_in_shell(word: str, cwd: str | None) -> str | None:
-    """The niche file a shell word names when only the scripts (or one agent) may write it."""
-    if not word or word.startswith("-"):
+    """The file of the scripts (or of one agent) that a shell word names, if it names one."""
+    if not word:
         return None
-    if cwd is None or guard_shell.unknown_path(word):
-        name = word.rsplit("/", 1)[-1]
-        return name if name in DISTINCTIVE_NAMES else None
-    found = niche_path(word, cwd)
-    if found is None:
+    readable = cwd is not None and _is_path(word)
+    found = niche_path(word, cwd) if readable else None
+    if found and (_first_match(found[1], OWNED) or _first_match(found[1], RESERVED)):
+        return found[1]
+    if readable and guard_shell.plain(word):
         return None
-    return found[1] if _first_match(found[1], OWNED) or _first_match(found[1], RESERVED) else None
+    return _fragment(word, relative=cwd is None)
 
 
-def _shell_write(command: str, cwd: str) -> str | None:
-    for word, written, here in guard_shell.file_mentions(command, cwd):
-        rel = _owned_in_shell(word, here) if written else None
+def _uses(word: str, variable: str) -> bool:
+    return bool(re.search(r"\$\{?" + re.escape(variable) + r"(?![A-Za-z0-9_])", word))
+
+
+def _files_rule(reading: guard_shell.Reading) -> tuple[str, str]:
+    """Refuses a command that could write to a protected file: named in a word it writes to, or held
+    in a variable that such a word uses."""
+    for word, here in reading.written:
+        rel = _owned_in_shell(word, here)
         if rel:
-            return rel
-    return None
+            return _deny(SHELL_WHY.format(rel=rel))
+    for variable, word, here in reading.named:
+        rel = _owned_in_shell(word, here)
+        if rel and any(_uses(written, variable) for written, _ in reading.written):
+            return _deny(SHELL_WHY.format(rel=rel))
+    return ALLOWED
+
+
+def _reading(command: str, cwd: str) -> guard_shell.Reading:
+    """How the command line reads. If the reader itself fails, the whole line counts as a call that
+    could not be read and as a word that is written to: a bug in the reader must not open the gates."""
+    try:
+        return guard_shell.read(command, cwd)
+    except Exception:  # noqa: BLE001 - whatever went wrong, the line is judged by the words on it
+        return guard_shell.Reading(unread=True, written=((command, None),))
 
 
 def _bash_rule(command: str, cwd: str, role: str | None) -> tuple[str, str]:
-    if not any(marker in command for marker in TRIGGERS):
+    squeezed = _QUOTING.sub("", command.lower())  # `content-a""gent` and `c\ontent-agent` are the same name
+    if not any(marker in squeezed for marker in TRIGGERS):
         return ALLOWED
-    verdicts = [_call_rule(args, role) for args in guard_shell.cli_calls(command)]
-    rel = _shell_write(command, cwd)
-    if rel:
-        verdicts.append(_deny(SHELL_WHY.format(rel=rel)))
+    reading = _reading(command, cwd)
+    verdicts = [_call_rule(list(args), role, command) for args in reading.calls]
+    verdicts += [_hidden_rule(command, reading, role), _files_rule(reading)]
     for kind in (DENY, ASK):
         found = next((verdict for verdict in verdicts if verdict[0] == kind), None)
         if found:

@@ -1,8 +1,17 @@
-"""How the guard reads a shell command: its simple commands, the content-agent calls inside it and
-the words that name files it could change.
+"""How the guard reads a shell command line.
 
-Deliberately approximate. This is a guard against shortcuts an agent might take, not a sandbox: a
-command that is built to hide what it does will get through, and a person can always run anything.
+`read()` gives the rules in guard.py what they need: the content-agent calls it could read word for
+word, whether content-agent (or its library) is also reached in a way it could not read, the words a
+command could write to, and the variables that were given a file name.
+
+It follows the ways a command line usually reaches a program: wrappers (`sudo`, `xargs`, `uv run`),
+`sh -c`, substitutions, here-documents, loops and conditions, and it drops comments where the shell
+drops them. When it meets something it cannot follow (a variable holding the command, a script file,
+code in another language) it says so (`unread`) instead of guessing. It is a reading aid for a guard
+against shortcuts, not a shell and not a sandbox: a command built over several steps to hide what it
+does gets through, and a person can run anything. It reads a text of any size in time that grows with
+the size, and to a fixed depth (`MAX_DEPTH`): the hook that runs it has a time limit, and a guard that
+is cut off or fails lets the call through.
 Standard library only, and no syntax newer than Python 3.9 (it runs with the machine's own python3).
 """
 from __future__ import annotations
@@ -10,46 +19,122 @@ from __future__ import annotations
 import os
 import re
 import shlex
+from typing import NamedTuple
 
 CLI_NAMES = ("content-agent", "content.py")
-PUNCTUATION = frozenset("();<>|&")
+WRAPPERS = {  # the plugin's scripts that run one fixed command each (skills/*/scripts)
+    "classify_serp.py": ("validate", "classify"),
+    "cluster_by_serp.py": ("validate", "groups"),
+    "semantic_score.py": ("review", "score"),
+}
+NAMES = (*CLI_NAMES, *WRAPPERS)
+LIBRARY = "contentlib"
+MARK = ""  # wraps the number of a lifted here-document; a character nobody types
+PUNCTUATION = frozenset("();<>|&`")
 QUOTES = "\"'`"
-MAX_DEPTH = 2  # how deep `bash -c "bash -c '...'"` is followed
-LOOSE_SPAN = 80  # characters after the command name that the loose reading looks at
-SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "eval"})
-WRAPPERS = frozenset({
-    "env", "sudo", "nohup", "time", "timeout", "command", "exec", "xargs", "nice", "uv", "uvx", "npx",
-    "python", "python3", "node", "ruby", "perl", "php",
+WORD_BREAKS = frozenset(" \t\n;&|)")  # after one of these, or at the very start, a `#` begins a comment
+ANSI_QUOTE = "$'"  # a `$'...'` string: the one quoting in which a backslash hides a single quote
+STAND_IN = "’"  # what that hidden quote is read as: a character that closes nothing
+MAX_DEPTH = 3  # how deep `bash -c "bash -c '...'"` and `$(...)` are followed
+SCOPE_IN, SCOPE_OUT = "(", ")"
+SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish"})
+STRING_RUNNERS = SHELLS | {"eval"}  # a spaced argument of these is a command line
+FEEDERS = frozenset({"xargs", "parallel"})  # they add words from their input to the command they run
+SOURCES = frozenset({"source", "."})
+DATA_SINKS = frozenset({"tee"})  # they store what they are fed, they do not run it
+MOVES = frozenset({"cd", "pushd"})
+LEAVE = "popd"  # back to a folder the text does not name
+BEFORE_A_COMMAND = frozenset({"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time"})
+NAMES_AND_VALUES = frozenset({  # shell words followed by names and values: no program to run, no file to change
+    "for", "select", "case", "in", "esac", "fi", "done", "}", "export", "local", "declare", "typeset", "readonly",
+    "unset", "alias", "set", "shift", "return", "exit", "break", "continue", "read", "wait", "sleep", ":",
 })
+LOOPS = ("for", "select")
 READ_ONLY = frozenset({
     "cat", "head", "tail", "less", "more", "bat", "wc", "ls", "stat", "file", "jq", "grep", "egrep", "fgrep",
     "rg", "diff", "cmp", "comm", "shasum", "sha256sum", "md5", "md5sum", "sort", "uniq", "cut", "tr", "column",
-    "nl", "echo", "printf", "test", "[", "true", "false", "pwd", "cd", "find", "sed", "awk", "tree", "du", "df",
+    "nl", "echo", "printf", "test", "[", "true", "false", "pwd", "find", "sed", "awk", "tree", "du", "df",
     "basename", "dirname", "realpath", "readlink", "date", "xxd", "od", "strings",
 })
 GIT_READ_ONLY = frozenset({
     "diff", "log", "show", "status", "blame", "add", "commit", "ls-files", "grep", "rev-parse", "cat-file",
 })
-GIT_OPTIONS_WITH_VALUE = ("-C", "-c")
+GIT_OPTIONS_WITH_VALUE = ("-C",)
+GIT_CONFIG_OPTION = "-c"
 WRITE_FLAGS = {
     "sed": ("-i", "--in-place"),
     "sort": ("-o", "--output"),
     "find": ("-delete", "-exec", "-ok", "-fprint", "-fls"),
 }
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_CLI_WORD = re.compile(r"(?<![\w.-])(?:content-agent|content\.py)(?![\w/.-])")
-_LOOSE_END = re.compile(r"[;|&\n]")
-_LOOSE_WORD = re.compile(r"[\w:./=-]+")
+WRITE_MARKS = {"awk": ("system", "getline", "|", ">")}  # in its program text: it runs or writes something
+_ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)\Z", re.S)
+_CLI_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(re.escape(name) for name in NAMES) + r")(?![\w/.-])")
+_LIBRARY_WORD = re.compile(r"(?<![\w/.=-])contentlib(?![\w/-])")
+_DYNAMIC = re.compile(r"[$`]")
 _UNKNOWN_PATH = re.compile(r"[$*?`{]")
+_PLAIN = re.compile(r"[\w@%+:./~-]+\Z")
+_CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
+_BACKTICKS = re.compile(r"(?<!\\)`([^`]*)(?<!\\)`")
+_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(?:(['\"])([^'\"\n]+)\1|(\\?)([A-Za-z_][\w.-]*))")
+_MARKED = re.compile(MARK + r"(\d+)" + MARK + r"\Z")
+_SPECIAL = re.compile(r"[#'\"\\]")
+
+
+class Reading(NamedTuple):
+    """What one command line does, as far as the guard's rules are concerned."""
+
+    calls: tuple = ()  # the arguments of each content-agent call that could be read word for word
+    unread: bool = False  # content-agent or its library is also reached in a way that could not be read
+    written: tuple = ()  # (word, working folder or None) for every word a command could write to
+    named: tuple = ()  # (variable, word, working folder or None) for every variable given a value
+    claimed: frozenset = frozenset()  # the here-documents that a command reads
+
+
+class Command(NamedTuple):
+    """One simple command: its words, the files it redirects output into and the text it is fed."""
+
+    words: list
+    targets: list
+    feeds: list  # (text, True when the shell does not expand it) per here-document or here-string
+
+
+def dynamic(word: str) -> bool:
+    """True for a word the shell fills in when it runs (a variable, a substitution)."""
+    return bool(_DYNAMIC.search(word))
+
+
+def unknown_path(word: str) -> bool:
+    """True for a word whose real path cannot be read from the text (a variable, a glob, a substitution)."""
+    return bool(_UNKNOWN_PATH.search(word))
+
+
+def plain(word: str) -> bool:
+    """True for a word that can only be a path or a name: no spaces, quotes, brackets or operators."""
+    return bool(_PLAIN.match(word))
+
+
+def mentions(text: str) -> bool:
+    """True when a text names the command line or imports its library."""
+    return bool(_CLI_WORD.search(text) or _LIBRARY_WORD.search(text))
+
+
+def _merged(readings: list) -> Reading:
+    return Reading(
+        calls=tuple(call for reading in readings for call in reading.calls),
+        unread=any(reading.unread for reading in readings),
+        written=tuple(item for reading in readings for item in reading.written),
+        named=tuple(item for reading in readings for item in reading.named),
+        claimed=frozenset().union(*(reading.claimed for reading in readings)),
+    )
 
 
 def _is_punctuation(token: str) -> bool:
     return bool(token) and set(token) <= PUNCTUATION
 
 
-def _tokens(command: str) -> list[str] | None:
-    """The words and operators of a command line; None when the quoting cannot be read."""
-    lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+def _tokens(text: str) -> list[str] | None:
+    """The words and operators of a command line; None when its quoting cannot be read."""
+    lexer = shlex.shlex(text.replace("\n", " ; "), posix=True, punctuation_chars="".join(sorted(PUNCTUATION)))
     lexer.whitespace_split = True
     lexer.commenters = ""
     try:
@@ -58,105 +143,152 @@ def _tokens(command: str) -> list[str] | None:
         return None
 
 
-def simple_commands(command: str) -> list[tuple[list[str], list[str]]] | None:
-    """Each simple command as (its words, the files it redirects output into); None when unreadable."""
-    tokens = _tokens(command)
-    if tokens is None:
-        return None
-    found: list[tuple[list[str], list[str]]] = []
-    words: list[str] = []
-    targets: list[str] = []
+def _joined(command: str) -> str:
+    """The command with its line continuations (a backslash that is not itself escaped, then a new line) removed."""
+    return _CONTINUATION.sub(lambda match: match.group(1), command.replace("\r\n", "\n"))
+
+
+def _special(text: str, at: int, quote: str, before: str) -> tuple[str, int, str]:
+    """(what the quote, backslash or `#` at `at` is read as, how many characters it takes, the quote
+    that is open after it)."""
+    char, pair = text[at], text[at:at + 2]
+    if char == "\\" and quote != "'" and len(pair) == 2:
+        return (STAND_IN if quote == ANSI_QUOTE and pair == "\\'" else pair), 2, quote
+    if char not in "'\"":
+        return char, 1, quote  # a `#` inside a word or a quote, a backslash that escapes nothing
+    if not quote:
+        return char, 1, ANSI_QUOTE if char == "'" and before == "$" else char
+    return char, 1, "" if char == quote[-1] else quote
+
+
+def uncommented(text: str) -> str:
+    """The text the way the shell reads it once its comments are gone: a `#` that starts a word outside
+    every quote hides the rest of its line. A quote inside a comment therefore opens nothing, and the
+    backslashed quote of a `$'...'` string is not taken for its end."""
+    kept: list[str] = []
+    quote, index, escaped_end = "", 0, -1
+    while index < len(text):
+        found = _SPECIAL.search(text, index)
+        at = found.start() if found else len(text)
+        kept.append(text[index:at])
+        if not found:
+            break
+        before = "\n" if at == 0 else "" if at == escaped_end else text[at - 1]
+        if text[at] == "#" and not quote and before in WORD_BREAKS:
+            end = text.find("\n", at)
+            index = len(text) if end < 0 else end
+            continue
+        piece, taken, quote = _special(text, at, quote, before)
+        kept.append(piece)
+        index = at + taken
+        escaped_end = index if taken > 1 else escaped_end
+    return "".join(kept)
+
+
+def _lifted(command: str) -> tuple[str, list]:
+    """The command without the bodies of its here-documents (each `<<WORD` becomes `<< <mark>`), and the
+    bodies as (text, True when the delimiter is quoted: the shell then leaves the text alone).
+
+    Found by pattern, before any quoting is read: a `<<WORD` that turns out to sit inside a string is
+    never claimed by a command, and `read()` then treats its lines as the commands they really are.
+    """
+    lines = command.split("\n")
+    kept: list[str] = []
+    bodies: list = []
+    index = 0
+    while index < len(lines):
+        line, index = lines[index], index + 1
+        pieces, last = [], 0
+        for match in _HEREDOC.finditer(line):
+            delimiter = match.group(2) or match.group(4)
+            end = next((at for at in range(index, len(lines)) if lines[at].strip() == delimiter), len(lines))
+            pieces += [line[last:match.start()], f"<< {MARK}{len(bodies)}{MARK}"]
+            bodies.append(("\n".join(lines[index:end]), bool(match.group(1) or match.group(3))))
+            index, last = end + 1, match.end()
+        kept.append("".join(pieces) + line[last:])
+    return "\n".join(kept), bodies
+
+
+def _closing(text: str, index: int) -> int:
+    """Where the bracket opened just before `index` closes (the end of the text when it never does)."""
+    depth = 1
+    while index < len(text):
+        depth += {"(": 1, ")": -1}.get(text[index], 0)
+        if depth == 0:
+            return index
+        index += 1
+    return index
+
+
+def _substitutions(word: str) -> list[str]:
+    """The command lines inside the `$(...)` and the backticks of one word. The shell runs them unless
+    the word was in single quotes, which cannot be told once the quotes are gone: all are read."""
+    found: list[str] = []
+    start = word.find("$(")
+    while start >= 0:
+        end = _closing(word, start + 2)
+        found.append(word[start + 2:end])
+        start = word.find("$(", end)
+    return found + [match.group(1) for match in _BACKTICKS.finditer(word)]
+
+
+def _redirected(token: str, operand: str | None, bodies: list) -> tuple[str, object]:
+    """What a redirection does: ("feed", number of a lifted here-document), ("string", a here-string),
+    ("target", the file output goes into) or ("", None) for one that only reads."""
+    if operand is None:
+        return "", None
+    marked = _MARKED.match(operand)
+    if token == "<<" and marked and int(marked.group(1)) < len(bodies):
+        return "feed", int(marked.group(1))
+    if token == "<<<":
+        return "string", operand
+    duplicated = token.endswith("&") and (operand.isdigit() or operand == "-")
+    return ("target", operand) if ">" in token and not duplicated else ("", None)
+
+
+def _commands(tokens: list[str], bodies: list) -> tuple[list[Command], frozenset]:
+    """The simple commands of a token list, with a one-word command for every `(` and `)` (a subshell
+    keeps its `cd` to itself), and the numbers of the here-documents they read."""
+    found: list[Command] = []
+    claimed: set[int] = set()
+    words, targets, feeds = [], [], []
     index = 0
     while index < len(tokens):
-        token = tokens[index]
-        index += 1
+        token, index = tokens[index], index + 1
         if not _is_punctuation(token):
             words.append(token)
-        elif ">" in token or "<" in token:
-            operand = tokens[index] if index < len(tokens) and not _is_punctuation(tokens[index]) else None
-            index += 1 if operand is not None else 0
-            duplicated = token.endswith("&") and operand is not None and (operand.isdigit() or operand == "-")
-            if ">" in token and operand is not None and not duplicated:
-                targets.append(operand)
-        else:
-            found.append((words, targets))
-            words, targets = [], []
-    found.append((words, targets))
-    return [(w, t) for w, t in found if w or t]
+            continue
+        scopes = [char for char in token if char in (SCOPE_IN, SCOPE_OUT)]
+        if scopes or "`" in token or not ("<" in token or ">" in token):
+            found += [Command(words, targets, feeds), *(Command([char], [], []) for char in scopes)]
+            words, targets, feeds = [], [], []
+            continue
+        operand = tokens[index] if index < len(tokens) and not _is_punctuation(tokens[index]) else None
+        index += operand is not None
+        kind, value = _redirected(token, operand, bodies)
+        claimed |= {value} if kind == "feed" else set()
+        feeds += [bodies[value]] if kind == "feed" else [(value, False)] if kind == "string" else []
+        targets += [value] if kind == "target" else []
+    found.append(Command(words, targets, feeds))
+    return [command for command in found if command.words or command.targets or command.feeds], frozenset(claimed)
 
 
-def program(words: list[str]) -> tuple[str, list[str]]:
-    """The program of a simple command (leading VAR=value assignments dropped) and its arguments."""
-    rest = list(words)
-    while rest and _ASSIGNMENT.match(rest[0]):
-        rest.pop(0)
-    if not rest:
-        return "", []
-    return os.path.basename(rest[0].strip(QUOTES)), rest[1:]
+def _name(word: str) -> str:
+    return os.path.basename(word.strip(QUOTES))
 
 
-def _is_cli(word: str) -> bool:
-    return os.path.basename(word.strip(QUOTES)) in CLI_NAMES
+def _call(word: str, args: list[str]) -> list[str] | None:
+    """The arguments of the content-agent call that a word starts, None when it starts none. The word
+    is the command line itself (its name or a path to it, nothing else) or one of the plugin's scripts
+    that wrap a fixed command, which is then read as that command."""
+    name = _name(word)
+    if "=" in word or name not in NAMES:
+        return None
+    return [*WRAPPERS.get(name, ()), *args]
 
 
-def loose_calls(text: str) -> list[list[str]]:
-    """The calls of a text that is not a readable command line (code in another language, broken
-    quoting): the words that follow each standalone mention of the command."""
-    calls = []
-    for match in _CLI_WORD.finditer(text):
-        tail = text[match.end():match.end() + LOOSE_SPAN]
-        end = _LOOSE_END.search(tail)
-        calls.append(_LOOSE_WORD.findall(tail[:end.start()] if end else tail))
-    return calls
-
-
-def _wrapped_calls(args: list[str], depth: int) -> list[list[str]]:
-    """The calls a shell or a wrapper program makes: `uv run content.py ...`, `bash -c "..."`."""
-    for index, arg in enumerate(args):
-        if _is_cli(arg):
-            return [args[index + 1:]]
-    calls: list[list[str]] = []
-    for arg in args:
-        if depth < MAX_DEPTH and any(ch.isspace() for ch in arg) and _CLI_WORD.search(arg):
-            calls.extend(cli_calls(arg, depth + 1) or loose_calls(arg))
-    return calls
-
-
-def cli_calls(command: str, depth: int = 0) -> list[list[str]]:
-    """The arguments of every content-agent invocation in a shell command."""
-    parsed = simple_commands(command)
-    if parsed is None:
-        return loose_calls(command)
-    calls: list[list[str]] = []
-    for words, _ in parsed:
-        name, args = program(words)
-        if name in CLI_NAMES:
-            calls.append(args)
-        elif name in SHELLS or name in WRAPPERS:
-            calls.extend(_wrapped_calls(args, depth))
-    return calls
-
-
-def _git_subcommand(args: list[str]) -> str:
-    rest = list(args)
-    while rest:
-        item = rest.pop(0)
-        if item in GIT_OPTIONS_WITH_VALUE:
-            rest[:1] = []
-        elif not item.startswith("-"):
-            return item
-    return ""
-
-
-def _reads_only(name: str, args: list[str]) -> bool:
-    """True when this program, called this way, can do nothing but read the files it names."""
-    if name in CLI_NAMES:
-        return True  # the scripts are the legitimate writers
-    if name == "git":
-        return _git_subcommand(args) in GIT_READ_ONLY
-    if name not in READ_ONLY:
-        return False
-    return not any(arg.startswith(flag) for flag in WRITE_FLAGS.get(name, ()) for arg in args)
+def _spaced(word: str) -> bool:
+    return any(char.isspace() for char in word)
 
 
 def _clean(word: str) -> str:
@@ -164,35 +296,192 @@ def _clean(word: str) -> str:
     return word.split("=", 1)[1] if word.startswith("-") and "=" in word else word
 
 
-def _moved(cwd: str | None, args: list[str]) -> str | None:
-    """The working folder after `cd <dir>`; None when it cannot be known."""
-    if not args or cwd is None or _UNKNOWN_PATH.search(args[0]):
-        return None
-    return os.path.normpath(os.path.join(cwd, os.path.expanduser(args[0])))
+def _leading(words: list[str]) -> tuple[list, list[str]]:
+    """(the VAR=value pairs before the program, the program and its arguments). The shell words that
+    only introduce a command (`then`, `do`, `!`, `{` ...) are dropped."""
+    values: list = []
+    rest = list(words)
+    while rest:
+        assignment = _ASSIGNMENT.match(rest[0])
+        if assignment:
+            values.append((assignment.group(1), assignment.group(2)))
+        elif rest[0] not in BEFORE_A_COMMAND:
+            break
+        rest.pop(0)
+    return values, rest
 
 
-def file_mentions(command: str, cwd: str) -> list[tuple[str, bool, str | None]]:
-    """(word, could be written, working folder) for every argument and redirect target of a command.
+def _git_subcommand(args: list[str]) -> str:
+    """The git command being run; "" when a configuration is passed on the command line (`-c`), since a
+    configuration can name a program for git to run."""
+    rest = list(args)
+    while rest:
+        item = rest.pop(0)
+        if item.startswith(GIT_CONFIG_OPTION):
+            return ""
+        if item in GIT_OPTIONS_WITH_VALUE:
+            rest[:1] = []
+        elif not item.startswith("-"):
+            return item
+    return ""
 
-    The working folder follows `cd`; it is None once a `cd` goes somewhere that cannot be read
-    from the text. A command line that cannot be parsed counts as writing everything it names.
-    """
-    parsed = simple_commands(command)
-    if parsed is None:
-        return [(_clean(word), True, cwd) for word in command.split()]
-    found: list[tuple[str, bool, str | None]] = []
-    here: str | None = cwd
-    for words, targets in parsed:
-        name, args = program(words)
-        if name == "cd":
-            here = _moved(here, args)
+
+def _spliced(tokens: list[str]) -> bool:
+    """True when an unquoted `$(...)` or a pair of backticks names the command line: what it prints
+    becomes words of the command around it (`$(which content-agent) ...`), and those cannot be read."""
+    depth, ticked = 0, False
+    for index, token in enumerate(tokens):
+        if not _is_punctuation(token):
+            if (depth or ticked) and mentions(token):
+                return True
             continue
-        written = not _reads_only(name, args)
-        found += [(_clean(arg), written, here) for arg in args]
-        found += [(_clean(target), True, here) for target in targets]
-    return found
+        if depth or (index and tokens[index - 1].endswith("$")):
+            depth += token.count(SCOPE_IN)
+        depth = max(0, depth - token.count(SCOPE_OUT))
+        ticked = ticked != (token.count("`") % 2 == 1)
+    return False
 
 
-def unknown_path(word: str) -> bool:
-    """True for a word whose real path the guard cannot read (a variable, a glob, a substitution)."""
-    return bool(_UNKNOWN_PATH.search(word))
+def only_text(name: str, args: list[str]) -> bool:
+    """True for a program that, called this way, only prints or searches: it runs nothing it is given
+    and writes to none of the files it names."""
+    if name == "git":
+        return _git_subcommand(args) in GIT_READ_ONLY
+    if name not in READ_ONLY:
+        return False
+    flagged = any(arg.startswith(flag) for flag in WRITE_FLAGS.get(name, ()) for arg in args)
+    marked = any(mark in arg for mark in WRITE_MARKS.get(name, ()) for arg in args)
+    return not flagged and not marked
+
+
+def _moved(here: str | None, args: list[str]) -> str | None:
+    """The working folder after `cd <dir>`; None when it cannot be known."""
+    target = next((arg for arg in args if not arg.startswith("-")), None)
+    if target is None or here is None or unknown_path(target):
+        return None
+    try:
+        return os.path.normpath(os.path.join(here, os.path.expanduser(target)))
+    except ValueError:  # a name the system cannot look up
+        return None
+
+
+def _names(name: str, args: list[str], here: str | None) -> tuple:
+    """The variables a shell word gives a value: the loop variable with each word of its list, or
+    every NAME=value among the arguments."""
+    if name in LOOPS and "in" in args:
+        return tuple((args[0], _clean(word), here) for word in args[args.index("in") + 1:])
+    pairs = [_ASSIGNMENT.match(arg) for arg in args]
+    return tuple((pair.group(1), _clean(pair.group(2)), here) for pair in pairs if pair)
+
+
+def _expanded(feeds: list, here: str | None, depth: int) -> list[Reading]:
+    """The substitutions the shell runs inside here-documents whose delimiter is not quoted."""
+    return [read(inner, here, depth + 1) for text, literal in feeds if not literal for inner in _substitutions(text)]
+
+
+def _fed(name: str, feeds: list, here: str | None, depth: int) -> list[Reading]:
+    """What here-documents and here-strings add: commands for a shell, data for a tool that stores
+    them, and for any other program a text in another language (checked for the names in it)."""
+    if name in SHELLS:
+        return [read(text, here, depth + 1) for text, _ in feeds]
+    if name in DATA_SINKS:
+        return _expanded(feeds, here, depth)
+    return [Reading(unread=mentions(text), written=((text, here),)) for text, _ in feeds]
+
+
+def _reached(name: str, rest: list[str], scripts: list[str], here: str | None, depth: int, bodies: list) -> Reading:
+    """The content-agent calls a program makes through its own words: `uv run content.py ...`,
+    `find -exec content-agent ...`, `watch "content-agent ..."`, code that names it."""
+    carried = next((index for index, word in enumerate(rest) if index and _call(word, []) is not None), None)
+    found = []
+    if carried is not None:
+        found.append(Reading(calls=(_call(rest[carried], rest[carried + 1:]),), unread=name in FEEDERS))
+    for word in rest[:carried]:
+        if word in scripts or not mentions(word):
+            continue
+        inner = _read(word, here, depth + 1, bodies) if _spaced(word) else Reading(unread=True)
+        found.append(Reading(calls=inner.calls, unread=inner.unread or not inner.calls or dynamic(word)))
+    return _merged(found)
+
+
+def _runner(name: str, rest: list[str], feeds: list, here: str | None, depth: int, bodies: list) -> Reading:
+    """A program that is not content-agent and does more than print: it may run content-agent, hand a
+    script to a shell, or write to the files it names."""
+    scripts = [arg for arg in rest[1:] if name in STRING_RUNNERS and _spaced(arg)]
+    readings = [_reached(name, rest, scripts, here, depth, bodies)]
+    readings += [_read(script, here, depth + 1, bodies) for script in scripts]
+    readings += _fed(name, feeds, here, depth)
+    blind = name in SOURCES or (name in SHELLS and not scripts and not feeds)
+    words = tuple((_clean(word), here) for word in rest if word not in scripts)
+    return _merged([*readings, Reading(unread=blind, written=words)])
+
+
+def _program(rest: list[str], feeds: list, here: str | None, depth: int, bodies: list) -> Reading:
+    """What the program of a simple command adds, by the kind of program it is."""
+    if not rest:
+        return _merged(_expanded(feeds, here, depth))
+    name, args = _name(rest[0]), rest[1:]
+    call = _call(rest[0], args)
+    if call is not None:
+        return Reading(calls=(call,))  # the scripts are the rightful writers of their files
+    if name in MOVES or name == LEAVE:
+        return Reading()  # `_after` follows the working folder
+    if name in NAMES_AND_VALUES:
+        return Reading(unread=any(mentions(arg) for arg in args), named=_names(name, args, here))
+    if only_text(name, args):
+        return _merged(_expanded(feeds, here, depth))
+    return _runner(name, rest, feeds, here, depth, bodies)
+
+
+def _command(command: Command, here: str | None, depth: int, bodies: list) -> Reading:
+    """Everything one simple command adds: its program, its redirections, the values it assigns and
+    the substitutions inside its words."""
+    values, rest = _leading(command.words)
+    inner = [_read(text, here, depth + 1, bodies) for word in (*command.words, *command.targets)
+             for text in _substitutions(word)]
+    own = Reading(
+        unread=any(mentions(value) for _, value in values) or any(mentions(target) for target in command.targets),
+        written=tuple((_clean(target), here) for target in command.targets),
+        named=tuple((variable, _clean(value), here) for variable, value in values),
+    )
+    return _merged([own, *inner, _program(rest, command.feeds, here, depth, bodies)])
+
+
+def _after(command: Command, here: str | None, scopes: list) -> tuple[str | None, list]:
+    """(the working folder, the folders of the enclosing subshells) once a command has run."""
+    _, rest = _leading(command.words)
+    name = _name(rest[0]) if rest else ""
+    if command.words == [SCOPE_IN]:
+        return here, [*scopes, here]
+    if command.words == [SCOPE_OUT]:
+        return (scopes[-1], scopes[:-1]) if scopes else (here, scopes)
+    if name in MOVES:
+        return _moved(here, rest[1:]), scopes
+    return (None, scopes) if name == LEAVE else (here, scopes)
+
+
+def _read(text: str, cwd: str | None, depth: int, bodies: list) -> Reading:
+    """A reading of a text whose here-documents were already lifted into `bodies`."""
+    if depth > MAX_DEPTH:
+        return Reading(unread=mentions(text), written=((text, cwd),))
+    tokens = _tokens(uncommented(text))
+    if tokens is None:  # the quoting cannot be read: every word counts as written, and nothing as read
+        return Reading(unread=True, written=tuple((_clean(word), cwd) for word in text.split()))
+    commands, claimed = _commands(tokens, bodies)
+    readings = [Reading(unread=_spliced(tokens), claimed=claimed)]
+    here, scopes = cwd, []
+    for command in commands:
+        if command.words not in ([SCOPE_IN], [SCOPE_OUT]):
+            readings.append(_command(command, here, depth, bodies))
+        here, scopes = _after(command, here, scopes)
+    return _merged(readings)
+
+
+def read(command: str, cwd: str | None, depth: int = 0) -> Reading:
+    """Everything the guard's rules need to know about one command line run in `cwd`."""
+    if depth > MAX_DEPTH:  # too deep to follow: the text counts as one word, and as unread if it names the CLI
+        return Reading(unread=mentions(command), written=((command, cwd),))
+    text, bodies = _lifted(_joined(command.replace(MARK, "")))
+    reading = _read(text, cwd, depth, bodies)
+    unclaimed = [body for number, (body, _) in enumerate(bodies) if number not in reading.claimed]
+    return _merged([reading, *(read(body, cwd, depth + 1) for body in unclaimed)])._replace(claimed=frozenset())
