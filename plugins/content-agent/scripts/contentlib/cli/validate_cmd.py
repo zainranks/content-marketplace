@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import argparse
 
-from contentlib import calibrate, decisions, gates, validate
+from contentlib import calibrate, competitors, decisions, gates, validate
 from contentlib.cli import common
 from contentlib.cli.common import emit, emit_json, niche_from_args, warn
 from contentlib.costs import CostPlan
 from contentlib.textutils import normalize_text
 from contentlib.validate_report import VALIDATION, Target
 
+PERCENT = 100
 CALIBRATION_NOTE = ("Advice (plan 5.7): these labels have not been compared with a person's yet — "
                     "label a sample by hand first: content-agent calibrate init")
 
@@ -184,6 +185,22 @@ def _promote(args: argparse.Namespace) -> int:
     return 0
 
 
+def _competitors(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    found = competitors.from_validation(niche, args.limit)
+    if args.json:
+        emit_json(found)
+        return 0
+    emit("Sites that hold the top results of this niche's keywords (strongest first):")
+    for row in found:
+        note = "  (already in niche.md)" if row["listed"] else ""
+        emit(f"- {row['domain']}: {row['keywords']} keyword(s), {round(row['share'] * PERCENT)}% of the SERPs, "
+             f"best position {row['best_position']}, mostly {row['main_type'] or '-'}{note}")
+    emit("Next: put 3-5 real competitors (sites like yours, not video or forum platforms) in `competitors:` "
+         "of niche.md; the content gap is measured against them.")
+    return 0
+
+
 def add_run_options(parser: argparse.ArgumentParser, limit_help: str) -> None:
     parser.add_argument("--refresh", action="store_true", help="ignore what is cached and fetch it again")
     parser.add_argument("--limit", type=int, help=limit_help)
@@ -242,3 +259,8 @@ def register(subparsers: argparse._SubParsersAction) -> None:
 
     commands.add_parser("promote-suggestions", help="add accepted PAA/related suggestions to the input").set_defaults(
         handler=_promote)
+
+    rivals = commands.add_parser("competitors", help="the sites that rank for the niche's keywords (free)")
+    rivals.add_argument("--limit", type=int, default=competitors.DEFAULT_LIMIT, help="how many sites to list")
+    rivals.add_argument("--json", action="store_true")
+    rivals.set_defaults(handler=_competitors)
