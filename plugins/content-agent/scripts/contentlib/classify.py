@@ -189,7 +189,7 @@ def _tally(result: OrganicResult, custom_types: tuple[CustomType, ...]) -> tuple
     kind = site_kind(result.domain)
     _custom_signals(tally, result, title, path, custom_types)
     _site_signals(tally, kind)
-    if sg.HOMEPAGE_PATH.search(path) and not query:
+    if result.url and sg.HOMEPAGE_PATH.search(path) and not query:  # no address is not a root URL
         _root_signals(tally, result, title, kind)
         return tally, path, kind
     is_product = _url_signals(tally, path, query, kind)

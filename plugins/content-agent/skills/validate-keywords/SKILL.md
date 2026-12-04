@@ -37,7 +37,7 @@ How the classification works and what each decision means:
   `content-agent validate run --approve-cost` (the plugin asks them once more). A first run on a new
   niche can be tried small: `content-agent validate run --limit 10`.
 - Cached SERPs (30 days) and volumes (90 days) are not bought again. `--refresh` only when the person
-  asks for fresh data.
+  asks for fresh data: it buys the SERPs again and asks again for the volumes that were unknown.
 
 Exit code 3 means the run was above the limit: show the estimate and wait. Exit code 4: an account
 problem; stop and tell the person.

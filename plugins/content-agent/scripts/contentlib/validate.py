@@ -278,7 +278,7 @@ def run(niche: Niche, fetcher: Fetcher, approve_cost: bool = False, refresh: boo
     keywords = [item.keyword for item in items]
     plan = fetcher.estimate(keywords, refresh)
     costs.ensure_approved(plan, approve_cost, niche.thresholds.approval_request_threshold)
-    metrics = fetcher.fetch_overview(keywords)
+    metrics = fetcher.fetch_overview(keywords, refresh)
     entries, errors = fetcher.fetch_serps(keywords, refresh)
     records = [build_record(niche, item, metrics.get(item.keyword, {}), entries.get(item.keyword),
                             errors.get(item.keyword), fetcher.page_signals) for item in items]

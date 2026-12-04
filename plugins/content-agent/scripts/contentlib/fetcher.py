@@ -16,7 +16,8 @@ from contentlib.cache import Cache
 from contentlib.config import FETCH_WORKERS, GAP_MAX_COMPETITOR_RANK
 from contentlib.dfs import DfsClient, DfsError, default_client
 from contentlib.niche import Niche
-from contentlib.serp_parse import slim
+from contentlib.serp_parse import slim, unresolved_count
+from contentlib.textutils import normalize_text
 
 ADS_MAX_CHARS = 80
 ADS_MAX_WORDS = 10
@@ -72,6 +73,12 @@ class Fetcher:
         except DfsError as exc:
             return exc
 
+    def _note_redirects(self, keyword: str, result: dict | None) -> None:
+        unresolved = unresolved_count(result)
+        if unresolved:
+            self.warnings.append(f"{keyword}: {unresolved} of the results came back as a Google redirect, "
+                                 "so its address is unknown")
+
     def fetch_serps(self, keywords: list[str], refresh: bool = False) -> tuple[dict[str, dict], dict[str, str]]:
         """Cache entries (`result`, `fetched_at`) per keyword, and the keywords that failed."""
         todo = self.missing_serps(keywords, refresh)
@@ -90,6 +97,7 @@ class Fetcher:
                            "language_code": n.language_code, "device": n.device}
                 self.cache.put(cache_mod.SERP, self._serp_key(keyword), request, slim(result), cost)
                 spend.record(n.paths.spend, "serp", keyword, cost)
+                self._note_redirects(keyword, result)
         entries = {k: self.serp_entry(k) for k in keywords if k not in errors}
         return {k: entry for k, entry in entries.items() if entry is not None}, errors
 
@@ -101,8 +109,11 @@ class Fetcher:
         ttl = self.niche.thresholds.volume_cache_ttl_days
         return self.cache.get(cache_mod.OVERVIEW, self._overview_key(keyword), ttl, self._today)
 
-    def missing_overview(self, keywords: list[str]) -> list[str]:
-        return [k for k in keywords if self._overview_entry(k) is None]
+    def missing_overview(self, keywords: list[str], refresh: bool = False) -> list[str]:
+        """Keywords without a cached volume; with `refresh`, also those whose volume was unknown."""
+        entries = {k: self._overview_entry(k) for k in keywords}
+        return [k for k, entry in entries.items()
+                if entry is None or (refresh and entry["result"].get("search_volume") is None)]
 
     def _store_overview(self, keyword: str, metrics: dict) -> None:
         self.cache.put(cache_mod.OVERVIEW, self._overview_key(keyword), {"keyword": keyword}, metrics, 0)
@@ -133,15 +144,17 @@ class Fetcher:
                 self.warnings.append(f"Google Ads volume lookup failed ({exc}); those volumes stay unknown")
                 return None
             spend.record(n.paths.spend, "ads_volume", f"{len(batch)} keywords", cost)
+            respelled = {normalize_text(answered): volume for answered, volume in volumes.items()}
             for keyword in batch:
                 volume = volumes.get(_fold(keyword))
+                volume = respelled.get(normalize_text(keyword)) if volume is None else volume
                 found[keyword] = dict(NO_DATA) if volume is None else {**NO_DATA, "search_volume": volume,
                                                                         "source": "google_ads"}
         return found
 
-    def fetch_overview(self, keywords: list[str]) -> dict[str, dict]:
+    def fetch_overview(self, keywords: list[str], refresh: bool = False) -> dict[str, dict]:
         """search_volume, keyword_difficulty, intent and source for every keyword."""
-        todo = self.missing_overview(keywords)
+        todo = self.missing_overview(keywords, refresh)
         if todo:
             from_labs = self._labs_overview(todo)
             for keyword, metrics in from_labs.items():
@@ -222,4 +235,4 @@ class Fetcher:
     # ---- Cost
     def estimate(self, keywords: list[str], refresh: bool = False) -> costs.CostPlan:
         return costs.estimate_validation(len(self.missing_serps(keywords, refresh)),
-                                         len(self.missing_overview(keywords)))
+                                         len(self.missing_overview(keywords, refresh)))

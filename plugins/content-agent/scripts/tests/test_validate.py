@@ -249,3 +249,12 @@ def test_accepted_suggestions_join_the_input_file(tmp_path):
     assert inputs[-1]["keyword"] == rows[0]["keyword"] and inputs[-1]["type"] == "secondary"
     assert "paa" in inputs[-1]["notes"] or "related" in inputs[-1]["notes"]
     assert validate.promote_suggestions(niche) == []
+
+
+def test_a_refreshed_run_retries_the_volumes_that_were_unknown(tmp_path):
+    niche, fake, fetcher = plan_setup(tmp_path, overview={})
+    validate.run(niche, fetcher, approve_cost=True)
+    assert all(record["search_volume"] is None for record in validate.load_state(niche)["records"])
+    fake.ads = {FADL: 5400}
+    validate.run(niche, fetcher, approve_cost=True, refresh=True)
+    assert by_keyword(validate.load_state(niche))[FADL]["search_volume"] == 5400

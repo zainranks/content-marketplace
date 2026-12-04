@@ -90,3 +90,28 @@ def test_slim_keeps_everything_the_parser_needs():
     assert "extra_field" not in slim["items"][1] and "links" not in slim["items"][1]
     assert len(str(slim)) < len(str(raw)) / 2
     assert slim["check_url"] == raw["check_url"]
+
+
+GOTO = "https://google.com/goto?url=CAESlQIBxCJF14ra"
+
+
+def test_a_google_redirect_left_unresolved_has_no_address_and_its_site_comes_from_the_breadcrumb():
+    raw = raw_serp(
+        organic(1, GOTO, "كيف أحفظ القرآن", breadcrumb="https://www.annajah.net"),
+        organic(2, GOTO, "فيديو", breadcrumb="أكثر من ٢٫٢ ألف تفاعل"),
+        organic(3, "https://mawdoo3.com/حفظ", "حفظ القرآن"),
+    )
+    first, second, third = serp_parse.parse_serp(raw, "ك").organic
+    assert (first.url, first.domain) == ("", "annajah.net")
+    assert (second.url, second.domain) == ("", "")
+    assert (third.url, third.domain) == ("https://mawdoo3.com/حفظ", "mawdoo3.com")
+    assert serp_parse.unresolved_count(raw) == 2
+    assert serp_parse.unresolved_count(serp_parse.slim(raw)) == 2
+
+
+def test_only_google_redirects_count_as_unresolved():
+    assert serp_parse.is_google_redirect("https://www.google.com/goto?url=x")
+    assert serp_parse.is_google_redirect("http://google.com.eg/goto?url=x")
+    assert not serp_parse.is_google_redirect("https://site.com/goto?url=x")
+    assert not serp_parse.is_google_redirect("https://www.google.com/search?q=x")
+    assert not serp_parse.is_google_redirect("")

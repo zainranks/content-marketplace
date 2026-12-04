@@ -138,3 +138,9 @@ def test_arabic_in_signal_patterns_is_written_the_way_text_is_normalized():
     patterns += [angle[3] for angle in signals.ANGLES]
     wrong = sorted({run for p in patterns for run in arabic_run.findall(p.pattern) if normalize_text(run) != run})
     assert wrong == []
+
+
+def test_a_result_without_an_address_is_not_read_as_a_homepage():
+    found = classify.classify_result(OrganicResult(position=1, url="", domain="annajah.net", title="عنوان عادي"))
+    assert found.content_type != "homepage"
+    assert "root URL" not in found.signals

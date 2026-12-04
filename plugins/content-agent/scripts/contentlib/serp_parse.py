@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from contentlib.config import TOP_N_RESULTS
+from contentlib.textutils import host_of
 
 VIDEO_TOP_MAX_RANK = 4  # a video block this high on the page counts as a strong video signal
 LIST_MIN_ITEMS = 3
@@ -17,6 +19,8 @@ _NUMBERED = re.compile(r"(?:^|\s)\d{1,2}[.)\-]\s")
 _ORGANIC_KEYS = ("type", "rank_group", "rank_absolute", "url", "domain", "title", "description",
                  "breadcrumb", "website_name", "timestamp")
 _SNIPPET_KEYS = ("type", "rank_absolute", "url", "domain", "title", "description")
+_GOOGLE_HOST = re.compile(r"^(?:www\.)?google\.[a-z.]+$")
+_REDIRECT_PATH = "/goto"
 
 
 @dataclass(frozen=True)
@@ -58,12 +62,35 @@ def snippet_shape(item: dict) -> str:
     return "paragraph"
 
 
+def is_google_redirect(url: str) -> bool:
+    """A `google.<tld>/goto?url=…` link: the real address is sealed inside it."""
+    parts = urlsplit(url or "")
+    return bool(_GOOGLE_HOST.match(parts.netloc.lower())) and parts.path == _REDIRECT_PATH
+
+
+def _address(item: dict) -> tuple[str, str]:
+    """(url, domain). A redirect that DataForSEO did not resolve has no usable address; its site is
+    taken from the breadcrumb when the breadcrumb is one (video results carry view counts there)."""
+    url = item.get("url") or ""
+    if not is_google_redirect(url):
+        return url, item.get("domain") or ""
+    crumb = (item.get("breadcrumb") or "").strip()
+    return "", host_of(crumb) if crumb.startswith(("http://", "https://")) else ""
+
+
+def unresolved_count(result: dict | None) -> int:
+    """Organic results (raw or slimmed) whose address stayed a Google redirect."""
+    items = (result or {}).get("items") or []
+    return sum(1 for item in items if item.get("type") == "organic" and is_google_redirect(item.get("url") or ""))
+
+
 def _organic(item: dict) -> OrganicResult:
     price = item.get("price") or {}
+    url, domain = _address(item)
     return OrganicResult(
         position=int(item.get("rank_group") or 0),
-        url=item.get("url") or "",
-        domain=item.get("domain") or "",
+        url=url,
+        domain=domain,
         title=item.get("title") or "",
         description=item.get("description") or "",
         breadcrumb=item.get("breadcrumb") or "",

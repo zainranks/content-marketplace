@@ -101,6 +101,17 @@ def test_overview_uses_labs_then_google_ads_for_the_keywords_labs_does_not_know(
     assert kinds == ["overview", "ads_volume"]
 
 
+def test_a_google_ads_volume_is_found_when_google_answers_with_another_spelling(tmp_path):
+    """Google Ads answers with its own spelling of an Arabic keyword (أ and آ become ا): seen live."""
+    asked = ["كيفية حفظ القرآن الكريم", "أفضل تطبيق لحفظ القرآن", "ما هي السور المنجيات"]
+    fake = FakeDfs(ads=dict(zip(asked, [6600, 1900, 10], strict=True)))
+    fake.ads_spelling = {asked[0]: "كيفية حفظ القران الكريم", asked[1]: "افضل  تطبيق لحفظ القران"}
+    fetcher, _ = fetcher_for(tmp_path, fake)
+    metrics = fetcher.fetch_overview(asked)
+    assert [metrics[keyword]["search_volume"] for keyword in asked] == [6600, 1900, 10]
+    assert {metrics[keyword]["source"] for keyword in asked} == {"google_ads"}
+
+
 def test_a_google_ads_failure_is_a_warning_not_a_crash(tmp_path):
     fake = FakeDfs()
     fake.ads_error = True
@@ -169,10 +180,35 @@ def test_a_failed_intersection_falls_back_to_the_competitors_ranked_keywords(tmp
 
 
 def test_estimate_counts_only_what_is_not_cached(tmp_path):
-    fake = FakeDfs(serps=serps())
+    known = {"search_volume": 100, "keyword_difficulty": 1, "intent": None}
+    fake = FakeDfs(serps=serps(), overview=dict.fromkeys(KEYWORDS, known))
     fetcher, _ = fetcher_for(tmp_path, fake)
     assert fetcher.estimate(KEYWORDS).requests == 4  # 2 SERPs + 1 overview + 1 possible Google Ads
     fetcher.fetch_serps(KEYWORDS)
     fetcher.fetch_overview(KEYWORDS)
     assert fetcher.estimate(KEYWORDS).requests == 0
     assert fetcher.estimate(KEYWORDS, refresh=True).requests == 2
+
+
+def test_a_serp_whose_addresses_stayed_google_redirects_is_reported(tmp_path):
+    goto = make_serp(KEYWORDS[0], [("https://google.com/goto?url=abc", "عنوان")] + blog_results("site", 9, start=2))
+    fake = FakeDfs(serps={KEYWORDS[0]: goto, KEYWORDS[1]: make_serp(KEYWORDS[1], blog_results("site"))})
+    fetcher, _ = fetcher_for(tmp_path, fake)
+    fetcher.fetch_serps(KEYWORDS)
+    assert [w for w in fetcher.warnings if "Google redirect" in w] == [
+        f"{KEYWORDS[0]}: 1 of the results came back as a Google redirect, so its address is unknown"]
+
+
+def test_a_refresh_asks_again_only_for_the_volumes_that_were_unknown(tmp_path):
+    fake = FakeDfs(overview={KEYWORDS[0]: {"search_volume": 5400, "keyword_difficulty": 12, "intent": None}})
+    fetcher, _ = fetcher_for(tmp_path, fake)
+    fetcher.fetch_overview(KEYWORDS)
+    assert fetcher.missing_overview(KEYWORDS) == []
+    assert fetcher.missing_overview(KEYWORDS, refresh=True) == [KEYWORDS[1]]
+    assert fetcher.estimate(KEYWORDS, refresh=True).requests == 2 + 2  # 2 SERPs, overview + Google Ads
+
+    fake.ads = {KEYWORDS[1]: 880}
+    metrics = fetcher.fetch_overview(KEYWORDS, refresh=True)
+    assert metrics[KEYWORDS[1]]["search_volume"] == 880
+    assert ("overview", (KEYWORDS[1],)) in fake.calls and fake.count("overview") == 2
+    assert fetcher.missing_overview(KEYWORDS, refresh=True) == []

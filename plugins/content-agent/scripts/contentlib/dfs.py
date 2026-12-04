@@ -38,7 +38,8 @@ RETRY_CODES = {40101, 40103, 40202, 40209, 50000, 50001, 50301, 50302, 50303, 50
 FATAL_HTTP = (401, 402, 403)
 MAX_ATTEMPTS = 4
 BACKOFF_SECONDS = 4
-REQUEST_TIMEOUT_SECONDS = 130
+SERP_MAX_TURNAROUND_SECONDS = 260  # DataForSEO's ceiling once goto redirects are resolved
+REQUEST_TIMEOUT_SECONDS = 300
 
 Transport = Callable[[str, str, object], dict]
 
@@ -161,10 +162,14 @@ class DfsClient:
 
     def serp(self, keyword: str, location_code: int, language_code: str, device: str,
              depth: int = SERP_DEPTH) -> tuple[dict | None, float]:
-        """Top organic results plus SERP features for one keyword. Result is None when Google has none."""
+        """Top organic results plus SERP features for one keyword. Result is None when Google has none.
+
+        Google now hands out organic links as `google.com/goto?url=…` redirects; `resolve_goto_urls`
+        asks DataForSEO for the real addresses (up to 40 s more, same price)."""
         task = self.call("POST", SERP_PATH, [{
             "keyword": keyword, "location_code": location_code, "language_code": language_code,
             "device": device, "os": "android" if device == "mobile" else "windows", "depth": depth,
+            "resolve_goto_urls": True,
         }])
         return (task.get("result") or [None])[0], float(task.get("cost") or 0)
 

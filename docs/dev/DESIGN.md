@@ -457,7 +457,7 @@ in `spend.jsonl`. `--json` prints machine-readable output for agents.
 | `niche init` / `niche check` | create / validate a niche folder | core |
 | `doctor [--online]` | tools, credentials, account balance, language availability | validate |
 | `inventory fetch [--sitemap URL]` · `inventory import FILE` · `inventory match` | existing pages → `inventory.csv`; match to planned pages | map |
-| `validate estimate` · `validate run [--approve-cost] [--refresh] [--limit N]` | plan §4-B end to end | validate |
+| `validate estimate` · `validate run [--approve-cost] [--refresh] [--limit N]` | plan §4-B end to end; `--refresh` buys the SERPs again and retries unknown volumes | validate |
 | `validate onpage [--approve-cost]` | tier C signals for uncertain keywords | validate |
 | `validate queue [--json]` · `validate set KW --type T [--format F] [--angle A] --by N --reason R` | agent review of uncertain cases | validate |
 | `validate classify KW [--json]` · `validate groups [--json]` · `validate report` · `validate promote-suggestions` | single keyword, grouping, rebuild reports, accept suggestions | validate |

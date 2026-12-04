@@ -207,3 +207,11 @@ def test_labs_languages_lists_language_codes_for_a_location():
     ]
     api, _ = client(envelope(result=result))
     assert api.labs_languages(2818) == ["ar", "en"]
+
+
+def test_serp_asks_for_real_addresses_instead_of_google_redirects():
+    """Seen live (2026-12): without it every organic url is https://google.com/goto?url=…"""
+    api, transport = client(envelope(result=[{"items": []}], cost=0.0035))
+    api.serp("فضل سورة الملك", 2818, "ar", "mobile")
+    assert transport.calls[0][2][0]["resolve_goto_urls"] is True
+    assert dfs.REQUEST_TIMEOUT_SECONDS > dfs.SERP_MAX_TURNAROUND_SECONDS
