@@ -8,7 +8,7 @@ from contentlib import evals
 from contentlib.errors import UserFixableError
 from contentlib.evals_report import render_report
 from contentlib.niche import Niche
-from contentlib.store import now_iso, read_csv, read_json, write_json, write_text
+from contentlib.store import now_iso, read_csv, write_json, write_text
 
 MIN_RATING, MAX_RATING = 1, 5
 YES_VALUES, NO_VALUES = ("yes", "y"), ("no", "n")
@@ -92,7 +92,7 @@ def _gap(stats: dict[str, dict]) -> dict | None:
 
 def blind_score(niche: Niche) -> dict:
     """Score the filled sheet; writes runs/evals/result.json and reports/blind-eval.md."""
-    key = (read_json(evals.key_path(niche), default={}) or {}).get("items")
+    key = evals.read_key(niche).get("items")
     if not key:
         raise UserFixableError("There is no blind-pack yet. Run `content-agent eval blind-pack` first.")
     sheet = evals.sheet_path(niche).relative_to(niche.root)

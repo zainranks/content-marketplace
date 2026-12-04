@@ -4,7 +4,7 @@ from support import make_niche
 
 from contentlib import evals
 from contentlib.errors import UserFixableError
-from contentlib.store import read_csv, read_json, write_csv, write_text
+from contentlib.store import read_csv, write_csv, write_json, write_text
 
 REFERENCE = "---\ntitle: مقال بشري\nauthor: Ali\n---\n# مقال بشري\n\nنص كتبه إنسان.\n"
 
@@ -19,7 +19,28 @@ def packed_niche(tmp_path, references=2, **scenario):
 
 
 def key_of(niche) -> dict:
-    return read_json(niche.paths.runs / "evals" / "key.json")["items"]
+    return evals.read_key(niche)["items"]
+
+
+def test_the_key_file_does_not_show_which_item_is_which(tmp_path):
+    niche = packed_niche(tmp_path)
+    evals.blind_pack(niche)
+    raw = (niche.paths.runs / "evals" / "key.json").read_text(encoding="utf-8")
+    for giveaway in ("fadl", "tafsir", "human-1.md", "source", "sha256", "items"):
+        assert giveaway not in raw
+    assert "blind-score" in raw  # the file says which command opens it
+
+
+def test_a_damaged_key_says_to_pack_again(tmp_path):
+    niche = packed_niche(tmp_path)
+    evals.blind_pack(niche)
+    write_json(niche.paths.runs / "evals" / "key.json", {"sealed": "%%% not base64 %%%"})
+    with pytest.raises(UserFixableError, match="blind-pack"):
+        evals.read_key(niche)
+
+
+def test_no_pack_means_an_empty_key(tmp_path):
+    assert evals.read_key(packed_niche(tmp_path)) == {}
 
 
 def test_pack_writes_blind_items_sheet_and_key(tmp_path):

@@ -5,7 +5,9 @@ The sealed key (`runs/evals/key.json`) says which item is which; `evals_score` o
 """
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import random
 import re
 from pathlib import Path
@@ -17,6 +19,8 @@ from contentlib.store import read_csv, read_json, read_text, today_iso, write_cs
 
 DEFAULT_COUNT = 10
 DEFAULT_SEED = 20261204
+KEY_NOTE = ("Sealed on purpose: reading it before the ratings are in spoils the blind check. "
+            "`content-agent eval blind-score` opens it.")
 PACKABLE_STATUSES = ("written", "published")
 AGENT, HUMAN = "agent", "human"
 RATING_COLUMNS = ["accuracy_1_5", "usefulness_1_5", "natural_language_1_5", "would_publish"]
@@ -33,6 +37,25 @@ def sheet_path(niche: Niche) -> Path:
 
 def key_path(niche: Niche) -> Path:
     return niche.paths.runs / "evals" / "key.json"
+
+
+def _write_key(niche: Niche, key: dict) -> None:
+    """Stored encoded: whoever opens the file by accident does not learn which item is which."""
+    sealed = base64.b64encode(json.dumps(key, ensure_ascii=False).encode("utf-8")).decode("ascii")
+    write_json(key_path(niche), {"note": KEY_NOTE, "sealed": sealed})
+
+
+def read_key(niche: Niche) -> dict:
+    """The opened key: {"generated_at", "seed", "items"}; {} when nothing was packed yet."""
+    stored = read_json(key_path(niche), default={}) or {}
+    if "sealed" not in stored:
+        return {}
+    try:
+        return json.loads(base64.b64decode(stored["sealed"], validate=True).decode("utf-8"))
+    except ValueError as exc:
+        raise UserFixableError(
+            f"{key_path(niche).relative_to(niche.root)} is damaged. Run `content-agent eval blind-pack` again "
+            "(ratings of unchanged items are kept).") from exc
 
 
 def blind_dir(niche: Niche) -> Path:
@@ -81,8 +104,7 @@ def _human_entries(niche: Niche) -> list[dict]:
 
 
 def _previous(niche: Niche) -> tuple[dict[str, str], dict[str, dict]]:
-    key = read_json(key_path(niche), default={}) or {}
-    shas = {item: info.get("sha256", "") for item, info in (key.get("items") or {}).items()}
+    shas = {item: info.get("sha256", "") for item, info in (read_key(niche).get("items") or {}).items()}
     return shas, {row.get("item", ""): row for row in read_csv(sheet_path(niche))}
 
 
@@ -118,7 +140,7 @@ def blind_pack(niche: Niche, count: int = DEFAULT_COUNT, seed: int = DEFAULT_SEE
     sheet = _sheet_rows(niche, items)
     _write_items(niche, items)
     write_csv(sheet_path(niche), sheet, SHEET_COLUMNS)
-    write_json(key_path(niche), {"generated_at": today_iso(), "seed": seed, "items": {
+    _write_key(niche, {"generated_at": today_iso(), "seed": seed, "items": {
         item: {"source": e["source"], "ref": e["ref"], "sha256": e["sha256"]} for item, e in items.items()}})
     return {"items": len(items), "agent": len(agent), "human": len(entries) - len(agent), "skipped": skipped,
             "files": {"items": "evals/blind/", "sheet": "decisions/blind-eval.csv"}}

@@ -19,7 +19,7 @@ def packed(tmp_path, references=2):
 
 
 def sources(niche) -> dict[str, str]:
-    return {item: info["source"] for item, info in read_json(evals.key_path(niche))["items"].items()}
+    return {item: info["source"] for item, info in evals.read_key(niche)["items"].items()}
 
 
 def rate(niche, by_source: dict[str, tuple], overrides: dict[str, dict] | None = None) -> None:
