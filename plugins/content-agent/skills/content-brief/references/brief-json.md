@@ -1,0 +1,101 @@
+# briefs/<page-id>.brief.json — the fields of a brief
+
+The brief is one JSON object in `briefs/<page-id>.brief.json` inside the niche folder. It is the source
+of truth: `content-agent brief check <page-id>` validates it, `content-agent brief render <page-id>`
+writes the readable `briefs/<page-id>.md` from it, and the writer and the reviewer read it.
+
+Build it from three inputs, never from memory:
+
+- `briefs/<page-id>.data.json` — what the scripts measured (`content-agent brief data <page-id>`);
+- the page in the map (`content-agent map show --json`);
+- the person's answers in the interview.
+
+## Required (a problem blocks the brief)
+
+| Field | Type | Rule | Where it comes from |
+|-------|------|------|---------------------|
+| `page_id` | string | the page id | the map |
+| `title` | string | the H1 | you, from the angle and the SERP titles |
+| `main_keyword` | string | exactly the map's keyword (spaces aside) | data.json `main_keyword` |
+| `classification` | object | `intent`, `content_type`, `content_format`, `content_angle`, `confidence`; type and format equal the map's | data.json `classification` |
+| `format_id` | string | the format of the page: `content_format` for a `blog_post`, else `content_type` (`how_to`, `what_is`, `service_page`, `hub` ...) | data.json `format.id` |
+| `featured_snippet_target` | string | `paragraph`, `list`, `table` or `none` | data.json `snippet_target.target` |
+| `target_length` | object | `{"min_words": N, "max_words": M}`, integers, 0 < N < M | data.json `length.suggested` |
+| `audience` | string | who reads this page | niche.md `## الجمهور`, sharpened by the interview |
+| `information_gain` | string | at least 6 words: what this page gives that the ranking pages do not | the interview |
+| `outline` | list | items `{"level": 2 or 3, "text": "...", "section": "<section id>", "notes": "..."}`; every required body section of the format has an item; at least the format's minimum H2 count | data.json `format.sections`, `common_headings` |
+| `must_cover` | object | `subtopics`, `entities`, `questions` (below); ids unique across all three; at least one subtopic | data.json `common_headings`, `terms`, `questions` |
+| `internal_links` | list | items `{"target": "<page-id>", "anchor_hint": "..."}`; every page of the map's `links_to` is there; targets are map pages; never the page itself | data.json `links.links_to` |
+
+`must_cover` items:
+
+```json
+{
+  "subtopics": [{"id": "st1", "label": "فضل قراءة سورة الكهف يوم الجمعة", "terms": ["يوم الجمعة", "ليلة الجمعة"]}],
+  "entities": [{"id": "en1", "label": "سورة الكهف", "terms": ["سورة الكهف", "الكهف"]}],
+  "questions": [{"id": "q1", "text": "هل قراءة سورة الكهف يوم الجمعة سنة؟"}]
+}
+```
+
+`terms` are the exact words the review looks for in the draft: put the word and its common spellings.
+The review counts a subtopic or an entity as covered when one of its terms appears; a subtopic or a
+question can also be accepted by the reviewer with a quote from the draft. Entities are counted by
+the script only, so their terms must be the words a good article really uses.
+
+## Recommended (a warning when missing)
+
+| Field | Type | Rule |
+|-------|------|------|
+| `meta_title` | string | at most 60 characters |
+| `meta_description` | string | at most 155 characters |
+| `secondary_keywords` | list of strings | every secondary keyword of the map page |
+| `cta` | string | what the reader does at the end (niche.md `## CTA الافتراضي` unless the interview changed it) |
+| `sources` | list of strings | the sources this article must cite (niche.md `## المصادر المعتمدة` plus the interview) |
+| `answers` | list | `{"question": "...", "answer": "..."}` for every interview question: the record of the interview |
+
+## Optional
+
+| Field | Type | Rule |
+|-------|------|------|
+| `forbidden` | list of strings | what this article must not say or do, beyond niche.md |
+| `serp_references` | list | rows `{"position", "title", "url", "content_type", "content_format"}`; left out, the render takes data.json `serp_references` |
+| `created_at` | string | ISO date |
+
+## A complete example
+
+```json
+{
+  "page_id": "fadl-surat-al-kahf",
+  "title": "فضل سورة الكهف يوم الجمعة: ما صح فيه وما لم يصح",
+  "meta_title": "فضل سورة الكهف يوم الجمعة وما صح فيه",
+  "meta_description": "ما ثبت في فضل قراءة سورة الكهف يوم الجمعة، ووقت قراءتها، ودرجة الأحاديث الواردة فيها بمصادرها.",
+  "main_keyword": "فضل سورة الكهف",
+  "secondary_keywords": ["فضل قراءة سورة الكهف يوم الجمعة"],
+  "classification": {"intent": "informational", "content_type": "blog_post", "content_format": "guide",
+                     "content_angle": "", "confidence": 0.82},
+  "format_id": "guide",
+  "featured_snippet_target": "paragraph",
+  "target_length": {"min_words": 1200, "max_words": 1750},
+  "audience": "مسلم بيقرا الكهف كل جمعة وعايز يعرف الفضل الثابت بمصدره",
+  "information_gain": "جدول بدرجة كل حديث في فضل الكهف ومصدره بدل سرد الأحاديث من غير تخريج",
+  "cta": "اقرأ تفسير سورة الكهف كاملًا",
+  "outline": [
+    {"level": 2, "text": "ما الذي صح في فضل سورة الكهف؟", "section": "subtopics", "notes": "الأحاديث مع درجتها"},
+    {"level": 3, "text": "النور ما بين الجمعتين", "section": "subtopics", "notes": ""},
+    {"level": 2, "text": "أسئلة شائعة", "section": "faq", "notes": "من PAA"}
+  ],
+  "must_cover": {
+    "subtopics": [{"id": "st1", "label": "النور بين الجمعتين", "terms": ["النور", "ما بين الجمعتين"]}],
+    "entities": [{"id": "en1", "label": "الدجال", "terms": ["الدجال"]}],
+    "questions": [{"id": "q1", "text": "متى تقرأ سورة الكهف يوم الجمعة؟"}]
+  },
+  "internal_links": [{"target": "tafsir-surat-al-kahf", "anchor_hint": "تفسير سورة الكهف"}],
+  "sources": ["صحيح مسلم", "سنن البيهقي مع تخريج الألباني"],
+  "forbidden": ["ذكر أحاديث موضوعة كأنها ثابتة"],
+  "answers": [{"question": "زاوية المقال؟", "answer": "التمييز بين الثابت وغير الثابت"}],
+  "created_at": "2026-12-04"
+}
+```
+
+The outline above is cut short to keep the example readable: a real guide brief has an item for every
+required section of its format and at least as many H2 as the format asks for.

@@ -1,0 +1,144 @@
+"""The plugin's skills and agents: front matter, the tools each agent holds, and the commands and
+files their text names."""
+from pathlib import Path
+
+import pytest
+import yaml
+from plugin_docs import (
+    command_problems,
+    front_matter,
+    markdown_files,
+    path_references,
+    problems_in,
+)
+
+import guard
+from contentlib import brief
+
+PLUGIN = Path(guard.__file__).resolve().parents[1]
+REPO = PLUGIN.parents[1]
+SKILLS = (
+    "setup-niche", "validate-keywords", "build-topical-map", "gap-analysis", "content-brief",
+    "write-content", "review-content", "coverage-audit", "content-status",
+)
+AGENTS = ("seo-researcher", "content-writer", "content-reviewer", "fact-checker")
+DFS_SERVER_TOOLS = "mcp__plugin_content-agent_dataforseo__"
+DESCRIPTION_MAX_CHARS = 1024
+SKILL_MAX_LINES = 500
+
+
+# ------------------------------------------------------------------ skills and agents
+
+@pytest.mark.parametrize("name", SKILLS)
+def test_every_skill_has_its_front_matter(name):
+    path = PLUGIN / "skills" / name / "SKILL.md"
+    meta, body = front_matter(path)
+    assert meta["name"] == name
+    assert 0 < len(meta["description"]) <= DESCRIPTION_MAX_CHARS
+    assert body.strip() and len(path.read_text(encoding="utf-8").splitlines()) <= SKILL_MAX_LINES
+    assert "working-rules.md" in body, "every skill points to the shared working rules"
+
+
+def test_there_is_no_skill_folder_without_a_skill():
+    folders = {path.name for path in (PLUGIN / "skills").iterdir() if path.is_dir()}
+    assert folders == set(SKILLS)
+
+
+@pytest.mark.parametrize("name", AGENTS)
+def test_every_agent_has_its_front_matter(name):
+    meta, body = front_matter(PLUGIN / "agents" / f"{name}.md")
+    assert meta["name"] == name and meta["description"].strip() and body.strip()
+    assert tools_of(meta), "an agent with no tools line inherits every tool"
+
+
+def tools_of(meta: dict) -> list[str]:
+    raw = meta.get("tools") or []
+    return [item.strip() for item in (raw.split(",") if isinstance(raw, str) else raw) if item.strip()]
+
+
+def agent_tools(name: str) -> list[str]:
+    return tools_of(front_matter(PLUGIN / "agents" / f"{name}.md")[0])
+
+
+def test_only_the_researcher_holds_the_dataforseo_tools():
+    holders = [name for name in AGENTS if any(tool.startswith(DFS_SERVER_TOOLS) for tool in agent_tools(name))]
+    assert holders == ["seo-researcher"]
+
+
+def test_no_agent_can_dispatch_other_agents():
+    assert not [name for name in AGENTS if {"Agent", "Task"} & set(agent_tools(name))]
+
+
+@pytest.mark.parametrize("name, forbidden", [
+    ("seo-researcher", {"Write", "Edit", "MultiEdit", "NotebookEdit"}),
+    ("content-writer", {"Bash"}),
+    ("content-reviewer", {"Bash", "Edit", "MultiEdit"}),
+    ("fact-checker", {"Bash", "Edit", "MultiEdit", "WebSearch", "WebFetch"}),
+])
+def test_each_agent_is_limited_to_its_job(name, forbidden):
+    assert not forbidden & set(agent_tools(name))
+
+
+def test_the_agents_match_the_roles_the_guard_knows():
+    assert set(guard.ROLE_SCOPE) == set(AGENTS)
+
+
+# ------------------------------------------------------------------ the checker of the text itself
+
+@pytest.mark.parametrize("text", [
+    "Run `content-agent status --json`.",
+    "`content-agent validate run [--approve-cost] [--limit N]`",
+    '`! content-agent approve brief:<page-id> --by "<name>"`',
+    "`content-agent --niche quran map show --status planned`",
+    "`content-agent <command>` and `content-agent validate ...`",
+    "`content-agent brief reclassify|keep PAGE --by NAME`",
+    "`content-agent map show --json | jq .`",
+    "The content-agent plugin is not a command, and neither is `content-agent`.",
+    "`/content-agent:setup-niche`, `content-agent:seo-researcher`, `plugins/content-agent/bin`",
+    '```\ncontent-agent gap place "كلمة" --pillar p --cluster c --by agent --reason "why"\n```',
+])
+def test_real_commands_pass_the_text_check(text):
+    assert problems_in(text) == []
+
+
+@pytest.mark.parametrize("text, wrong", [
+    ("`content-agent nope`", "content-agent nope"),
+    ("`content-agent map publish x`", "content-agent map publish"),
+    ("`content-agent status --jsno`", "--jsno"),
+    ("```\ncontent-agent review finalise page\n```", "content-agent review finalise"),
+    ("`content-agent brief reclassify|kept PAGE`", "content-agent brief kept"),
+    ("`content-agent publish page --url u --by n --force`", "--force"),
+])
+def test_a_command_that_does_not_exist_is_caught(text, wrong):
+    found = problems_in(text, "file.md")
+    assert len(found) == 1 and wrong in found[0] and found[0].startswith("file.md:")
+
+
+# ------------------------------------------------------------------ what the text points to
+
+def test_the_commands_named_in_the_text_exist():
+    problems = [problem for path in markdown_files(REPO) for problem in command_problems(path)]
+    assert not problems, "\n".join(problems)
+
+
+def test_the_files_named_in_the_text_exist():
+    missing = [f"{path.relative_to(REPO)}: {reference}" for path in markdown_files(PLUGIN)
+               for reference, target in path_references(path, PLUGIN) if not target.exists()]
+    assert not missing, "\n".join(missing)
+
+
+def test_the_brief_fields_file_exists_where_the_command_line_says():
+    assert "references/brief-json.md" in brief.BRIEF_FIELDS_DOC
+    assert (PLUGIN / "skills" / "content-brief" / "references" / "brief-json.md").is_file()
+
+
+def test_the_niche_template_points_to_a_fact_check_guide_that_exists():
+    template = (PLUGIN / "templates" / "niche.md").read_text(encoding="utf-8")
+    assert "docs/fact-check.md" in template and (REPO / "docs" / "fact-check.md").is_file()
+
+
+def test_front_matter_is_plain_yaml():
+    for path in [*(PLUGIN / "skills").glob("*/SKILL.md"), *(PLUGIN / "agents").glob("*.md")]:
+        text = path.read_text(encoding="utf-8")
+        assert text.startswith("---\n"), path
+        yaml.safe_load(text.split("---\n", 2)[1])

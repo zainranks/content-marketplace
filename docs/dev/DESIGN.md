@@ -11,16 +11,19 @@ disagree, fix one of them in the same change.
 content-marketplace/
 ├── .claude-plugin/marketplace.json
 ├── PLAN.md                      product spec
-├── docs/                        team docs (Arabic) + docs/dev (this file)
+├── docs/                        team docs (Arabic: fact-check.md, ...) + docs/dev (this file)
 ├── examples/<niche>/            demo niche folders (data only)
 ├── pyproject.toml               dev environment: uv, pytest, ruff
 └── plugins/content-agent/
     ├── .claude-plugin/plugin.json
-    ├── .mcp.json                DataForSEO MCP server (credentials from env vars)
-    ├── bin/content-agent        wrapper: uv run --script scripts/content.py "$@"
-    ├── hooks/                   hooks.json + guard.py (protects the map and the approvals)
+    ├── .mcp.json                DataForSEO MCP server, pinned version; DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD from env
+    ├── bin/content-agent        launcher: uv run --script scripts/content.py "$@" (python3 fallback)
+    ├── hooks/                   hooks.json, run-guard.sh, guard.py + guard_shell.py + guard_globs.py (section 8)
     ├── agents/                  seo-researcher, content-writer, content-reviewer, fact-checker
-    ├── skills/<skill>/SKILL.md  (+ scripts/, references/)
+    ├── references/working-rules.md   the rules every skill and agent follows
+    ├── skills/<skill>/SKILL.md  (+ scripts/, references/): setup-niche, validate-keywords,
+    │                            build-topical-map, gap-analysis, content-brief, write-content,
+    │                            review-content, coverage-audit, content-status
     ├── templates/               niche.md, brief.md, topical-map.schema.json
     └── scripts/
         ├── content.py           CLI entry (PEP 723 inline deps)
@@ -112,7 +115,7 @@ building paths by hand.
   runs/calibration/result.json
   runs/applied.json              which approved file `map draft`, `map build`, `gap promote` last ran on
   runs/coverage/audit.json       the last coverage audit (5.9); keeps the last SERP re-check's findings
-  runs/evals/key.json            which blind item is which draft: nobody opens it before scoring
+  runs/evals/key.json            which blind item is which draft, sealed (base64): nobody opens it before scoring
   runs/evals/result.json         the blind eval's score
   reports/validation.md · classification.md · calibration.md · gap.md · coverage.md · blind-eval.md
   briefs/<id>.data.json · <id>.brief.json · <id>.md
@@ -351,7 +354,7 @@ into the page's row of `decisions/map.csv`, which reopens the `map` gate so the 
 Until then the open check is a **problem** of `brief check`, so the brief can be neither rendered nor
 approved.
 
-### 5.7 Review (`reviews/<id>.review.json`, `reviews/<id>.judgments.json`)
+### 5.7 Review (`reviews/<id>.review.json`, `reviews/<id>.judgments.json`, `reviews/<id>.factcheck.json`)
 
 `review run` writes the deterministic part and lists what needs a judgment:
 
@@ -384,7 +387,14 @@ The reviewer agent answers in `reviews/<id>.judgments.json`:
  "fact_check": {"issues": [{"claim": "quote", "problem": "…", "severity": "error"}]}}
 ```
 
-`review finalize` trusts a judgment only when its `evidence` quote really is in the draft
+The fact-checker agent answers in its own file, `reviews/<id>.factcheck.json`:
+
+```json
+{"draft_sha256": "…", "checked": ["what was checked"],
+ "issues": [{"claim": "an exact quote", "problem": "…", "severity": "error | warning", "fix": "…"}]}
+```
+
+`review finalize` requires both files, each made for the current draft hash. It trusts a judgment only when its `evidence` quote really is in the draft
 (normalized containment, at least `EVIDENCE_MIN_WORDS` words) and the hash matches the draft.
 Entities are script-only (a term must match). Sub-topics and questions can be covered by a
 verified judgment. Pass → map status `written`. A failed round returns the exact list of
@@ -451,6 +461,7 @@ in `spend.jsonl`. `--json` prints machine-readable output for agents.
 | `validate onpage [--approve-cost]` | tier C signals for uncertain keywords | validate |
 | `validate queue [--json]` · `validate set KW --type T [--format F] [--angle A] --by N --reason R` | agent review of uncertain cases | validate |
 | `validate classify KW [--json]` · `validate groups [--json]` · `validate report` · `validate promote-suggestions` | single keyword, grouping, rebuild reports, accept suggestions | validate |
+| `validate competitors [--limit N] [--json]` | the domains that rank most often in the stored SERPs (free) | validate |
 | `calibrate init [--count 50]` · `calibrate score` | plan §5.7 | validate |
 | `approve GATE --by NAME [--note T]` · `gates [--json]` | human approvals (`validation`, `map`, `gap`, `brief:<id>`) | core |
 | `map draft` · `map build [--allow-remove]` · `map validate` · `map show [--json] [--status S] [--pillar P]` · `map next [--json]` · `map set-status PAGE STATUS --by N [--note T] [--url U]` | plan §4-C | map |
@@ -466,6 +477,9 @@ in `spend.jsonl`. `--json` prints machine-readable output for agents.
 | `coverage keep PAGE --by NAME [--note T]` | a person's answer to an Intent Shift finding: the page stays as it is | coverage |
 | `status [--json]` | dashboard: statuses, gates, spend, next actions | coverage |
 | `eval blind-pack [--count N]` · `eval blind-score` | blind rating of drafts | coverage |
+
+Options are written in full: the parser refuses shortened options (`--approve` for `--approve-cost`),
+so what the guard reads is what the command does.
 
 Each `cli/<group>_cmd.py` exposes `register(subparsers)` and sets
 `set_defaults(handler=fn)`; a handler takes `argparse.Namespace` and returns an int exit code
@@ -492,3 +506,34 @@ A module that owns a gate registers its completeness check when it is first load
 
 Touch only the files you own. If you need something from another owner, use the interface in
 this file; if it is missing, say so in your report instead of editing their module.
+
+## 8. The guard (`hooks/`)
+
+A PreToolUse hook (`hooks.json` → `run-guard.sh` → `guard.py`) on Bash, the write tools and the
+DataForSEO tools. It keeps four promises:
+
+1. A person's decision is typed by that person: `approve`, `publish`, `map set-status`,
+   `brief reclassify`, `brief keep`, `coverage keep` are refused when the model runs them.
+2. One agent spends: the DataForSEO tools belong to `seo-researcher`; the paid commands
+   (`validate run|onpage|classify`, `gap fetch|onpage`, `brief data`, `coverage audit --recheck-serp`)
+   run there or in the main conversation; `--approve-cost` becomes an `ask` to the person.
+3. The scripts' files are changed by the scripts: `topical-map.json`, `decisions` (the folder) and
+   `decisions/approvals.json`, `spend.jsonl`, `serp-cache/`, `runs/`, `briefs/*.data.json`,
+   `reviews/*.review.json`, `reviews/*.review.md`.
+4. Nobody grades their own work: content-writer writes `drafts/*.md` only, content-reviewer
+   `reviews/*.judgments.json` only, fact-checker `reviews/*.factcheck.json` only, seo-researcher nothing.
+
+`guard_shell.py` reads a command line the way the shell runs it (wrappers, `sh -c`, substitutions,
+here-documents, comments, loops, `cd` and subshells, the plugin's wrapper scripts as the commands they
+run). `guard_globs.py` expands brace lists and patterns against the files that exist, bounded. A file
+counts as named when the line spells it, when a pattern, a brace list or a variable set on the line
+reaches it, when it lies below a folder handed to `rm -r`, `mv` or a `find` that changes things, when
+a copy lands on its name, or when a folder option (`git -C DIR`) leads to it. Where a content-agent
+call cannot be read word for word, the line may not name a person's command. A failure of the reader
+or of the matcher judges the line by its words; any other failure of the guard lets the call through
+(exit 1), so a broken guard never stops a session.
+
+Limits (documented in `guard.py`): not a sandbox; a command prepared over several steps, a name built
+when the line runs, whole-folder work of other programs (`git checkout .`, `git clean`, unpacking an
+archive) and patterns beyond the bounds are not seen. The guard is Python 3.9 and standard library
+only, because it runs with the machine's own `python3`.

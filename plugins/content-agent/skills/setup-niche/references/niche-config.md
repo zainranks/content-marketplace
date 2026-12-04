@@ -1,0 +1,103 @@
+# niche.md — every setting
+
+`niche.md` has two parts. The YAML front matter between the `---` lines is read by the scripts; the
+markdown body is read by the agents (writer, reviewer, fact-checker) before every article.
+`content-agent niche check` validates it; an unknown key or an impossible value is an error.
+
+## Front matter
+
+| Key | Required | Value |
+|-----|----------|-------|
+| `name` | yes | the niche's name (free text) |
+| `domain` | yes | the site's domain, `example.com` (a URL is reduced to its host) |
+| `language_code` | yes | DataForSEO language code: `ar`, `en`, ... |
+| `location_code` | yes | DataForSEO location number: Egypt `2818`, Saudi Arabia `2682`, UAE `2784`, USA `2840`, UK `2826` |
+| `device` | no | `mobile` (default) or `desktop`: which SERP is fetched |
+| `default_content_type` | no | the type a normal article is (`blog_post` by default); a keyword whose SERP wants another type is flagged `different page type` |
+| `supported_types` | no | the page types the site can build; default `[blog_post, hub]`. A keyword whose SERP wants anything else is `not a fit` |
+| `custom_types` | no | page types of this niche only (below) |
+| `competitors` | no | 3–5 competitor domains, needed by gap analysis. `content-agent validate competitors` lists the domains that rank most often in the stored SERPs |
+| `brand_terms` | no | brand names (yours and the competitors', every spelling): keywords holding them are left out of gap analysis |
+| `thresholds` | no | only the numbers you change (below) |
+| `fact_check` | no | the corpora and rules of the fact check (below) |
+
+Built-in types: `blog_post`, `service_page`, `product_page`, `category_page`, `landing_page`, `tool`,
+`video`, `forum`, `hub`. Built-in formats of a `blog_post`: `guide`, `how_to`, `listicle`, `what_is`,
+`comparison`, `review`, `news`, `template`.
+
+### custom_types
+
+```yaml
+custom_types:
+  - id: text_page                 # lowercase_with_underscores, not a built-in type
+    label: صفحة نص
+    intent: informational         # informational, commercial, transactional or navigational
+    title_patterns: ["مكتوبة", "كاملة"]   # words in a result's title that mark the type
+    url_patterns: ["/surah/"]             # pieces of a result's URL that mark the type
+    domains: ["quran.com"]                # domains whose pages are always this type
+```
+
+A custom type needs its writing template in the niche folder: `formats/<id>.md` (copy the closest
+template from the plugin's `skills/write-content/references/formats/` and adapt it). Add the type
+to `supported_types` when the site builds it.
+
+### thresholds
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `min_search_volume` | 10 | below it a keyword is `drop (no volume)` |
+| `semantic_coverage` | 0.85 | share of Must Cover items a draft must cover |
+| `min_shared_urls` | 4 | top-10 URLs two keywords must share to become one page |
+| `type_dominance_share` | 0.60 | weighted share that makes one page type clear |
+| `two_type_mixed_share` | 0.80 | share of the top two types that makes a SERP `mixed_two` rather than `mixed` |
+| `format_dominance_share` | 0.50 | below it the format is flagged `format_split` |
+| `max_unknown_share` | 0.40 | above this share of weakly recognised results the SERP is `uncertain` |
+| `weight_rank_1_3`, `weight_rank_4_6`, `weight_rank_7_10` | 3, 2, 1 | weight of a result by its position |
+| `serp_cache_ttl_days` | 30 | how long a stored SERP is used before it is fetched again |
+| `volume_cache_ttl_days` | 90 | the same for search volumes |
+| `classification_max_age_days` | 60 | a brief re-checks the SERP of a page classified longer ago |
+| `max_review_rounds` | 3 | failed review rounds before a person takes over |
+| `keyword_density_max` | 0.025 | above it the review fails the draft for over-optimisation |
+| `approval_request_threshold` | 50 | paid requests one run may make without the person's yes |
+| `brief_top_pages` | 5 | competitor pages read for a brief |
+
+Shares are numbers between 0 and 1; the rest are whole numbers.
+
+### fact_check
+
+Optional, and important wherever a wrong quote or claim does harm (religion, health, law, money).
+The team guide is `docs/fact-check.md` in the marketplace repository.
+
+```yaml
+fact_check:
+  corpora:                                    # texts that quotes must match word for word
+    - id: quran
+      file: sources/quran-simple-clean.txt    # inside the niche folder; lines "<key>|<unit number>|<text>", # for comments
+      quote_pattern: "﴿(?P<text>[^﴾]+)﴾"      # how a quote looks in a draft; the named group `text` is required
+      citation_pattern: "\\[(?P<name>[^:\\]]+):\\s*(?P<ref>[0-9٠-٩\\-–، ,]+)\\]"   # groups `name` and `ref`
+      names_file: sources/surah-names.csv     # CSV with header name,key: the names a citation may use
+      require_citation: true                  # a quote without a citation is an error
+  rules:                                      # checks applied to every paragraph
+    - id: hadith-source
+      severity: error                         # error (fails the review) or warning
+      trigger_patterns: ["قال رسول الله", "قال النبي"]
+      require_patterns: ["رواه\\s+\\S+", "متفق عليه"]
+      message: "حديث من غير مصدر"
+```
+
+A paragraph that matches any `trigger_patterns` must also match one of `require_patterns`. Patterns
+are regular expressions; in YAML double quotes a backslash is written twice.
+
+## Body (for the agents)
+
+Write each section in plain words. An empty section means no rule.
+
+| Section | What goes in it |
+|---------|-----------------|
+| `## الجمهور` | who reads the site, what they know, what they want |
+| `## التون والأسلوب` | the voice: dialect or standard Arabic, formality, sentence length, address (أنت / حضرتك) |
+| `## المصادر المعتمدة` | the sources an article may rely on and cite |
+| `## قواعد صارمة` | rules a draft must never break (the reviewer checks each one) |
+| `## ممنوعات` | words, claims and topics that must not appear |
+| `## CTA الافتراضي` | what the reader is asked to do at the end of an article |
+| `## أمثلة لكتابة ممتازة` | short passages that show the voice the team wants |
