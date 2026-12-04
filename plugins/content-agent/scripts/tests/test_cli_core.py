@@ -1,7 +1,9 @@
 import json
 
+import pytest
+
 from contentlib import gates
-from contentlib.cli.main import main
+from contentlib.cli.main import build_parser, main
 from contentlib.niche import load_niche
 
 
@@ -68,3 +70,30 @@ def test_approve_and_gates_commands_record_a_named_approval(tmp_path, capsys, mo
     code, out, _ = run(capsys, "--niche", str(folder), "gates", "--json")
     gates_state = json.loads(out)
     assert gates_state["gap"]["by"] == "Khaled" and gates_state["validation"] is None
+
+
+def every_parser(parser):
+    yield parser
+    for action in parser._actions:
+        if action.__class__.__name__ == "_SubParsersAction":
+            for child in action.choices.values():
+                yield from every_parser(child)
+
+
+def test_no_parser_accepts_an_abbreviated_option():
+    """The plugin's guard reads the command line the way it is written: `--nic` must not mean `--niche`."""
+    assert all(parser.allow_abbrev is False for parser in every_parser(build_parser()))
+
+
+@pytest.mark.parametrize("argv", [
+    ["--nic", "somewhere", "status"],
+    ["validate", "run", "--approve-c"],
+    ["coverage", "audit", "--recheck"],
+    ["gates", "--js"],
+    ["stat"],
+])
+def test_a_shortened_option_or_command_is_a_usage_error(argv, capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(argv)
+    assert stop.value.code == 2
+    assert "content-agent" in capsys.readouterr().err

@@ -36,8 +36,20 @@ USAGE_EXIT_CODE = 2
 NICHE_OPTION = "--niche"
 
 
+class Parser(argparse.ArgumentParser):
+    """A parser that reads every option exactly as it is written.
+
+    argparse accepts any unambiguous prefix of a long option (`--nic` for `--niche`) unless told not
+    to. The plugin's guard reads a command line before it runs, so both must agree on what was typed.
+    The sub-parsers are built from this class too, so the rule holds at every level.
+    """
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **{**kwargs, "allow_abbrev": False})
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="content-agent",
         description="Content Agent: SERP-driven keyword validation, topical map, briefs and review scoring.",
     )
