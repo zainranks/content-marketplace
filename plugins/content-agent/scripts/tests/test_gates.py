@@ -61,3 +61,11 @@ def test_revoke_removes_an_approval(paths):
     gates.approve(paths, "validation", by="Khaled")
     gates.revoke(paths, "validation")
     assert gates.approval(paths, "validation") is None
+
+
+def test_an_approval_survives_a_change_of_line_endings(paths):
+    """git on Windows checks text files out with CRLF: the approved decisions are still the same."""
+    gates.approve(paths, "validation", by="Khaled")
+    target = paths.decisions / "validation.csv"
+    target.write_bytes(target.read_bytes().replace(b"\n", b"\r\n"))
+    assert gates.approval(paths, "validation")["by"] == "Khaled"

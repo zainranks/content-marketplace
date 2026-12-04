@@ -86,3 +86,19 @@ def test_append_jsonl_appends_one_object_per_line(tmp_path):
 def test_days_since_counts_whole_days_between_iso_dates():
     assert store.days_since("2026-11-03", today="2026-12-03") == 30
     assert store.days_since("2026-12-03T10:00:00+00:00", today="2026-12-03") == 0
+
+
+def test_the_fingerprint_of_a_file_ignores_line_endings_and_the_bom(tmp_path):
+    text = "keyword,decision\nفضل سورة الملك,keep\n"
+    unix, windows, marked = (tmp_path / name for name in ("unix.csv", "windows.csv", "marked.csv"))
+    unix.write_bytes(text.encode())
+    windows.write_bytes(text.replace("\n", "\r\n").encode())
+    marked.write_bytes(b"\xef\xbb\xbf" + text.replace("\n", "\r\n").encode())
+    assert store.content_digest(unix) == store.content_digest(windows) == store.content_digest(marked)
+
+
+def test_the_fingerprint_of_a_file_follows_its_content(tmp_path):
+    first, second = tmp_path / "a.csv", tmp_path / "b.csv"
+    first.write_text("keyword,decision\nx,keep\n", encoding="utf-8")
+    second.write_text("keyword,decision\nx,drop\n", encoding="utf-8")
+    assert store.content_digest(first) != store.content_digest(second)

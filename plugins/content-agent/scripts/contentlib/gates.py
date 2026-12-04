@@ -1,17 +1,17 @@
 """Human approval gates (the ✋ steps in the plan).
 
 An approval is tied to the exact content of the file that was approved: if the decision file
-changes afterwards, the approval no longer counts and the next stage refuses to run.
+changes afterwards, the approval no longer counts and the next stage refuses to run. Line endings are
+not content: an approval made on one machine holds on another whose git checks files out with CRLF.
 """
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable
 from pathlib import Path
 
 from contentlib.errors import GateNotApproved, UserFixableError
 from contentlib.niche import Niche, NichePaths
-from contentlib.store import now_iso, read_json, write_json
+from contentlib.store import content_digest, now_iso, read_json, write_json
 
 FILE_GATES = ("validation", "map", "gap")
 BRIEF_PREFIX = "brief:"
@@ -42,10 +42,6 @@ def gate_file(paths: NichePaths, gate: str) -> Path:
     )
 
 
-def _digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _records(paths: NichePaths) -> dict:
     return read_json(paths.approvals, default={}) or {}
 
@@ -56,7 +52,7 @@ def approve(paths: NichePaths, gate: str, by: str, note: str = "") -> dict:
         raise UserFixableError("An approval needs the approver's name: pass --by \"<name>\"")
     if not target.exists():
         raise UserFixableError(f"Nothing to approve for '{gate}': {target.name} does not exist yet")
-    record = {"by": by.strip(), "at": now_iso(), "note": note, "file": target.name, "sha256": _digest(target)}
+    record = {"by": by.strip(), "at": now_iso(), "note": note, "file": target.name, "sha256": content_digest(target)}
     write_json(paths.approvals, {**_records(paths), gate: record})
     return record
 
@@ -65,7 +61,7 @@ def approval(paths: NichePaths, gate: str) -> dict | None:
     """The approval record, or None when there is none or the approved file changed since."""
     target = gate_file(paths, gate)
     record = _records(paths).get(gate)
-    if not record or not target.exists() or record.get("sha256") != _digest(target):
+    if not record or not target.exists() or record.get("sha256") != content_digest(target):
         return None
     return record
 

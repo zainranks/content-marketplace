@@ -117,3 +117,10 @@ def test_precheck_asks_for_a_render_when_the_md_is_missing_or_stale(niche):
 def test_precheck_rejects_a_gate_name_without_a_page(niche):
     with pytest.raises(UserFixableError, match="brief:<page-id>"):
         brief.precheck(niche, "brief:")
+
+
+def test_the_rendered_brief_stays_current_when_only_line_endings_change(niche):
+    brief.render_to_file(niche, PAGE_ID)
+    source = niche.paths.brief_json(PAGE_ID)
+    source.write_bytes(source.read_bytes().replace(b"\n", b"\r\n"))
+    assert brief_render.is_current(niche, PAGE_ID)

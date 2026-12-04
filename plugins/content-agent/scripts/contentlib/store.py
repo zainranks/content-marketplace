@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import re
 from datetime import date, datetime, timezone
@@ -16,6 +17,7 @@ FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")  # what makes Excel / Sheets t
 FORMULA_GUARD = "'"
 GUARDED_STARTS = (*FORMULA_STARTS, FORMULA_GUARD)
 _PLAIN_NUMBER = re.compile(r"[+-]?\d+(?:[.,]\d+)?\Z")
+UTF8_BOM = b"\xef\xbb\xbf"
 
 
 def now_iso() -> str:
@@ -24,6 +26,15 @@ def now_iso() -> str:
 
 def today_iso() -> str:
     return date.today().isoformat()
+
+
+def content_digest(path: Path) -> str:
+    """sha256 of a text file's content: the same on every machine, whatever line endings git or an
+    editor gave it (CRLF on a Windows checkout) and with or without a BOM."""
+    data = path.read_bytes()
+    if data.startswith(UTF8_BOM):
+        data = data[len(UTF8_BOM):]
+    return hashlib.sha256(data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")).hexdigest()
 
 
 def days_since(iso_value: str, today: str | None = None) -> int:

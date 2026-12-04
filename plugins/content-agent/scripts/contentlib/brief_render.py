@@ -6,12 +6,12 @@ the sha256 of the brief json it was made from, so a stale file is detected.
 """
 from __future__ import annotations
 
-import hashlib
 import re
 from pathlib import Path
 
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
+from contentlib.store import content_digest
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[2] / "templates" / "brief.md"
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
@@ -22,7 +22,7 @@ EVIDENCE_TERMS_LIMIT = 20
 
 
 def digest_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return content_digest(path)
 
 
 def is_current(niche: Niche, page_id: str) -> bool:
