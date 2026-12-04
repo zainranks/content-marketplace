@@ -1,0 +1,42 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install the dev environment
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check plugins
+      - name: Tests (coverage floor in pyproject.toml)
+        run: uv run pytest -p no:cacheprovider --cov --cov-report=term
+
+  guard-python39:
+    # The guard runs with the machine's own python3, so it must stay Python 3.9 and standard library only.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - name: Compile the guard with Python 3.9
+        run: python -m py_compile plugins/content-agent/hooks/guard.py plugins/content-agent/hooks/guard_shell.py plugins/content-agent/hooks/guard_globs.py
+      - name: The guard refuses a person-only command
+        run: |
+          set +e
+          printf '%s' '{"tool_name":"Bash","tool_input":{"command":"content-agent approve validation --by x"},"cwd":"."}' \
+            | python plugins/content-agent/hooks/guard.py
+          code=$?
+          test "$code" -eq 2

@@ -11,3 +11,5 @@ evals/results/
 .claude/worktrees/
 .coverage
 htmlcov/
+# live demo niches (DataForSEO cache, spend log with the local user name)
+examples/
