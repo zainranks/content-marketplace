@@ -2,7 +2,8 @@
 judges what a script cannot, and `finalize_review` combines both into a verdict.
 
 Files per page: `reviews/<id>.review.json` (machine state, keeps the round history),
-`reviews/<id>.judgments.json` (written by the reviewer) and `reviews/<id>.review.md` (Arabic report).
+`reviews/<id>.judgments.json` (written by the reviewer), `reviews/<id>.factcheck.json` (written by the
+fact-checker) and `reviews/<id>.review.md` (Arabic report).
 """
 from __future__ import annotations
 
@@ -24,6 +25,12 @@ JUDGMENTS_TEMPLATE = (
     '{"draft_sha256": "<sha>", "items": [{"id": "st3", "covered": true, "evidence": "exact quote"}], '
     '"niche_rules": {"checked": [], "violations": []}, "information_gain": {"present": true, "evidence": "quote"}, '
     '"language": {"issues": []}, "fact_check": {"issues": []}}'
+)
+
+
+FACTCHECK_TEMPLATE = (
+    '{"draft_sha256": "<sha>", "checked": ["what was checked"], '
+    '"issues": [{"claim": "exact quote", "problem": "...", "severity": "error | warning", "fix": "..."}]}'
 )
 
 
@@ -156,6 +163,27 @@ def _read_judgments(niche: Niche, page_id: str, review: dict) -> dict:
     return judgments.check_shape(data, path.name)
 
 
+def _read_factcheck(niche: Niche, page_id: str, digest: str) -> list[dict]:
+    """The fact-checker's issues for this very draft."""
+    path = niche.paths.factcheck(page_id)
+    if not path.exists():
+        raise UserFixableError(
+            f"{path} does not exist. The fact-checker agent must write it: draft_sha256 = {digest} and the "
+            f"issues it found (an empty list when the draft is clean). Shape: {FACTCHECK_TEMPLATE}"
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise UserFixableError(f"{path.name} is not valid JSON ({exc})") from exc
+    issues = judgments.check_factcheck_shape(data, path.name)
+    if data.get("draft_sha256") != digest:
+        raise UserFixableError(
+            f"The fact check is for a different version of the draft (hash mismatch). The fact-checker must "
+            f"re-read the current draft and set draft_sha256 to {digest} in {path.name}."
+        )
+    return issues
+
+
 def _replace(existing: list[dict], *new: dict) -> list[dict]:
     by_id = {check["id"]: check for check in new}
     return [by_id.get(check["id"], check) for check in existing]
@@ -184,8 +212,9 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
             f"The judgments file is for a different version of the draft (hash mismatch). "
             f"The reviewer must re-read the current draft and set draft_sha256 to {digest}."
         )
+    fact_issues = _read_factcheck(niche, page_id, digest)
     draft, brief = mdparse.parse_draft(markdown), _read_brief(niche, page_id)
-    found = judgments.verify(data, draft, brief)
+    found = judgments.verify(data, draft, brief, fact_issues)
     coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds, found.accepted)
     base_fact = next(c for c in review["checks"] if c["id"] == "fact_check")
     updated = _replace(

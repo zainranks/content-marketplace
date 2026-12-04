@@ -112,6 +112,7 @@ def test_page_files_follow_the_documented_names(tmp_path):
     assert paths.review_json("my-page") == tmp_path / "reviews" / "my-page.review.json"
     assert paths.review_md("my-page") == tmp_path / "reviews" / "my-page.review.md"
     assert paths.judgments("my-page") == tmp_path / "reviews" / "my-page.judgments.json"
+    assert paths.factcheck("my-page") == tmp_path / "reviews" / "my-page.factcheck.json"
     assert paths.export("my-page") == tmp_path / "exports" / "my-page.md"
     assert paths.evals == tmp_path / "evals"
 
@@ -120,7 +121,7 @@ def test_page_files_follow_the_documented_names(tmp_path):
 def test_page_files_refuse_anything_that_is_not_a_page_id(tmp_path, page_id):
     paths = niche_mod.load_niche(write_niche(tmp_path)).paths
     locators = (paths.brief_json, paths.brief_md, paths.brief_data, paths.draft, paths.review_json,
-                paths.review_md, paths.judgments, paths.export)
+                paths.review_md, paths.judgments, paths.factcheck, paths.export)
     for locate in locators:
         with pytest.raises(UserFixableError, match="page id"):
             locate(page_id)

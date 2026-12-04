@@ -34,6 +34,7 @@ def write_judgments(niche, **parts):
     body = {"draft_sha256": digest, "items": [], "niche_rules": {"checked": [], "violations": []},
             "information_gain": {"present": True, "evidence": QUOTE}}
     write_json(niche.paths.judgments(PAGE_ID), {**body, **parts})
+    write_json(niche.paths.factcheck(PAGE_ID), {"draft_sha256": digest, "issues": []})
 
 
 def test_review_run_prints_a_table_and_the_next_step(niche, capsys):
@@ -69,6 +70,19 @@ def test_finalize_without_judgments_is_exit_2(niche, capsys):
     run(capsys, niche, "review", "run", PAGE_ID)
     code, _, err = run(capsys, niche, "review", "finalize", PAGE_ID)
     assert code == 2 and err.startswith("ERROR:") and "judgments.json" in err
+
+
+def test_finalize_without_the_fact_check_is_exit_2(niche, capsys):
+    run(capsys, niche, "review", "run", PAGE_ID)
+    write_judgments(niche)
+    niche.paths.factcheck(PAGE_ID).unlink()
+    code, _, err = run(capsys, niche, "review", "finalize", PAGE_ID)
+    assert code == 2 and err.startswith("ERROR:") and "factcheck.json" in err
+
+
+def test_review_run_names_both_files_the_reviewers_write(niche, capsys):
+    _, out, _ = run(capsys, niche, "review", "run", PAGE_ID)
+    assert f"reviews/{PAGE_ID}.judgments.json" in out and f"reviews/{PAGE_ID}.factcheck.json" in out
 
 
 def test_run_without_an_approved_brief_is_exit_5(tmp_path, capsys):

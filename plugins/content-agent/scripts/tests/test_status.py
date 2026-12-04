@@ -274,6 +274,8 @@ def test_a_review_waiting_for_judgments_points_to_the_reviewer_then_finalize(tmp
     write_review(niche, digest, "pending")
     found = item_of(niche, "review_finalize")
     assert found["command"] == "content-agent review finalize sleep" and "judgments" in found["why"]
+    assert "content-reviewer" in found["why"] and "fact-checker" in found["why"]
+    assert "reviews/sleep.factcheck.json" in found["why"]
     assert "review_run" not in actions(niche)
 
 

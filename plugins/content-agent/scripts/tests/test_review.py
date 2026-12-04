@@ -28,7 +28,14 @@ def status_of(niche) -> str:
     return mapio.find_page(mapio.load_map(niche.paths.topical_map), PAGE_ID)["status"]
 
 
+def fact(niche, draft: str = DRAFT, issues: tuple = ()) -> None:
+    """What the fact-checker agent leaves behind."""
+    write_json(niche.paths.factcheck(PAGE_ID), {"draft_sha256": sha(draft), "checked": ["الادعاءات"],
+                                                "issues": list(issues)})
+
+
 def judge(niche, draft: str = DRAFT, **parts) -> None:
+    """Both reviewers answered: the content-reviewer's judgments and a clean fact check."""
     body = {
         "draft_sha256": sha(draft), "items": [],
         "niche_rules": {"checked": ["قاعدة"], "violations": []},
@@ -36,6 +43,7 @@ def judge(niche, draft: str = DRAFT, **parts) -> None:
         "language": {"issues": []}, "fact_check": {"issues": []},
     }
     write_json(niche.paths.judgments(PAGE_ID), {**body, **parts})
+    fact(niche, draft)
 
 
 def check_of(result: dict, check_id: str) -> dict:
@@ -280,6 +288,7 @@ def test_information_gain_needs_present_true_with_verified_evidence(niche):
 def test_missing_niche_rules_or_gain_keeps_needs_judgment_and_blocks_a_pass(niche):
     review.run_review(niche, PAGE_ID)
     write_json(niche.paths.judgments(PAGE_ID), {"draft_sha256": sha(DRAFT), "items": []})
+    fact(niche)
     result = review.finalize_review(niche, PAGE_ID)
     assert check_of(result, "niche_rules")["status"] == "needs_judgment"
     assert check_of(result, "information_gain")["status"] == "needs_judgment"
@@ -297,6 +306,62 @@ def test_fact_check_judgment_errors_fail_and_warnings_do_not(niche):
     judge(niche, fact_check={"issues": [{"claim": QUOTE, "problem": "تحقق منها", "severity": "warning"}]})
     result = review.finalize_review(niche, PAGE_ID)
     assert check_of(result, "fact_check")["status"] == "warn" and result["verdict"] == "pass"
+
+
+def test_finalize_requires_the_fact_checkers_file_and_says_who_writes_it(niche):
+    review.run_review(niche, PAGE_ID)
+    judge(niche)
+    niche.paths.factcheck(PAGE_ID).unlink()
+    with pytest.raises(UserFixableError) as info:
+        review.finalize_review(niche, PAGE_ID)
+    assert f"{PAGE_ID}.factcheck.json" in str(info.value) and "fact-checker" in str(info.value)
+    assert sha(DRAFT) in str(info.value) and "issues" in str(info.value)
+
+
+def test_a_fact_check_of_another_draft_is_rejected(niche):
+    review.run_review(niche, PAGE_ID)
+    judge(niche)
+    write_json(niche.paths.factcheck(PAGE_ID), {"draft_sha256": "0" * 64, "issues": []})
+    with pytest.raises(UserFixableError, match="fact check is for a different version of the draft"):
+        review.finalize_review(niche, PAGE_ID)
+
+
+@pytest.mark.parametrize("body", [["not", "an", "object"], {"issues": "nope"}, {"issues": ["text"]}])
+def test_a_malformed_fact_check_file_is_rejected(niche, body):
+    review.run_review(niche, PAGE_ID)
+    judge(niche)
+    shaped = {"draft_sha256": sha(DRAFT), **body} if isinstance(body, dict) else body
+    write_json(niche.paths.factcheck(PAGE_ID), shaped)
+    with pytest.raises(UserFixableError, match="factcheck.json"):
+        review.finalize_review(niche, PAGE_ID)
+
+
+def test_an_error_of_the_fact_checker_fails_the_review(niche):
+    review.run_review(niche, PAGE_ID)
+    judge(niche)
+    fact(niche, issues=({"claim": QUOTE, "problem": "ادعاء بلا مصدر", "severity": "error"},))
+    result = review.finalize_review(niche, PAGE_ID)
+    found = check_of(result, "fact_check")
+    assert found["status"] == "fail" and "ادعاء بلا مصدر" in " ".join(found["missing"])
+    assert result["verdict"] == "revise" and status_of(niche) == "briefed"
+
+
+def test_a_warning_of_the_fact_checker_is_shown_and_does_not_fail(niche):
+    review.run_review(niche, PAGE_ID)
+    judge(niche)
+    fact(niche, issues=({"claim": QUOTE, "problem": "راجعها مع متخصص", "severity": "warning"},))
+    result = review.finalize_review(niche, PAGE_ID)
+    found = check_of(result, "fact_check")
+    assert found["status"] == "warn" and "راجعها مع متخصص" in " ".join(found["details"])
+    assert result["verdict"] == "pass"
+
+
+def test_issues_of_the_reviewer_and_of_the_fact_checker_are_both_counted(niche):
+    review.run_review(niche, PAGE_ID)
+    judge(niche, fact_check={"issues": [{"claim": QUOTE, "problem": "من المراجِع", "severity": "warning"}]})
+    fact(niche, issues=({"claim": QUOTE, "problem": "من مدقق المعلومات", "severity": "warning"},))
+    details = " ".join(check_of(review.finalize_review(niche, PAGE_ID), "fact_check")["details"])
+    assert "من المراجِع" in details and "من مدقق المعلومات" in details
 
 
 def test_script_fact_check_errors_survive_finalize(niche, monkeypatch):

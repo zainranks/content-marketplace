@@ -137,6 +137,9 @@ class NichePaths:
     def judgments(self, page_id: str) -> Path:
         return self.reviews / f"{checked_page_id(page_id)}.judgments.json"
 
+    def factcheck(self, page_id: str) -> Path:
+        return self.reviews / f"{checked_page_id(page_id)}.factcheck.json"
+
     def export(self, page_id: str) -> Path:
         return self.exports / f"{checked_page_id(page_id)}.md"
 

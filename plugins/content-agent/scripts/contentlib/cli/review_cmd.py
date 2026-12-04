@@ -36,8 +36,9 @@ def _print_review(result: dict, niche: Niche) -> None:
 def _next_step(result: dict) -> str:
     page_id, verdict = result["page_id"], result["verdict"]
     if verdict == "pending":
-        return (f"Next: the reviewer writes reviews/{page_id}.judgments.json, "
-                f"then run: content-agent review finalize {page_id}")
+        return (f"Next: the content-reviewer agent writes reviews/{page_id}.judgments.json and the "
+                f"fact-checker agent writes reviews/{page_id}.factcheck.json (both for draft_sha256 "
+                f"{result['draft_sha256']}), then run: content-agent review finalize {page_id}")
     if verdict == "pass":
         return "Next: the draft passed; the page is now 'written'."
     if verdict == "escalate":

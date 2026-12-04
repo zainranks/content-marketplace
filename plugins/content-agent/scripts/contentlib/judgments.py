@@ -1,4 +1,5 @@
-"""A reviewer's `reviews/<id>.judgments.json` (DESIGN section 5.7), verified against the draft.
+"""A reviewer's `reviews/<id>.judgments.json` and the fact-checker's `reviews/<id>.factcheck.json`
+(DESIGN section 5.7), verified against the draft.
 
 Nothing the reviewer says counts unless its evidence is a real quote: the normalized tokens of the
 quote must appear contiguously in the draft (plain text or raw markdown), with at least
@@ -6,6 +7,7 @@ quote must appear contiguously in the draft (plain text or raw markdown), with a
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from contentlib import textutils
@@ -15,6 +17,8 @@ from contentlib.config import EVIDENCE_MIN_WORDS
 from contentlib.errors import UserFixableError
 from contentlib.mdparse import Draft
 from contentlib.semantic import JUDGEABLE_KINDS, must_cover_items
+
+FACT_SEVERITIES = ("error", "warning")
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,20 @@ def check_shape(data: object, source: str) -> dict:
     _expect((data.get("fact_check") or {}).get("issues", []), list, "fact_check.issues", source)
     _expect((data.get("language") or {}).get("issues", []), list, "language.issues", source)
     return data
+
+
+def check_factcheck_shape(data: object, source: str) -> list[dict]:
+    """The fact-checker's issues, or a clear message when the file is not shaped as documented."""
+    if not isinstance(data, dict):
+        raise UserFixableError(f"{source} must be a JSON object")
+    issues = data.get("issues", [])
+    _expect(issues, list, "issues", source)
+    for issue in issues:
+        if not isinstance(issue, dict) or not str(issue.get("problem") or "").strip():
+            raise UserFixableError(f"{source}: every issue is an object with 'claim', 'problem' and 'severity'")
+        if issue.get("severity") not in FACT_SEVERITIES:
+            raise UserFixableError(f"{source}: 'severity' must be one of: {', '.join(FACT_SEVERITIES)}")
+    return issues
 
 
 def _expect(value: object, kind: type, name: str, source: str) -> None:
@@ -115,7 +133,8 @@ def _verify_gain(raw: dict | None, text: _Draft, brief: dict) -> str | None:
     return "unverified" if _problem(raw.get("evidence"), text, str(brief.get("information_gain") or "")) else "ok"
 
 
-def verify(data: dict, draft: Draft, brief: dict) -> Verified:
+def verify(data: dict, draft: Draft, brief: dict, fact_issues: Sequence[dict] = ()) -> Verified:
+    """`fact_issues` are the fact-checker's; they are counted together with the reviewer's own."""
     text = _Draft(draft)
     accepted, rejected = _verify_items(data.get("items", []), text, brief)
     rules = data.get("niche_rules")
@@ -128,7 +147,7 @@ def verify(data: dict, draft: Draft, brief: dict) -> Verified:
         accepted=accepted, rejected=tuple(rejected),
         violations=None if violations is None else tuple(violations), unverified=tuple(dropped),
         gain=_verify_gain(data.get("information_gain"), text, brief),
-        fact_issues=tuple((data.get("fact_check") or {}).get("issues", [])), language=language,
+        fact_issues=(*(data.get("fact_check") or {}).get("issues", []), *fact_issues), language=language,
     )
 
 

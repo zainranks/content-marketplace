@@ -169,8 +169,9 @@ def _draft_step(facts: Facts, page: dict, others: str) -> dict:
     verdict, number = found.get("verdict"), found.get("round", 1)
     if verdict == "pending":
         return _item("review_finalize", f"content-agent review finalize {page_id}",
-                     f"round {number} of '{keyword}' waits for the reviewer: the content-reviewer agent writes "
-                     f"reviews/{page_id}.judgments.json first")
+                     f"round {number} of '{keyword}' waits for its two reviewers: the content-reviewer agent "
+                     f"writes reviews/{page_id}.judgments.json and the fact-checker agent writes "
+                     f"reviews/{page_id}.factcheck.json first")
     if verdict == "revise":
         return _item("revise_draft", f"fix drafts/{page_id}.md with the content-writer agent "
                      f"(the list is in reviews/{page_id}.review.md)",
