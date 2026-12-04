@@ -50,7 +50,11 @@
         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
         "serp_features": {"type": "array", "items": {"type": "string"}},
         "featured_snippet": {"enum": ["paragraph", "list", "table", "none"]},
-        "classified_at": {"$ref": "#/$defs/date"}
+        "classified_at": {"$ref": "#/$defs/date"},
+        "serp_observed": {
+          "type": ["string", "null"],
+          "description": "The kind (type or type/format) a clear SERP showed when it was last read; null when the SERP was not clear or was never read. A change is measured against this, not against the kind the team chose."
+        }
       }
     },
     "history_entry": {

@@ -142,13 +142,30 @@ def test_approved_pages_folds_merges_and_applies_human_overrides(tmp_path):
     assert fadl["classification"] == {
         "intent": "informational", "content_type": "blog_post", "content_format": "guide",
         "content_angle": None, "confidence": 0.8, "serp_features": ["people_also_ask"],
-        "featured_snippet": "paragraph", "classified_at": "2026-12-01",
+        "featured_snippet": "paragraph", "classified_at": "2026-12-01", "serp_observed": "blog_post/guide",
     }
     assert text_page["search_volume"] is None
     assert text_page["classification"]["content_type"] == "text_page"
     assert text_page["classification"]["content_format"] is None
     assert tafsir["classification"]["content_format"] == "what_is"
     assert tafsir["classification"]["content_angle"] == "للمبتدئين"
+
+
+def test_a_plan_remembers_what_the_serp_showed_apart_from_what_a_person_chose(tmp_path):
+    rows = [
+        row("سورة الملك مكتوبة", "different page type", final_type="text_page"),  # the SERP showed blog guides
+        row("سورة الملك فيديو", "different page type", content_type="video", content_format="",
+            final_type="blog_post", final_format="how_to"),
+        row("سورة الملك", "keep", status="mixed", final_type="blog_post", final_format="guide"),
+    ]
+    niche = make_niche(tmp_path, rows)
+    gates.approve(niche.paths, "validation", by="Khaled")
+
+    text_page, video, mixed = (page["classification"] for page in decisions.approved_pages(niche))
+
+    assert text_page["content_type"] == "text_page" and text_page["serp_observed"] == "blog_post/guide"
+    assert video["content_format"] == "how_to" and video["serp_observed"] == "video"
+    assert mixed["serp_observed"] is None  # a mixed SERP shows no kind of its own
 
 
 def test_approved_pages_refuses_a_file_with_problems(tmp_path):

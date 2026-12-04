@@ -119,6 +119,15 @@ def update_page(data: dict, page_id: str, changes: dict) -> dict:
     return updated
 
 
+def add_note(data: dict, page_id: str, by: str, note: str, today: str | None = None) -> dict:
+    """A new map whose page history records a decision that leaves the status where it is."""
+    current = find_page(data, page_id)
+    if current is None:
+        raise UserFixableError(f"Page '{page_id}' is not in the topical map")
+    entry = {"at": today or today_iso(), "from": current["status"], "to": current["status"], "by": by, "note": note}
+    return update_page(data, page_id, {"history": [*current.get("history", []), entry]})
+
+
 def set_status(data: dict, page_id: str, new_status: str, by: str, note: str = "",
                url: str | None = None, today: str | None = None) -> dict:
     """A new map with the page moved to `new_status`, following the allowed transitions."""

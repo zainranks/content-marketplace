@@ -38,10 +38,15 @@ STATUS_TRANSITIONS = {
     "briefed": ("written", "planned"),
     "written": ("published", "briefed"),
     "published": ("needs_rewrite",),
-    "needs_rewrite": ("briefed",),
+    "needs_rewrite": ("briefed", "published"),  # back to published: a person judged no rewrite is needed
 }
 
 PAGE_ROLES = ("hub", "core", "supporting")
+
+
+def page_kind(content_type: str, content_format: str | None = None) -> str:
+    """`type/format` for page types that have formats, the bare type for every other page."""
+    return f"{content_type}/{content_format}" if content_type in TYPES_WITH_FORMATS and content_format else content_type
 
 
 def intent_for(content_type: str, content_format: str = "", custom_intents: dict[str, str] | None = None) -> str:

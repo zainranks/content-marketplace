@@ -5,7 +5,7 @@ so callers use one module.
 """
 from __future__ import annotations
 
-from contentlib import decisions, gates, links, mapio, priority
+from contentlib import decisions, gates, links, mapio, priority, reading
 from contentlib import taxonomy as tx
 from contentlib.errors import UserFixableError
 from contentlib.mapdraft import DraftSummary, draft_rows, write_draft
@@ -31,22 +31,22 @@ __all__ = [
 REMOVABLE_STATUSES = ("proposed", "planned")
 NEW_STATUS = "planned"
 PROPOSED_STATUS = "proposed"  # a page `gap promote` added: it becomes planned once its row is approved
-GAP_SOURCE = "gap"
 MANUAL_CONFIDENCE = 0
 SNIPPET_NONE = "none"
 KEPT_FROM_EXISTING = ("status", "url", "history", "title")
 
 
-def _measured(plan: dict | None, existing: dict | None) -> dict | None:
-    """What a SERP run measured for this page: the validation plan, or the gap run that proposed it."""
-    if plan is not None:
-        return plan["classification"]
-    if existing is not None and existing.get("source") == GAP_SOURCE:
-        return existing["classification"]
-    return None
+def _reading(plan: dict | None, existing: dict | None) -> dict | None:
+    """The newest SERP reading known for this page: the one already in the map (a brief re-check or a
+    coverage audit may have refreshed it) or the approved plan's. None for a page a person added by
+    hand that was never set against a SERP."""
+    known = [found for found in ((existing or {}).get("classification"), (plan or {}).get("classification"))
+             if found and not reading.never_measured(found)]
+    return max(known, key=lambda found: found.get("classified_at") or "", default=None)
 
 
 def _classification(row: dict, plan: dict | None, existing: dict | None, niche: Niche) -> dict:
+    """The row decides the kind of page; the newest reading supplies what the SERP showed."""
     content_type = cell(row, "content_type")
     content_format = (cell(row, "content_format") or None) if content_type in tx.TYPES_WITH_FORMATS else None
     if content_type in tx.TYPES_WITH_FORMATS and content_format is None:
@@ -54,16 +54,16 @@ def _classification(row: dict, plan: dict | None, existing: dict | None, niche: 
     intent = tx.intent_for(content_type, content_format or "", niche.custom_intents)
     base = {"content_type": content_type, "content_format": content_format,
             "content_angle": cell(row, "content_angle") or None}
-    measured = _measured(plan, existing)
-    if measured is None:  # a page the human added by hand: nothing was measured for it
+    found = _reading(plan, existing)
+    if found is None:  # a page the human added by hand: nothing was measured for it
         given = cell(row, "intent")
         return {**base, "intent": given if given in tx.INTENTS else intent, "confidence": MANUAL_CONFIDENCE,
-                "serp_features": [], "classified_at": today_iso()}
-    unchanged = (measured["content_type"], measured["content_format"]) == (content_type, content_format)
-    return {**base, "intent": measured["intent"] if unchanged else intent, "confidence": measured["confidence"],
-            "serp_features": list(measured["serp_features"]),
-            "featured_snippet": measured.get("featured_snippet") or SNIPPET_NONE,
-            "classified_at": measured["classified_at"]}
+                "serp_features": [], "classified_at": today_iso(), reading.OBSERVED_KEY: None}
+    unchanged = (found["content_type"], found["content_format"]) == (content_type, content_format)
+    return {**base, "intent": found["intent"] if unchanged else intent, "confidence": found["confidence"],
+            "serp_features": list(found["serp_features"]),
+            "featured_snippet": found.get("featured_snippet") or SNIPPET_NONE,
+            "classified_at": found["classified_at"], reading.OBSERVED_KEY: reading.observed_before(found)}
 
 
 def _page(row: dict, plan: dict | None, existing: dict | None, niche: Niche, approver: str) -> dict:

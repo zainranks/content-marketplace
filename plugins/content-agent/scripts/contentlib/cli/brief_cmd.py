@@ -1,8 +1,134 @@
-"""`brief` commands. Filled in by the module owner (see docs/dev/DESIGN.md)."""
+"""`brief` commands: research, the SERP decision (reclassify / keep), check and render (plan §4-E).
+
+Approving a brief is a human step (`content-agent approve brief:<id> --by NAME`); the completeness
+check that runs before it is registered here.
+"""
 from __future__ import annotations
 
 import argparse
 
+from contentlib import brief, brief_recheck, briefdata, gates, reading
+from contentlib import taxonomy as tx
+from contentlib.cli import common
+from contentlib.cli.common import emit, emit_json, niche_from_args, warn
+
+gates.register_precheck("brief", brief.precheck)
+
+SUMMARY_HEADINGS = 5
+
+
+def _data_summary(data: dict) -> None:
+    page_id, length = data["page_id"], data["length"]
+    emit(f"Researched '{page_id}': {len(data['pages_read'])} page(s) read, "
+         + (f"median length {length['median']} words ({length['min']}-{length['max']})."
+            if length["pages"] else "no length data."))
+    check = data["classification_check"]
+    emit("Classification: " + (f"re-checked ({check['reason']}), "
+                               + ("the map has the new reading." if check["map_updated"]
+                                  else "map left as it was: a person decides.")
+                               if check["checked"] else "still fresh, not re-checked."))
+    for item in data["common_headings"][:SUMMARY_HEADINGS]:
+        emit(f"  shared heading ({item['pages']} pages): {item['text']}")
+    emit(f"{len(data['questions'])} question(s), {len(data['terms'])} term candidate(s), "
+         f"snippet target {data['snippet_target']['target']} ({data['snippet_target']['source']}).")
+    emit(f"File: briefs/{page_id}.data.json")
+    emit(f"Next: write briefs/{page_id}.brief.json ({brief.BRIEF_FIELDS_DOC}) after asking the human the "
+         f"fixed questions, then `content-agent brief check {page_id}`.")
+
+
+def _data(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    data = briefdata.run(niche, common.make_fetcher(niche), args.page, approve_cost=args.approve_cost,
+                         refresh=args.refresh)
+    for message in [*brief_recheck.warnings_for(data["classification_check"], args.page), *data["warnings"]]:
+        warn(message)
+    if args.json:
+        emit_json(data)
+    else:
+        _data_summary(data)
+    return 0
+
+
+def _kind(classification: dict) -> str:
+    return tx.page_kind(classification["content_type"], classification["content_format"]).replace("/", " / ")
+
+
+def _reclassify(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    result = brief_recheck.reclassify(niche, args.page, args.by, args.note or "")
+    emit(f"'{args.page}' is now {_kind(result['classification'])} in the map (by {args.by}).")
+    if result["map_csv_updated"]:
+        emit("Its row in decisions/map.csv has the new type too, so that file's approval is open again: "
+             "a person approves the map again before the next `map build`.")
+    emit(f"Next: `content-agent brief data {args.page}` again, because the format may have changed.")
+    return 0
+
+
+def _keep(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    kept = brief_recheck.keep(niche, args.page, args.by, args.note or "")
+    seen = kept[reading.OBSERVED_KEY]
+    emit(f"'{args.page}' stays {_kind(kept)} (decided by {args.by}); the SERP reading on record is "
+         + (seen.replace("/", " / ") if seen else "no clear kind") + ".")
+    emit(f"Next: go on with the brief (`content-agent brief check {args.page}`).")
+    return 0
+
+
+def _check(args: argparse.Namespace) -> int:
+    result = brief.check(niche_from_args(args), args.page)
+    if args.json:
+        emit_json(result)
+        return 0
+    emit(f"Brief '{args.page}': " + ("OK" if result["ok"] else f"{len(result['problems'])} problem(s)"))
+    for problem in result["problems"]:
+        emit(f"  PROBLEM: {problem}")
+    for message in result["warnings"]:
+        emit(f"  warning: {message}")
+    if not result["ok"]:
+        emit("Next: fix the problems in the brief json, then check again.")
+    elif not result["rendered"]:
+        emit(f"Next: `content-agent brief render {args.page}`, then a person approves it.")
+    else:
+        emit(f"Next: a person reads briefs/{args.page}.md, then types: "
+             f"! content-agent approve brief:{args.page} --by \"<name>\"")
+    return 0
+
+
+def _render(args: argparse.Namespace) -> int:
+    path = brief.render_to_file(niche_from_args(args), args.page)
+    emit(f"Wrote {path.parent.name}/{path.name}")
+    emit(f"Next: a person reads it, then types: ! content-agent approve brief:{args.page} --by \"<name>\"")
+    return 0
+
 
 def register(subparsers: argparse._SubParsersAction) -> None:
-    """Add this group's commands to the CLI."""
+    group = subparsers.add_parser("brief", help="research, check and render a page brief")
+    commands = group.add_subparsers(dest="brief_command", metavar="<action>")
+
+    data = commands.add_parser("data", help="SERP, shared headings, terms and questions for one page")
+    data.add_argument("page", help="page id from the topical map")
+    data.add_argument("--approve-cost", action="store_true", help="the user agreed to the estimated cost")
+    data.add_argument("--refresh", action="store_true", help="look at the SERP again and re-check the classification")
+    data.add_argument("--json", action="store_true")
+    data.set_defaults(handler=_data)
+
+    reclassify = commands.add_parser("reclassify", help="accept the new classification the SERP check found")
+    reclassify.add_argument("page")
+    reclassify.add_argument("--by", required=True, help="the person who decided")
+    reclassify.add_argument("--note", help="why")
+    reclassify.set_defaults(handler=_reclassify)
+
+    keep = commands.add_parser("keep", help="stay with the planned type although the SERP shows another")
+    keep.add_argument("page")
+    keep.add_argument("--by", required=True, help="the person who decided")
+    keep.add_argument("--note", help="why")
+    keep.set_defaults(handler=_keep)
+
+    check = commands.add_parser("check", help="validate briefs/<id>.brief.json")
+    check.add_argument("page")
+    check.add_argument("--json", action="store_true")
+    check.set_defaults(handler=_check)
+
+    render = commands.add_parser("render", help="write briefs/<id>.md for a person to approve")
+    render.add_argument("page")
+    render.set_defaults(handler=_render)

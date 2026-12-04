@@ -288,6 +288,61 @@ def test_existing_pages_keep_status_url_history_and_links(tmp_path):
     assert manual_link in again["links_to"]  # an existing link survives the rebuild
 
 
+def test_the_map_remembers_what_the_serp_showed_for_each_page(tmp_path):
+    niche = make_niche(tmp_path)
+    approve_map(niche)
+    pages = pages_of(mapbuild.build_map(niche))
+    assert pages["فضل سورة الملك"]["classification"]["serp_observed"] == "blog_post/guide"
+    text = pages["سورة الملك مكتوبة"]["classification"]  # a person chose text_page; the SERP showed blog guides
+    assert text["content_type"] == "text_page" and text["serp_observed"] == "blog_post/guide"
+    assert pages[PILLAR]["classification"]["serp_observed"] is None  # a placeholder hub: nothing was measured
+
+
+def test_a_rebuild_keeps_the_newest_serp_reading_of_a_page(tmp_path):
+    niche = make_niche(tmp_path)
+    approve_map(niche)
+    first = mapbuild.build_map(niche)
+    fadl = pages_of(first)["فضل سورة الملك"]
+    reread = {**fadl["classification"], "classified_at": "2027-01-15", "confidence": 0.91,
+              "serp_observed": "blog_post/how_to"}  # e.g. `brief keep` after a later SERP reading
+    mapio.save_map(niche.paths.topical_map, mapio.update_page(first, fadl["id"], {"classification": reread}),
+                   known_types=niche.known_types)
+
+    again = pages_of(mapbuild.build_map(niche))["فضل سورة الملك"]["classification"]
+
+    assert (again["classified_at"], again["confidence"], again["serp_observed"]) == (
+        "2027-01-15", 0.91, "blog_post/how_to")
+    assert (again["content_type"], again["content_format"]) == ("blog_post", "guide")
+
+
+def test_a_kind_changed_in_map_csv_wins_and_the_serp_reading_stays(tmp_path):
+    niche = make_niche(tmp_path)
+    approve_map(niche)
+    mapio.save_map(niche.paths.topical_map, mapbuild.build_map(niche), known_types=niche.known_types)
+
+    approve_map(niche, lambda rows: [
+        {**r, "content_format": "how_to"} if r["main_keyword"] == "فضل سورة الملك" else r for r in rows])
+    again = pages_of(mapbuild.build_map(niche))["فضل سورة الملك"]["classification"]
+
+    assert again["content_format"] == "how_to" and again["serp_observed"] == "blog_post/guide"
+    assert again["classified_at"] == "2026-12-01"
+
+
+def test_a_hand_added_page_keeps_what_a_later_reading_recorded(tmp_path):
+    niche = make_niche(tmp_path)
+    approve_map(niche)
+    first = mapbuild.build_map(niche)
+    hub = pages_of(first)[PILLAR]
+    measured = {**hub["classification"], "confidence": 0.66, "classified_at": "2027-02-01",
+                "serp_observed": "text_page"}
+    mapio.save_map(niche.paths.topical_map, mapio.update_page(first, hub["id"], {"classification": measured}),
+                   known_types=niche.known_types)
+
+    again = pages_of(mapbuild.build_map(niche))[PILLAR]["classification"]
+
+    assert again["content_type"] == "hub" and again["serp_observed"] == "text_page" and again["confidence"] == 0.66
+
+
 def test_removal_rules_protect_work_in_progress(tmp_path):
     niche = make_niche(tmp_path)
     approve_map(niche)

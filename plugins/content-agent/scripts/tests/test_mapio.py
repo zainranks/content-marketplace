@@ -156,3 +156,22 @@ def test_update_page_returns_a_new_map_with_the_fields_replaced():
     updated = mapio.update_page(original, "fadl-surah-al-mulk", {"priority": 7})
     assert mapio.find_page(updated, "fadl-surah-al-mulk")["priority"] == 7
     assert mapio.find_page(original, "fadl-surah-al-mulk")["priority"] == 1
+
+
+def test_add_note_records_a_decision_without_moving_the_page():
+    data, page_id = sample_map(), "fadl-surah-al-mulk"
+    noted = mapio.add_note(data, page_id, by="Sara", note="kept the guide", today="2026-12-04")
+    entry = mapio.find_page(noted, page_id)["history"][-1]
+    assert entry == {"at": "2026-12-04", "from": "planned", "to": "planned", "by": "Sara", "note": "kept the guide"}
+    assert mapio.find_page(noted, page_id)["status"] == "planned"
+    assert "history" not in mapio.find_page(data, page_id)  # the input is untouched
+    with pytest.raises(UserFixableError, match="not in the topical map"):
+        mapio.add_note(data, "ghost", by="Sara", note="x")
+
+
+def test_a_person_can_put_a_page_back_from_needs_rewrite():
+    page_id = "fadl-surah-al-mulk"
+    live = mapio.update_page(sample_map(), page_id, {"status": "needs_rewrite", "url": "https://example.com/x"})
+    back = mapio.set_status(live, page_id, "published", by="Sara", note="no rewrite needed")
+    assert mapio.find_page(back, page_id)["status"] == "published"
+    assert mapio.find_page(back, page_id)["history"][-1]["from"] == "needs_rewrite"

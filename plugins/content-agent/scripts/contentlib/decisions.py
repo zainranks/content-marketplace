@@ -30,6 +30,7 @@ MIXED_SUGGESTION = "mixed → ✋"
 DROP_NO_VOLUME = "drop (no volume)"
 DROP_WRONG_INTENT = "drop (wrong intent)"
 STATUSES_NEEDING_HUMAN_TYPE = ("mixed", "mixed_two", "uncertain", "no_serp")
+CLEAR_STATUS = "clear"
 INPUT_SOURCES = {"main": "input", "secondary": "input"}
 
 _FIXED_TOKENS = {
@@ -181,6 +182,14 @@ def _confidence(cell: str | None) -> float:
         return 0.0
 
 
+def _observed(row: dict) -> str | None:
+    """The kind the SERP itself showed (the measured cells, not the person's choice), when it was clear."""
+    measured_type = (row.get("content_type") or "").strip()
+    if (row.get("status") or "").strip() != CLEAR_STATUS or not measured_type:
+        return None
+    return tx.page_kind(measured_type, (row.get("content_format") or "").strip() or None)
+
+
 def _classification(row: dict, record: dict, niche: Niche) -> dict:
     content_type = (row.get("final_type") or row.get("content_type") or "").strip()
     content_format = (row.get("final_format") or row.get("content_format") or "").strip() or None
@@ -198,6 +207,7 @@ def _classification(row: dict, record: dict, niche: Niche) -> dict:
         "serp_features": list(measured.get("serp_features") or []),
         "featured_snippet": measured.get("featured_snippet"),
         "classified_at": measured.get("classified_at") or today_iso(),
+        "serp_observed": _observed(row),
     }
 
 
