@@ -91,7 +91,11 @@
         "status": {"enum": ["proposed", "planned", "briefed", "written", "published", "needs_rewrite"]},
         "url": {"type": ["string", "null"]},
         "existing_url": {"type": ["string", "null"]},
-        "source": {"enum": ["input", "paa", "related", "gap", "manual"]},
+        "source": {"enum": ["input", "paa", "related", "gap", "manual", "import"]},
+        "page_role": {"enum": ["money", "informational"]},
+        "planned_url": {"type": "string", "description": "The URL the sheet plans for a page that is not live yet."},
+        "client_doc": {"type": "string"},
+        "references": {"type": "array", "items": {"type": "string"}},
         "notes": {"type": "string"},
         "history": {"type": "array", "items": {"$ref": "#/$defs/history_entry"}}
       }

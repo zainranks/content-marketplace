@@ -57,6 +57,18 @@ def approve(paths: NichePaths, gate: str, by: str, note: str = "") -> dict:
     return record
 
 
+def record_auto(paths: NichePaths, gate: str, by_reason: str) -> dict:
+    """An approval a script records because an earlier human approval covers it (same shape, `auto`: true).
+    It is tied to the file's hash like a human one, so editing the file afterwards invalidates it."""
+    target = gate_file(paths, gate)
+    if not target.exists():
+        raise UserFixableError(f"Nothing to approve for '{gate}': {target.name} does not exist yet")
+    record = {"by": by_reason, "at": now_iso(), "note": "", "file": target.name,
+              "sha256": content_digest(target), "auto": True}
+    write_json(paths.approvals, {**_records(paths), gate: record})
+    return record
+
+
 def approval(paths: NichePaths, gate: str) -> dict | None:
     """The approval record, or None when there is none or the approved file changed since."""
     target = gate_file(paths, gate)

@@ -1,0 +1,223 @@
+"""`map from-import`: the topical map built straight from an imported mastersheet whose validation a person
+approved (spec §6.2). The sheet is the person's plan, so there is no separate map approval: the script
+writes decisions/map.csv and records an automatic `map` approval tied to that file's hash.
+
+Pillar = sheet tab, cluster = sheet cluster. Pages decided drop / not a fit are left out; a page merged
+into another disappears, its URL goes to the survivor's references (and to a redirect suggestion when it
+was live). The survivor is the page whose own URL ranks best in the shared SERP, else the merge target.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from contentlib import applied, decisions, gates, mapbuild, mapdraft, mapio
+from contentlib.errors import UserFixableError
+from contentlib.mapdraft import unique_id
+from contentlib.maprows import HUB, IMPORT_SOURCE, MAP_COLUMNS, join_cell, map_csv_path
+from contentlib.niche import Niche
+from contentlib.store import read_csv, read_json, write_csv
+from contentlib.textutils import normalize_text, normalize_url, slugify_ascii
+
+SUPPORTING = "supporting"
+DEFAULT_CLUSTER = "main"
+PILLAR_FALLBACK, CLUSTER_FALLBACK = "pillar", "cluster"
+NOT_RANKED = float("inf")
+MAX_MERGE_DEPTH = 50
+
+
+@dataclass(frozen=True)
+class _Page:
+    """One imported page with the decision a person made for its main keyword."""
+    sheet: dict
+    keyword: str  # the approved main keyword (the SERP's candidate when the person kept that one)
+    decision: decisions.Decision
+    results: tuple[dict, ...]
+
+    @property
+    def live(self) -> bool:
+        return bool(self.sheet.get("url_kind") == "existing" and self.sheet.get("url"))
+
+
+def _load(niche: Niche) -> tuple[list[dict], list[dict], dict[str, dict]]:
+    stored = read_json(niche.paths.import_json)
+    if not isinstance(stored, dict) or not stored.get("pages"):
+        raise UserFixableError("No imported mastersheet: run `content-agent import mastersheet <file>` first.")
+    state = read_json(niche.paths.runs / "validation" / "records.json", default={}) or {}
+    rows = read_csv(gates.gate_file(niche.paths, "validation"))
+    return stored["pages"], state.get("records") or [], {normalize_text(r.get("keyword", "")): r for r in rows}
+
+
+def _resolve(page: dict, records: list[dict], rows: dict[str, dict]) -> _Page:
+    """The decision row of a page: under its sheet keyword, or under the SERP candidate the person kept."""
+    record = next((r for r in records if r.get("page_ref") == page["page_ref"] and r.get("input_type") == "main"), {})
+    candidate = ((record.get("main_keyword_candidate") or {}).get("candidate") or "").strip()
+    for keyword in (page["main_keyword"], candidate):
+        row = rows.get(normalize_text(keyword)) if keyword else None
+        if row is not None:
+            return _Page(page, row["keyword"].strip(), decisions.parse_decision(row.get("decision")),
+                         tuple(record.get("results") or ()))
+    raise UserFixableError(
+        f"{page['page_ref']} ('{page['main_keyword']}') has no row in validation.csv. "
+        "Run `content-agent validate run` again, then approve the validation."
+    )
+
+
+def _head(page: _Page, pages: list[_Page]) -> _Page | None:
+    """The page this one finally merges into (itself when it is kept); None when that page is dropped."""
+    owners = {normalize_text(p.keyword): p for p in pages} | {normalize_text(p.sheet["main_keyword"]): p
+                                                              for p in pages}
+    current = page
+    for _ in range(MAX_MERGE_DEPTH):
+        if current.decision.kind in decisions.PAGE_KINDS:
+            return current
+        target = owners.get(normalize_text(current.decision.target)) if current.decision.kind == decisions.MERGE \
+            else None
+        if target is None:
+            return None
+        current = target
+    return None
+
+
+def _rank(page: _Page, group: list[_Page]) -> float:
+    url = normalize_url(page.sheet.get("url") or "")
+    positions = [r["position"] for member in group for r in member.results
+                 if url and normalize_url(r.get("url") or "") == url]
+    return min(positions, default=NOT_RANKED)
+
+
+def _survivor(group: list[_Page]) -> _Page:
+    """Best own-URL rank wins; the first of the group (the merge target) when no URL ranks."""
+    return min(group, key=lambda page: (_rank(page, group), group.index(page)))
+
+
+def _groups(pages: list[_Page]) -> list[list[_Page]]:
+    """Kept pages with the pages merged into them: [head, *losers], in sheet order of the heads."""
+    heads: dict[str, list[_Page]] = {}
+    for page in pages:
+        head = _head(page, pages)
+        if head is not None:
+            members = heads.setdefault(head.sheet["page_ref"], [head])
+            if page is not head:
+                members.append(page)
+    return list(heads.values())
+
+
+def _unique(values: list[str], exclude: str) -> list[str]:
+    seen, out = {normalize_text(exclude)}, []
+    for value in values:
+        if value.strip() and normalize_text(value) not in seen:
+            seen.add(normalize_text(value))
+            out.append(value.strip())
+    return out
+
+
+def _secondaries(survivor: _Page, group: list[_Page], plan: dict, dismissed: set[str]) -> list[str]:
+    losers = [p for p in group if p is not survivor]
+    found = [*plan["secondary_keywords"], *survivor.sheet["secondary"]]
+    for loser in losers:
+        found += [loser.keyword, *loser.sheet["secondary"]]
+    return _unique([k for k in found if normalize_text(k) not in dismissed], survivor.keyword)
+
+
+def _references(survivor: _Page, group: list[_Page]) -> list[str]:
+    found = list(survivor.sheet["references"])
+    for loser in (p for p in group if p is not survivor):
+        found += [loser.sheet.get("url") or "", *loser.sheet["references"]]
+    own = normalize_url(survivor.sheet.get("url") or "")
+    return [ref for ref in _unique(found, "") if normalize_url(ref) != own]
+
+
+def _redirects(survivor: _Page, group: list[_Page]) -> list[dict]:
+    target = survivor.sheet.get("url") or ""
+    return [{"from": p.sheet["url"], "to": target} for p in group
+            if p is not survivor and p.live and target]
+
+
+def _layout(survivors: list[_Page]) -> dict[str, tuple[str, str, str, str]]:
+    """page_ref -> (pillar_id, pillar_title, cluster_id, cluster_title): readable unique slugs per tab and cluster."""
+    pillars: dict[str, str] = {}
+    clusters: dict[tuple[str, str], str] = {}
+    used_pillars: set[str] = set()
+    used_clusters: set[str] = set()
+    layout = {}
+    for page in survivors:
+        tab, cluster = page.sheet["pillar"], page.sheet["cluster"] or DEFAULT_CLUSTER
+        if tab not in pillars:
+            pillars[tab] = unique_id(slugify_ascii(tab) or PILLAR_FALLBACK, used_pillars)
+        if (tab, cluster) not in clusters:
+            clusters[(tab, cluster)] = unique_id(slugify_ascii(cluster) or CLUSTER_FALLBACK, used_clusters)
+        layout[page.sheet["page_ref"]] = (pillars[tab], tab, clusters[(tab, cluster)], cluster)
+    return layout
+
+
+def _hubs(rows: list[dict]) -> set[str]:
+    """page_id of each pillar's hub: its highest-volume page, the first in the sheet on a tie."""
+    best: dict[str, dict] = {}
+    for row in rows:
+        volume = float(row["search_volume"] or -1)
+        if row["pillar_id"] not in best or volume > float(best[row["pillar_id"]]["search_volume"] or -1):
+            best[row["pillar_id"]] = row
+    return {row["page_id"] for row in best.values()}
+
+
+def _row(survivor: _Page, group: list[_Page], plan: dict, page_id: str, dismissed: set[str]) -> dict:
+    sheet = survivor.sheet
+    url = sheet.get("url") or ""
+    row = mapdraft._plan_row({**plan, "secondary_keywords": _secondaries(survivor, group, plan, dismissed)},
+                             page_id, url if survivor.live else "")
+    return {**{column: "" for column in MAP_COLUMNS}, **row, "source": IMPORT_SOURCE, "role": SUPPORTING,
+            "page_role": sheet.get("page_role") or "", "client_doc": sheet.get("client_doc") or "",
+            "planned_url": "" if survivor.live else url, "references": join_cell(_references(survivor, group))}
+
+
+def _plan_of(survivor: _Page, group: list[_Page], plans: dict[str, dict]) -> dict:
+    """The approved plan of the survivor; a merged-away page that survives takes the target's page type."""
+    own = plans.get(normalize_text(survivor.keyword))
+    if own is not None:
+        return own
+    head = plans[normalize_text(group[0].keyword)]
+    return {**head, "main_keyword": survivor.keyword, "secondary_keywords": []}
+
+
+def _build(niche: Niche) -> tuple[list[dict], list[dict]]:
+    plan = decisions.approved_plan(niche)
+    sheet_pages, records, rows = _load(niche)
+    pages = [_resolve(p, records, rows) for p in sheet_pages]
+    plans = {normalize_text(p["main_keyword"]): p for p in plan.pages}
+    dismissed = {normalize_text(k) for k in plan.dismissed}
+    groups = [(_survivor(g), g) for g in _groups(pages)]
+    layout = _layout([s for s, _ in groups])
+    used: set[str] = set()
+    out, redirects = [], []
+    for survivor, group in groups:
+        base = survivor.sheet["main_keyword"] if survivor.live else survivor.keyword
+        row = _row(survivor, group, _plan_of(survivor, group, plans),
+                   unique_id(slugify_ascii(base) or mapdraft.FALLBACK_SLUG, used), dismissed)
+        pillar_id, pillar_title, cluster_id, cluster_title = layout[survivor.sheet["page_ref"]]
+        out.append({**row, "pillar_id": pillar_id, "pillar_title": pillar_title, "cluster_id": cluster_id,
+                    "cluster_title": cluster_title})
+        redirects += _redirects(survivor, group)
+    hubs = _hubs(out)
+    return [{**r, "role": HUB if r["page_id"] in hubs else SUPPORTING} for r in out], redirects
+
+
+def rows_from_import(niche: Niche) -> list[dict]:
+    """The map.csv rows for the approved import (pillar = tab, cluster = sheet cluster)."""
+    return _build(niche)[0]
+
+
+def run(niche: Niche) -> dict:
+    """Write decisions/map.csv from the approved import, record the automatic map approval, build and save
+    topical-map.json. Returns the summary, including redirect suggestions for merged live pages."""
+    approval = gates.approval(niche.paths, "validation")
+    if approval is None:
+        gates.require(niche.paths, "validation")
+    rows, redirects = _build(niche)
+    write_csv(map_csv_path(niche), rows, MAP_COLUMNS)
+    gates.record_auto(niche.paths, "map", f"auto (validation approved by {approval['by']})")
+    data = mapbuild.build_map(niche)
+    mapio.save_map(niche.paths.topical_map, data, known_types=niche.known_types)
+    applied.record(niche, "map_build")
+    return {"pages": len(rows), "pillars": len(data["pillars"]),
+            "rewrites": sum(1 for r in rows if r["existing_url"]), "redirects": redirects,
+            "map_csv": map_csv_path(niche).name}

@@ -14,6 +14,7 @@ MAP_COLUMNS = [
     "page_id", "main_keyword", "secondary_keywords", "search_volume", "keyword_difficulty", "content_type",
     "content_format", "content_angle", "intent", "confidence", "pillar_id", "pillar_title", "cluster_id",
     "cluster_title", "role", "related_pages", "existing_url", "source", "notes", "decision",
+    "page_role", "planned_url", "client_doc", "references",
 ]
 LIST_SEPARATOR = " | "
 KEEP, DROP = "keep", "drop"
@@ -21,7 +22,9 @@ HUB = "hub"
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MAX_ID_CHARS = 80
 MAX_KEYWORD_DIFFICULTY = 100
-SOURCES = ("input", "paa", "related", "gap", "manual")
+IMPORT_SOURCE = "import"  # a page of the imported mastersheet; with an existing_url it is a live page
+SOURCES = ("input", "paa", "related", "gap", "manual", IMPORT_SOURCE)
+PAGE_ROLES = ("money", "informational")
 
 
 def map_csv_path(niche: Niche):
@@ -88,6 +91,8 @@ def _row_problems(row: dict, niche: Niche) -> list[str]:
         problems.append(f"{label}: content_type '{cell(row, 'content_type')}' is not a known page type")
     if cell(row, "source") and cell(row, "source") not in SOURCES:
         problems.append(f"{label}: source '{cell(row, 'source')}' must be one of {', '.join(SOURCES)}")
+    if cell(row, "page_role") and cell(row, "page_role") not in PAGE_ROLES:
+        problems.append(f"{label}: page_role '{cell(row, 'page_role')}' must be one of {', '.join(PAGE_ROLES)}")
     content_format = cell(row, "content_format")
     if content_format and content_format not in tx.CONTENT_FORMATS:
         problems.append(f"{label}: content_format '{content_format}' is not a known format")

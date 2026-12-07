@@ -369,3 +369,17 @@ def test_planned_pages_are_removed_without_asking(tmp_path):
     approve_map(niche, lambda rows: [
         {**r, "decision": "drop"} if r["main_keyword"] == "سورة الملك مكتوبة" else r for r in rows])
     assert "سورة الملك مكتوبة" not in pages_of(mapbuild.build_map(niche))
+
+
+def test_a_live_imported_row_is_built_as_needs_rewrite_with_the_import_fields(tmp_path):
+    niche = make_niche(tmp_path)
+    live = "https://example.com/fadl/"
+    approve_map(niche, lambda rows: [
+        {**r, "source": "import", "existing_url": live, "page_role": "money",
+         "client_doc": "https://docs.google.com/document/d/1",
+         "references": "https://example.com/old/ | https://example.com/older/"}
+        if r["main_keyword"] == "فضل سورة الملك" else r for r in rows])
+    page = {p["main_keyword"]: p for _, _, p in mapio.iter_pages(mapbuild.build_map(niche))}["فضل سورة الملك"]
+    assert (page["status"], page["url"], page["existing_url"]) == ("needs_rewrite", live, live)
+    assert page["page_role"] == "money"
+    assert page["references"] == ["https://example.com/old/", "https://example.com/older/"]

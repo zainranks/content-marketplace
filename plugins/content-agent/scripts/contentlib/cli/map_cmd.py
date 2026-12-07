@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 
-from contentlib import applied, gates, mapbuild, mapio, priority
+from contentlib import applied, gates, mapbuild, mapimport, mapio, priority
 from contentlib.cli.common import emit, emit_json, niche_from_args
 from contentlib.errors import UserFixableError
 from contentlib.maprows import map_csv_path
@@ -47,6 +47,21 @@ def _build(args: argparse.Namespace) -> int:
     emit(f"Built topical-map.json: {_count(len(after), 'page')} in {_count(len(data['pillars']), 'pillar')}.")
     if before - after:
         emit("removed: " + ", ".join(sorted(before - after)))
+    emit("Next: `content-agent map next` shows the page to brief first.")
+    return 0
+
+
+def _from_import(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    summary = mapimport.run(niche)
+    if args.json:
+        emit_json(summary)
+        return 0
+    emit(f"Built topical-map.json from the imported sheet: {_count(summary['pages'], 'page')} in "
+         f"{_count(summary['pillars'], 'pillar')} ({summary['rewrites']} live, to rewrite). "
+         f"decisions/{summary['map_csv']} was written and approved automatically.")
+    for move in summary["redirects"]:
+        emit(f"suggested redirect: {move['from']} -> {move['to']}")
     emit("Next: `content-agent map next` shows the page to brief first.")
     return 0
 
@@ -112,7 +127,8 @@ def _set_status(args: argparse.Namespace) -> int:
 
 
 def register(subparsers: argparse._SubParsersAction) -> None:
-    group = subparsers.add_parser("map", help="topical map: draft, build, validate, show, next, set-status")
+    group = subparsers.add_parser("map", help="topical map: draft, build, from-import, validate, show, next, set-status"
+    )
     commands = group.add_subparsers(dest="map_command", metavar="<map command>", required=True)
 
     commands.add_parser("draft", help="propose decisions/map.csv from the approved keywords").set_defaults(
@@ -120,6 +136,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     build = commands.add_parser("build", help="build topical-map.json from the approved map.csv")
     build.add_argument("--allow-remove", action="store_true", help="also delete in-progress or live pages")
     build.set_defaults(handler=_build)
+    imported = commands.add_parser("from-import", help="build the map from the approved imported mastersheet")
+    imported.add_argument("--json", action="store_true")
+    imported.set_defaults(handler=_from_import)
     commands.add_parser("validate", help="check map.csv and topical-map.json").set_defaults(handler=_validate)
 
     show = commands.add_parser("show", help="list pages by priority")

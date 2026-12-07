@@ -525,3 +525,10 @@ def test_a_failure_of_the_reader_does_not_open_the_gates(site, monkeypatch):
 def test_a_path_the_system_cannot_look_up_is_judged_by_its_name(site):
     assert bash("rm 'quran/topical-map.json\x00'", site)[0] == "deny"
     assert write("quran/notes\x00.md", site) == ("allow", "")
+
+
+def test_map_from_import_is_allowed_for_the_agent_but_the_map_approval_stays_human_only(site):
+    for command in ("content-agent map from-import", "content-agent map from-import --json"):
+        assert bash(command, site, agent=WRITER) == ("allow", "")
+    kind, reason = bash("content-agent approve map --by Khaled", site)
+    assert kind == "deny" and "person" in reason

@@ -11,6 +11,7 @@ from contentlib.errors import UserFixableError
 from contentlib.mapdraft import DraftSummary, draft_rows, write_draft
 from contentlib.maprows import (
     HUB,
+    IMPORT_SOURCE,
     MAP_COLUMNS,
     cell,
     check_rows,
@@ -30,6 +31,7 @@ __all__ = [
 
 REMOVABLE_STATUSES = ("proposed", "planned")
 NEW_STATUS = "planned"
+REWRITE_STATUS = "needs_rewrite"
 PROPOSED_STATUS = "proposed"  # a page `gap promote` added: it becomes planned once its row is approved
 MANUAL_CONFIDENCE = 0
 SNIPPET_NONE = "none"
@@ -66,6 +68,16 @@ def _classification(row: dict, plan: dict | None, existing: dict | None, niche: 
             "classified_at": found["classified_at"], reading.OBSERVED_KEY: reading.observed_before(found)}
 
 
+def _import_fields(row: dict) -> dict:
+    """What a mastersheet page adds: its role, URLs and references; a live one (existing_url) is to be rewritten."""
+    extra = {"page_role": cell(row, "page_role"), "planned_url": cell(row, "planned_url"),
+             "client_doc": cell(row, "client_doc"), "references": split_cell(row.get("references"))}
+    fields = {key: value for key, value in extra.items() if value}
+    if cell(row, "source") == IMPORT_SOURCE and cell(row, "existing_url"):
+        return {**fields, "status": REWRITE_STATUS, "url": cell(row, "existing_url")}
+    return fields
+
+
 def _page(row: dict, plan: dict | None, existing: dict | None, niche: Niche, approver: str) -> dict:
     page = {
         "id": cell(row, "page_id"), "main_keyword": cell(row, "main_keyword"),
@@ -78,6 +90,7 @@ def _page(row: dict, plan: dict | None, existing: dict | None, niche: Niche, app
         "existing_url": cell(row, "existing_url") or None, "source": cell(row, "source") or "manual",
         "notes": cell(row, "notes"),
     }
+    page = {**page, **_import_fields(row)}
     kept = {**page, **{k: existing[k] for k in KEPT_FROM_EXISTING if existing and k in existing}}
     if kept["status"] != PROPOSED_STATUS:
         return kept

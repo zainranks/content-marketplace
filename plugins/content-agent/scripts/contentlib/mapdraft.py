@@ -25,6 +25,7 @@ from contentlib.niche import Niche
 from contentlib.store import read_csv, write_csv
 from contentlib.textutils import normalize_text, slugify_ascii
 
+IMPORT_BLANKS = {"page_role": "", "planned_url": "", "client_doc": "", "references": ""}  # set by `map from-import`
 GENERAL_ID, GENERAL_TITLE = "general", "General"
 MISC_TITLE = "misc"
 MAIN_CLUSTER, MAIN_TITLE = "main", "main"
@@ -91,7 +92,7 @@ def _plan_row(plan: dict, page_id: str, url: str) -> dict:
         "content_type": info["content_type"], "content_format": info["content_format"] or "",
         "content_angle": info["content_angle"] or "", "intent": info["intent"],
         "confidence": str(info["confidence"]), "related_pages": "", "existing_url": url,
-        "source": plan["source"], "notes": plan["notes"], "decision": KEEP,
+        "source": plan["source"], "notes": plan["notes"], "decision": KEEP, **IMPORT_BLANKS,
     }
 
 
@@ -163,7 +164,7 @@ def _placeholder(niche: Niche, pillar_id: str, title: str, used: set[str]) -> di
         "intent": tx.intent_for(content_type, content_format, niche.custom_intents), "confidence": "0",
         "pillar_id": pillar_id, "pillar_title": title, "cluster_id": f"{pillar_id}-{MAIN_CLUSTER}",
         "cluster_title": MAIN_TITLE, "role": HUB, "related_pages": "", "existing_url": "", "source": "manual",
-        "notes": PLACEHOLDER_NOTES, "decision": KEEP,
+        "notes": PLACEHOLDER_NOTES, "decision": KEEP, **IMPORT_BLANKS,
     }
 
 
