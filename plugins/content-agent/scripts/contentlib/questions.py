@@ -29,7 +29,7 @@ _GAIN = ("information_gain", "إيه المعلومة أو الخبرة الأص
 _CTA = ("cta", "عايز القارئ يعمل إيه في آخر الصفحة (الدعوة لاتخاذ إجراء)؟")
 _SOURCES = ("sources", "إيه المصادر أو المراجع اللي تعتمد عليها؟")
 _FORBIDDEN = ("forbidden", "في كلام أو ادعاءات ممنوع تتقال في الصفحة؟")
-_TONE = ("tone", "إيه نبرة الصوت المطلوبة للصفحة دي؟")
+_TONE = ("tone", "إيه نبرة الصوت المطلوبة للصفحة دي؟ اختار واحدة بس: " + "، ".join(ws.TONES))
 _OFFER = ("offer", "إيه العرض أو الخدمة اللي الصفحة بتبيعها بالظبط، ولمين؟")
 _PRICING = ("pricing_proof", "إيه الأسعار أو الأدلة (أرقام، عملاء، نتايج) اللي تتذكر في الصفحة؟")
 _OBJECTIONS = ("objections", "إيه اعتراضات العميل المعتادة اللي لازم الصفحة ترد عليها؟")
@@ -43,8 +43,11 @@ INFORMATIONAL_SET = (_ANGLE, _GAIN, _CTA, _SOURCES, _FORBIDDEN)
 MONEY_SET = (_TEMPLATE, _OFFER, _PRICING, _OBJECTIONS, _SOURCE_CONTENT, _CTA_CODE)
 
 
-def _question(spec: tuple[str, str], source: str = SOURCE_PERSON, prefill: str | None = None) -> dict:
-    return {"id": spec[0], "ask_ar": spec[1], "suggestion_source": source, "prefill": prefill}
+def _question(spec: tuple[str, str], source: str = SOURCE_PERSON, prefill: str | None = None,
+              options: tuple[str, ...] | None = None) -> dict:
+    """One question; `options` (only when the answer must be one of a fixed set) is shown with its choices."""
+    asked = {"id": spec[0], "ask_ar": spec[1], "suggestion_source": source, "prefill": prefill}
+    return {**asked, "options": list(options)} if options else asked
 
 
 def require_data(data: object, page_id: str) -> dict:
@@ -94,6 +97,6 @@ def for_page(niche: Niche, page: dict, data: dict | None) -> dict:
     money = page.get("page_role") == MONEY_ROLE
     asked = _money_questions(niche, page) if money else _informational_questions(niche, data)
     if ws.is_seo_acuity(niche):
-        asked = [*asked, _question(_TONE)]
+        asked = [*asked, _question(_TONE, options=ws.TONES)]
     return {"page_id": page["id"], "page_role": page.get("page_role") or "informational",
             "update": currentpage.is_rewrite(page), "facts": _facts(niche, page["id"], data), "questions": asked}

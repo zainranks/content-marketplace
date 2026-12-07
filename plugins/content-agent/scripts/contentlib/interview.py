@@ -86,7 +86,7 @@ def _read_answers(niche: Niche, page_id: str) -> tuple[dict, list[str]]:
     return answers, []
 
 
-def _page_questions(niche: Niche, page_id: str) -> tuple[list[str], list[str]]:
+def _page_questions(niche: Niche, page_id: str) -> tuple[list[dict], list[str]]:
     page = mapio.find_page(mapio.load_map(niche.paths.topical_map), page_id)
     if page is None:
         return [], [f"Page '{page_id}' is not in the topical map (see `content-agent map show`)."]
@@ -95,22 +95,35 @@ def _page_questions(niche: Niche, page_id: str) -> tuple[list[str], list[str]]:
         data = questions.require_data(store.read_json(path) if path.exists() else None, page_id)
     except UserFixableError as exc:
         return [], [str(exc)]
-    return [item["id"] for item in questions.for_page(niche, page, data)["questions"]], []
+    return questions.for_page(niche, page, data)["questions"], []
 
 
 def _choice(answers: dict) -> str:
     return normalize(str(answers.get(questions.CLASSIFICATION_CHOICE) or ""))
 
 
+def _option_problems(items: list[dict], answers: dict) -> list[str]:
+    """A question that carries `options` is answered with exactly one of them (after `normalize`)."""
+    problems = []
+    for item in items:
+        options = item.get("options")
+        answer = answers.get(item["id"])
+        if options and isinstance(answer, str) and answer.strip() and normalize(answer) not in map(normalize, options):
+            problems.append(f"'{item['id']}' must be one of {', '.join(options)}.")
+    return problems
+
+
 def check_shape(niche: Niche, page_id: str) -> list[str]:
     """What is wrong with briefs/<id>.answers.json: every question of the page needs a non-blank answer."""
-    asked, problems = _page_questions(niche, page_id)
+    items, problems = _page_questions(niche, page_id)
+    asked = [item["id"] for item in items]
     answers, shape = _read_answers(niche, page_id)
     problems = [*problems, *shape]
     if problems:
         return problems
     problems = [f"no answer for '{qid}': ask the person and write the answer." for qid in asked
                 if not (isinstance(answers.get(qid), str) and answers[qid].strip())]
+    problems += _option_problems(items, answers)
     if questions.CLASSIFICATION_CHOICE in asked and _choice(answers) not in (CHOICE_RECLASSIFY, CHOICE_KEEP):
         problems.append(f"'{questions.CLASSIFICATION_CHOICE}' must be '{CHOICE_RECLASSIFY}' or '{CHOICE_KEEP}'.")
     return problems
@@ -196,9 +209,9 @@ def _matches(answer: str, value: object) -> bool:
 
 def mismatches(niche: Niche, page_id: str, doc: dict, answers: dict) -> list[dict]:
     """The compared fields whose brief value does not contain the person's answer."""
-    asked, _ = _page_questions(niche, page_id)
+    items, _ = _page_questions(niche, page_id)
     found = []
-    for qid in asked:
+    for qid in (item["id"] for item in items):
         if qid not in COMPARED:
             continue
         label, read = COMPARED[qid]

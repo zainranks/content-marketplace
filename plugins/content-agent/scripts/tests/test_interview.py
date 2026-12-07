@@ -8,6 +8,7 @@ from support import run_cli
 from test_brief_cmd import text_page_serp
 
 from contentlib import gates, interview, mapio
+from contentlib import writing_standards as ws
 from contentlib.errors import GateNotApproved, UserFixableError
 from contentlib.store import read_json
 
@@ -323,3 +324,29 @@ def test_a_brief_edited_between_the_check_and_the_record_is_not_approved(ready, 
     with pytest.raises(UserFixableError, match="changed while"):
         interview.finalize(ready, PAGE_ID)
     assert BRIEF_GATE not in (read_json(ready.paths.approvals) or {})
+
+
+# ---- questions with options
+
+def acuity_niche(tmp_path, tone):
+    niche, _, _ = setup(tmp_path, niche_overrides=SEO_ACUITY)
+    informational(niche, {**INFORMATIONAL_ANSWERS, "tone": tone})
+    return niche
+
+
+def test_check_shape_flags_a_free_text_tone(tmp_path):
+    niche = acuity_niche(tmp_path, "Warm, respectful and clear")
+    expected = f"'tone' must be one of {', '.join(ws.TONES)}."
+    assert expected in interview.check_shape(niche, PAGE_ID)
+
+
+@pytest.mark.parametrize("tone", ["friendly", " Friendly "])
+def test_check_shape_accepts_a_tone_from_the_options(tmp_path, tone):
+    niche = acuity_niche(tmp_path, tone)
+    assert interview.check_shape(niche, PAGE_ID) == []
+
+
+def test_approval_refuses_a_free_text_tone(tmp_path, capsys):
+    niche = acuity_niche(tmp_path, "Warm, respectful and clear")
+    code, _, err = approve(capsys, niche)
+    assert code == 2 and "'tone' must be one of" in err and gates.approval(niche.paths, GATE) is None

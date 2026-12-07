@@ -6,6 +6,7 @@ from briefkit import HUB_ID, PAGE_ID, TAFSIR_ID, setup
 from support import run_cli
 
 from contentlib import brief_recheck, mapio, questions
+from contentlib import writing_standards as ws
 from contentlib.errors import UserFixableError
 from contentlib.store import read_json, write_json
 
@@ -70,6 +71,20 @@ def test_tone_is_asked_under_seo_acuity_only(tmp_path):
     assert "tone" in ids(questions.for_page(acuity, page_of(acuity), data_with()))
     money = page_of(acuity, page_role="money")
     assert "tone" in ids(questions.for_page(acuity, money, data_with()))
+
+
+def test_the_seo_acuity_tone_question_carries_the_choices(tmp_path):
+    acuity, _, _ = setup(tmp_path / "a", niche_overrides={"writing_standards": "seo-acuity"})
+    tone = by_id(questions.for_page(acuity, page_of(acuity), data_with()), "tone")
+    assert tone["options"] == list(ws.TONES)
+    assert all(choice in tone["ask_ar"] for choice in ws.TONES)
+
+
+def test_default_standards_have_no_tone_question(tmp_path):
+    niche, _, _ = setup(tmp_path)
+    result = questions.for_page(niche, page_of(niche), data_with())
+    assert "tone" not in ids(result)
+    assert all("options" not in item for item in result["questions"])
 
 
 def test_classification_choice_only_when_a_person_must_decide(tmp_path):

@@ -69,7 +69,8 @@ them, never ask them) and the questions, each with a suggested answer.
 
 Send **one** message with every page's questions: per page, its keyword and url, the facts as
 statements, then each question numbered with its suggested answer, so the person can answer "yes to
-all" or correct single lines. Stop and wait. This is the main stop.
+all" or correct single lines. A question with `options` is shown with its choices and answered with
+exactly one of them (approval refuses any other answer). Stop and wait. This is the main stop.
 
 ## 4. Record the answers, one approval
 
