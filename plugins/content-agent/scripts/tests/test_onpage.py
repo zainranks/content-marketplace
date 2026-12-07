@@ -230,3 +230,11 @@ def test_the_onpage_command_reports_what_changed(tmp_path, capsys, monkeypatch):
     assert code == 0 and "5 page(s)" in out and "1 keyword(s) settled" in out
     code, out, _ = run_cli(capsys, niche, "validate", "onpage")
     assert code == 0 and "nothing to read" in out.lower()
+
+
+def test_the_niche_threshold_sets_how_many_top_pages_validation_reads(tmp_path):
+    niche, fake, fetcher = plan_setup(tmp_path, *weak_example(), thresholds={"onpage_top_pages": 3})
+    validate.run(niche, fetcher)
+    loads = []
+    validate.run_onpage(niche, fetcher, loader=lambda url: loads.append(url) or STEPS)
+    assert sorted(loads) == [f"https://plain{n}.net/some-page" for n in range(3)]

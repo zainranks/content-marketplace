@@ -92,7 +92,8 @@ to `supported_types` when the site builds it.
 | `max_review_rounds` | 3 | failed review rounds before a person takes over |
 | `keyword_density_max` | 0.025 | above it the review fails the draft for over-optimisation |
 | `approval_request_threshold` | 50 | paid requests one run may make without the person's yes; can be lowered, never raised past 50 |
-| `brief_top_pages` | 10 | competitor pages read for a brief |
+| `brief_top_pages` | 10 | competitor pages read for a brief (briefs only: length target, headings, terms) |
+| `onpage_top_pages` | 5 | top results per unsettled keyword that keyword validation reads (`validate onpage`) |
 
 Shares are numbers between 0 and 1; the rest are whole numbers.
 

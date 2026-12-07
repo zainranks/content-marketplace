@@ -101,7 +101,10 @@ def _without_outliers(counts: list[int]) -> list[int]:
 
 
 def length_stats(word_counts: list[int]) -> dict:
-    """The length target: the median of the pages (outliers dropped) is the floor, the ceiling follows p75."""
+    """The length target: the median of the pages (outliers dropped) is the floor, the ceiling follows p75.
+
+    `pages`, `min`, `max` and `median` describe the set after outliers are dropped (`outliers_removed` counts them).
+    """
     all_counts = sorted(count for count in word_counts if count > 0)
     if not all_counts:
         return {"pages": 0, "median": None, "min": None, "max": None, "p75": None, "outliers_removed": 0,
