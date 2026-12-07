@@ -288,3 +288,38 @@ def test_an_unclear_classification_choice_blocks_the_approval(tmp_path, capsys, 
     write_answers(niche, {**INFORMATIONAL_ANSWERS, "classification_choice": "مش عارف"})
     code, _, err = approve(capsys, niche)
     assert code == 2 and "reclassify" in err and gates.approval(niche.paths, GATE) is None
+
+
+# ---- fix round 1
+
+def test_the_automatic_approval_stops_counting_when_the_answers_change_later(ready):
+    interview.finalize(ready, PAGE_ID)
+    gates.require(ready.paths, BRIEF_GATE)
+    write_answers(ready, {**INFORMATIONAL_ANSWERS, "angle": "تغيّرت بعد الاعتماد"})
+    assert gates.approval(ready.paths, BRIEF_GATE) is None
+    with pytest.raises(GateNotApproved):
+        gates.require(ready.paths, BRIEF_GATE)
+
+
+def test_finalize_refuses_when_the_questions_changed_after_approval(ready):
+    data = mapio.load_map(ready.paths.topical_map)
+    mapio.save_map(ready.paths.topical_map, mapio.update_page(data, PAGE_ID, {"page_role": "money"}),
+                   known_types=ready.known_types)
+    with pytest.raises(UserFixableError, match="no answer for 'offer'"):
+        interview.finalize(ready, PAGE_ID)
+    assert gates.approval(ready.paths, BRIEF_GATE) is None
+
+
+def test_a_brief_edited_between_the_check_and_the_record_is_not_approved(ready, monkeypatch):
+    original = interview.brief.render_to_file
+
+    def render_then_edit(niche, page_id):
+        target = original(niche, page_id)
+        stored = json.loads(niche.paths.brief_json(page_id).read_text(encoding="utf-8"))
+        write_brief(niche, {**stored, "audience": "تعديل بعد الفحص"})
+        return target
+
+    monkeypatch.setattr(interview.brief, "render_to_file", render_then_edit)
+    with pytest.raises(UserFixableError, match="changed while"):
+        interview.finalize(ready, PAGE_ID)
+    assert BRIEF_GATE not in (read_json(ready.paths.approvals) or {})

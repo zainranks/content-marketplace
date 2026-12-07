@@ -89,24 +89,37 @@ def approve(paths: NichePaths, gate: str, by: str, note: str = "") -> dict:
     return record
 
 
-def record_auto(paths: NichePaths, gate: str, by_reason: str) -> dict:
+def record_auto(paths: NichePaths, gate: str, by_reason: str, expected_sha256: str | None = None,
+                requires: dict[str, str] | None = None) -> dict:
     """An approval a script records because an earlier human approval covers it (same shape, `auto`: true).
-    It is tied to the file's hash like a human one, so editing the file afterwards invalidates it."""
+    It is tied to the file's hash like a human one, so editing the file afterwards invalidates it.
+    `expected_sha256`: the digest of the file the script checked; refused if the file differs now.
+    `requires`: {gate: sha256 of that gate's approved file}; the approval stops counting when that approval
+    is gone or its file changed."""
     target = gate_file(paths, gate)
     if not target.exists():
         raise UserFixableError(f"Nothing to approve for '{gate}': {target.name} does not exist yet")
-    record = {"by": by_reason, "at": now_iso(), "note": "", "file": target.name,
-              "sha256": content_digest(target), "auto": True}
+    digest = content_digest(target)
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise UserFixableError(f"{target.name} changed while it was being checked, so '{gate}' was not approved: "
+                               "run the command again.")
+    record = {"by": by_reason, "at": now_iso(), "note": "", "file": target.name, "sha256": digest, "auto": True,
+              **({"requires": dict(requires)} if requires else {})}
     write_json(paths.approvals, {**_records(paths), gate: record})
     return record
 
 
 def approval(paths: NichePaths, gate: str) -> dict | None:
-    """The approval record, or None when there is none or the approved file changed since."""
+    """The approval record, or None when there is none, the approved file changed since, or (automatic
+    approvals) an approval it depends on is gone or changed."""
     target = gate_file(paths, gate)
     record = _records(paths).get(gate)
     if not record or not target.exists() or record.get("sha256") != content_digest(target):
         return None
+    for dependency, digest in (record.get("requires") or {}).items():
+        covering = approval(paths, dependency)
+        if covering is None or covering.get("sha256") != digest:
+            return None
     return record
 
 

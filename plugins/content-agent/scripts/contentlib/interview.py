@@ -15,6 +15,7 @@ Answers without a brief field (template, pricing_proof, classification_choice) a
 """
 from __future__ import annotations
 
+import json
 import re
 
 from contentlib import brief, brief_recheck, gates, mapio, questions, store
@@ -214,23 +215,39 @@ def _refusal(found: list[dict]) -> str:
             "which need a new approval).")
 
 
+def _unchanged(niche: Niche, page_id: str, digest: str) -> None:
+    if store.content_digest(niche.paths.brief_json(page_id)) != digest:
+        raise UserFixableError(f"briefs/{page_id}.brief.json changed while it was being checked, so the brief "
+                               "was not approved: run `brief finalize` again.")
+
+
 def finalize(niche: Niche, page_id: str) -> dict:
-    """Approve the brief automatically when the approved interview and the brief agree; refuse otherwise."""
+    """Approve the brief automatically when the approved interview and the brief agree; refuse otherwise.
+    The approval binds the exact brief file that was checked, and stops counting if the answers change."""
     interview_gate = f"{gates.INTERVIEW_PREFIX}{page_id}"
     gates.require(niche.paths, interview_gate)
+    shape = check_shape(niche, page_id)  # the questions may have changed since the approval
+    if shape:
+        raise UserFixableError(f"The approved answers for '{page_id}' no longer fit its questions:\n- "
+                               + "\n- ".join(shape) + "\nAsk the person again and approve the new answers.")
+    digest = store.content_digest(niche.paths.brief_json(page_id)) if niche.paths.brief_json(page_id).exists() else ""
     result = brief.check(niche, page_id)
     if not result["ok"]:
         raise UserFixableError(f"The brief for '{page_id}' has problems, fix them first:\n- "
                                + "\n- ".join(result["problems"]))
+    _unchanged(niche, page_id, digest)
     answers, _ = _read_answers(niche, page_id)
-    doc = store.read_json(niche.paths.brief_json(page_id))
-    found = mismatches(niche, page_id, doc, answers)
+    found = mismatches(niche, page_id, json.loads(niche.paths.brief_json(page_id).read_text(encoding="utf-8")),
+                       answers)
     if found:
         raise UserFixableError(_refusal(found))
+    _unchanged(niche, page_id, digest)
     target = brief.render_to_file(niche, page_id)
     gates.require(niche.paths, interview_gate)  # still the approved answers
-    person = gates.approval(niche.paths, interview_gate)["by"]
-    gates.record_auto(niche.paths, f"{gates.BRIEF_PREFIX}{page_id}", f"auto (interview approved by {person})")
+    covering = gates.approval(niche.paths, interview_gate)
+    person = covering["by"]
+    gates.record_auto(niche.paths, f"{gates.BRIEF_PREFIX}{page_id}", f"auto (interview approved by {person})",
+                      expected_sha256=digest, requires={interview_gate: covering["sha256"]})
     mark_briefed(niche, page_id, f"auto (interview approved by {person})")
     return {"page_id": page_id, "interview_by": person, "brief_md": f"{target.parent.name}/{target.name}",
             "mismatches": []}

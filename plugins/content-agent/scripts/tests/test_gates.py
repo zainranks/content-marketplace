@@ -115,3 +115,24 @@ def test_pending_interviews_are_the_answer_files_without_a_valid_approval(paths)
     gates.approve(paths, "interview:c-page", by="K")
     paths.answers("c-page").write_text('{"changed": true}', encoding="utf-8")
     assert gates.pending_interviews(paths) == ["b-page", "c-page"]
+
+
+def test_record_auto_refuses_a_file_that_differs_from_the_checked_digest(paths):
+    paths.briefs.mkdir()
+    paths.brief_json("p-one").write_text("{}", encoding="utf-8")
+    with pytest.raises(UserFixableError, match="changed while"):
+        gates.record_auto(paths, "brief:p-one", "auto", expected_sha256="0" * 64)
+    assert gates.approval(paths, "brief:p-one") is None
+    digest = gates.content_digest(paths.brief_json("p-one"))
+    assert gates.record_auto(paths, "brief:p-one", "auto", expected_sha256=digest)["auto"] is True
+
+
+def test_an_auto_approval_depends_on_the_approval_it_requires(paths):
+    paths.briefs.mkdir()
+    paths.brief_json("p-one").write_text("{}", encoding="utf-8")
+    paths.answers("p-one").write_text("{}", encoding="utf-8")
+    covering = gates.approve(paths, "interview:p-one", by="K")
+    gates.record_auto(paths, "brief:p-one", "auto", requires={"interview:p-one": covering["sha256"]})
+    assert gates.approval(paths, "brief:p-one") is not None
+    gates.revoke(paths, "interview:p-one")
+    assert gates.approval(paths, "brief:p-one") is None
