@@ -78,9 +78,14 @@ def _shown(found: dict) -> str:
     return tx.page_kind(found.get("content_type") or "?", found.get("content_format"))
 
 
+def needs_decision(check: dict) -> bool:
+    """True when the check found something a person must settle and nobody has yet."""
+    return bool(check.get("needs_human")) and not check.get("resolved")
+
+
 def warnings_for(check: dict, page_id: str = "<page>") -> list[str]:
     """What a person must decide after the re-check, as one message (empty when there is nothing)."""
-    if not check.get("needs_human") or check.get("resolved"):
+    if not needs_decision(check):
         return []
     now, before = check.get("current") or {}, check.get("previous") or {}
     keep = f"`content-agent brief keep {page_id} --by NAME` stays with the planned kind"
@@ -170,7 +175,7 @@ def keep(niche: Niche, page_id: str, by: str, note: str = "", today: str | None 
     """Stay with the planned kind although the SERP shows something else; the reading is recorded so
     the same SERP is not reported again. Returns the page's classification."""
     data, check = _open_check(niche, page_id, by)
-    if not check.get("needs_human") or check.get("resolved"):
+    if not needs_decision(check):
         raise UserFixableError(f"Nothing to decide for '{page_id}': the SERP check found nothing a person must "
                                "settle (or it was settled already).")
     map_data = mapio.load_map(niche.paths.topical_map)

@@ -5,10 +5,10 @@ a suggestion and where it comes from. Task 14 turns the lists of several pages i
 """
 from __future__ import annotations
 
-from contentlib import currentpage, fanout
+from contentlib import brief_recheck, currentpage, fanout
 from contentlib import writing_standards as ws
 from contentlib.errors import UserFixableError
-from contentlib.formats import MONEY_ROLE, template_for_url
+from contentlib.formats import MONEY_ROLE, template_for_page
 from contentlib.niche import Niche
 
 CTA_DEFAULT_KEY = "default"
@@ -54,17 +54,12 @@ def require_data(data: object, page_id: str) -> dict:
     return data
 
 
-def _page_url(page: dict) -> str:
-    return str(page.get("url") or page.get("planned_url") or page.get("existing_url") or "")
-
-
 def _needs_classification_choice(data: dict | None) -> bool:
-    check = (data or {}).get("classification_check") or {}
-    return bool(check.get("needs_human")) and not check.get("resolved")
+    return brief_recheck.needs_decision((data or {}).get("classification_check") or {})
 
 
 def _money_questions(niche: Niche, page: dict) -> list[dict]:
-    template = template_for_url(niche, _page_url(page))
+    template = template_for_page(niche, page)
     return [
         _question(_TEMPLATE, SOURCE_NICHE, template or NO_TEMPLATE),
         _question(_OFFER), _question(_PRICING), _question(_OBJECTIONS),
@@ -73,8 +68,10 @@ def _money_questions(niche: Niche, page: dict) -> list[dict]:
     ]
 
 
-def _informational_questions(data: dict | None) -> list[dict]:
-    asked = [_question(spec) for spec in INFORMATIONAL_SET]
+def _informational_questions(niche: Niche, data: dict | None) -> list[dict]:
+    cta_prefill = niche.cta_codes.get(CTA_DEFAULT_KEY)
+    asked = [_question(spec, SOURCE_NICHE, cta_prefill) if spec is _CTA else _question(spec)
+             for spec in INFORMATIONAL_SET]
     return [*asked, _question(_CLASSIFICATION, SOURCE_SERP)] if _needs_classification_choice(data) else asked
 
 
@@ -95,7 +92,7 @@ def _facts(niche: Niche, page_id: str, data: dict | None) -> dict:
 def for_page(niche: Niche, page: dict, data: dict | None) -> dict:
     """The facts and the questions for one page (nothing is written)."""
     money = page.get("page_role") == MONEY_ROLE
-    asked = _money_questions(niche, page) if money else _informational_questions(data)
+    asked = _money_questions(niche, page) if money else _informational_questions(niche, data)
     if ws.is_seo_acuity(niche):
         asked = [*asked, _question(_TONE)]
     return {"page_id": page["id"], "page_role": page.get("page_role") or "informational",

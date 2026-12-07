@@ -105,11 +105,30 @@ def test_outline_comes_from_the_serp_headings_or_the_format(tmp_path):
     assert shared["facts"]["outline_from"] == "serp_headings" and bare["facts"]["outline_from"] == "format"
 
 
-def test_classification_check_helper_is_reused(tmp_path):
+def real_check(niche, found_type):
+    record = {"classification": {"content_type": found_type, "content_format": None, "status": "clear",
+                                 "intent": "x", "confidence": 0.9, "serp_features": [], "featured_snippet": None}}
+    return brief_recheck.classification_check(page_of(niche), record, brief_recheck.REASON_STALE)
+
+
+def test_classification_choice_follows_a_real_check(tmp_path):
     niche, _, _ = setup(tmp_path)
-    check = brief_recheck.classification_check(page_of(niche), {"classification": {}}, brief_recheck.REASON_FRESH)
+    changed = real_check(niche, "product")
+    assert changed["needs_human"]
+    asked = questions.for_page(niche, page_of(niche), data_with(classification_check=changed))
+    assert "classification_choice" in ids(asked)
+    settled = {**changed, "resolved": {"decision": "keep"}}
     assert "classification_choice" not in ids(
-        questions.for_page(niche, page_of(niche), data_with(classification_check=check)))
+        questions.for_page(niche, page_of(niche), data_with(classification_check=settled)))
+    assert brief_recheck.needs_decision(changed) and not brief_recheck.needs_decision(settled)
+
+
+def test_informational_cta_is_prefilled_from_the_niche(tmp_path):
+    with_code, _, _ = setup(tmp_path / "a", niche_overrides={"cta_codes": {"default": "[book]"}})
+    without, _, _ = setup(tmp_path / "b")
+    asked = by_id(questions.for_page(with_code, page_of(with_code), data_with()), "cta")
+    assert asked["prefill"] == "[book]" and asked["suggestion_source"] == questions.SOURCE_NICHE
+    assert by_id(questions.for_page(without, page_of(without), data_with()), "cta")["prefill"] is None
 
 
 def test_cli_lists_pages_in_input_order(tmp_path, capsys):

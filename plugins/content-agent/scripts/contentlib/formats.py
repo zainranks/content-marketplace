@@ -111,10 +111,15 @@ def _page_url(page: dict) -> str:
     return str(page.get("url") or page.get("planned_url") or page.get("existing_url") or "")
 
 
+def template_for_page(niche: Niche, page: dict) -> str | None:
+    """The `page_templates` name for the page's URL (the one mapping brief and write use), or None."""
+    return template_for_url(niche, _page_url(page))
+
+
 def format_id_for_page(niche: Niche, page: dict) -> str:
     """A money page follows the template of its URL prefix; every other page its classified format."""
     if page.get("page_role") == MONEY_ROLE:
-        mapped = template_for_url(niche, _page_url(page))
+        mapped = template_for_page(niche, page)
         if mapped:
             return mapped
     return format_id_for(page["classification"])
@@ -122,7 +127,7 @@ def format_id_for_page(niche: Niche, page: dict) -> str:
 
 def has_no_template(niche: Niche, page: dict) -> bool:
     """True for a money page whose URL matches no `page_templates` prefix."""
-    return page.get("page_role") == MONEY_ROLE and template_for_url(niche, _page_url(page)) is None
+    return page.get("page_role") == MONEY_ROLE and template_for_page(niche, page) is None
 
 
 def load_format(niche: Niche, format_id: str) -> FormatSpec:
