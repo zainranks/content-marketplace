@@ -9,6 +9,8 @@ from contentlib.errors import UserFixableError
 TOP_N_RESULTS = 10
 SERP_DEPTH = 20  # two result pages on mobile, so a full organic top 10 comes back
 DEFAULT_DEVICE = "mobile"
+DEFAULT_SKIP_TABS = ("redirection", "All old Urls", "Template", "Sheet2", "Writer")
+DEFAULT_EXISTING_MARKER = ("existing", "existing page", "صفحة موجودة")
 FETCH_WORKERS = 8
 VOLUME_TIE_RATIO = 0.2  # volumes within 20% count as a tie when choosing a group head
 ANGLE_MIN_TITLES = 3  # a content angle must appear in this many top-10 titles

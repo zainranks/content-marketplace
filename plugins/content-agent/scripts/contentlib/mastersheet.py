@@ -11,12 +11,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from contentlib import safefetch
+from contentlib.config import DEFAULT_EXISTING_MARKER, DEFAULT_SKIP_TABS
 from contentlib.errors import UserFixableError
 from contentlib.mastersheet_load import Grid, load_tabs
 from contentlib.textutils import host_of, normalize_text
 
-DEFAULT_SKIP_TABS = ("redirection", "All old Urls", "Template", "Sheet2", "Writer")
-DEFAULT_EXISTING_MARKER = ("existing", "existing page", "صفحة موجودة")
 MAIN_HEADERS = ("topic", "page", "main keyword", "الكلمة المفتاحية")
 CLUSTER_HEADERS = ("main", "parent", "main topic")
 SECONDARY_HEADERS = ("kw", "kws", "keywords")

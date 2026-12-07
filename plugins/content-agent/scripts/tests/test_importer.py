@@ -1,0 +1,151 @@
+import json
+
+import pytest
+from sheetkit import DOC, DOMAIN, write_workbook
+from support import make_niche
+
+from contentlib import importer
+from contentlib.cli.main import main
+from contentlib.errors import UserFixableError
+from contentlib.mastersheet import SheetRow
+from contentlib.store import read_csv, read_json
+from contentlib.validate import read_inputs
+
+ROLES = {"money": ["/courses/"], "informational": ["/blog/"]}
+NOW = "2026-12-07T10:00:00+00:00"
+COURSES = [
+    ["Main", "Topic", "KW", "URLs", "Doc", "Status"],
+    ["Quran", "online quran course", "quran classes | learn quran", f"https://{DOMAIN}/courses/online/", DOC,
+     "existing"],
+    [None, "tajweed course", "tajweed lessons", f"https://{DOMAIN}/courses/tajweed/", None, None],
+    [None, "home page kw", "home kw", f"https://{DOMAIN}/", None, None],
+]
+BLOG = [["Topic", "KW", "Link"], ["who is a hafiz", "hafiz", f"https://{DOMAIN}/blog/hafiz/"],
+        ["no url topic", "x", None]]
+
+
+def niche_for(tmp_path, **extra):
+    return make_niche(tmp_path / "niche", domain=DOMAIN, page_roles=ROLES, tab_roles={"Courses": "money"}, **extra)
+
+
+def sheet(tmp_path, tabs=None):
+    return write_workbook(tmp_path / "m.xlsx", tabs or {"Courses": COURSES, "Blog": BLOG})
+
+
+def row(url="", tab="Other"):
+    return SheetRow(tab, 2, "kw", (), "", url, "", (), False, {})
+
+
+def test_role_by_url_prefix_beats_tab(tmp_path):
+    niche = niche_for(tmp_path)
+    assert importer.page_role(row(f"https://{DOMAIN}/blog/x/", "Courses"), niche) == "informational"
+    assert importer.page_role(row(f"https://{DOMAIN}/courses/x/", "Blog"), niche) == "money"
+
+
+def test_role_falls_back_to_tab_then_none(tmp_path):
+    niche = niche_for(tmp_path)
+    assert importer.page_role(row("", "courses"), niche) == "money"
+    assert importer.page_role(row(f"https://{DOMAIN}/other/", "Misc"), niche) is None
+
+
+def test_run_writes_csv_json_and_report(tmp_path):
+    niche = niche_for(tmp_path)
+    summary = importer.run(niche, sheet(tmp_path), now=NOW)
+    csv_rows = read_csv(niche.paths.keywords_input)
+    assert csv_rows[0] == {"keyword": "online quran course", "type": "main", "notes": "", "page_ref": "Courses#2"}
+    assert [r["type"] for r in csv_rows[:3]] == ["main", "secondary", "secondary"]
+    assert csv_rows[1]["page_ref"] == "Courses#2"
+    data = read_json(niche.paths.import_json)
+    pages = {p["page_ref"]: p for p in data["pages"]}
+    assert data["imported_at"] == NOW and data["source"].endswith("m.xlsx")
+    first = pages["Courses#2"]
+    assert (first["pillar"], first["cluster"], first["page_role"]) == ("Courses", "Quran", "money")
+    assert (first["url_kind"], first["client_doc"]) == ("existing", DOC)
+    assert pages["Courses#3"]["url_kind"] == "planned"
+    assert pages["Blog#3"]["url_kind"] is None
+    assert pages["Blog#3"]["page_role"] is None
+    assert summary["pages"] == 4
+    report = (niche.paths.reports / "import.md").read_text(encoding="utf-8")
+    assert "Blog#3" in report and "Courses#4" in report
+
+
+def test_homepage_url_is_skipped_and_reported(tmp_path):
+    niche = niche_for(tmp_path)
+    summary = importer.run(niche, sheet(tmp_path), now=NOW)
+    refs = {p["page_ref"] for p in read_json(niche.paths.import_json)["pages"]}
+    assert "Courses#4" not in refs
+    assert "home kw" not in [r["keyword"] for r in read_csv(niche.paths.keywords_input)]
+    assert summary["skipped_urls"] == ["Courses#4"]
+
+
+def test_custom_skip_urls_replace_the_default(tmp_path):
+    niche = niche_for(tmp_path, skip_urls=["/blog/hafiz"])
+    importer.run(niche, sheet(tmp_path), now=NOW)
+    refs = {p["page_ref"] for p in read_json(niche.paths.import_json)["pages"]}
+    assert "Blog#2" not in refs and "Courses#4" in refs
+
+
+def test_reimport_is_byte_identical_and_old_rows_are_replaced(tmp_path):
+    niche = niche_for(tmp_path)
+    source = sheet(tmp_path)
+    importer.run(niche, source, now=NOW)
+    first = (niche.paths.keywords_input.read_bytes(), niche.paths.import_json.read_bytes(),
+             (niche.paths.reports / "import.md").read_bytes())
+    importer.run(niche, source, now=NOW)
+    assert first == (niche.paths.keywords_input.read_bytes(), niche.paths.import_json.read_bytes(),
+                     (niche.paths.reports / "import.md").read_bytes())
+
+
+def test_imported_csv_reads_with_validate_inputs(tmp_path):
+    niche = niche_for(tmp_path)
+    importer.run(niche, sheet(tmp_path), now=NOW)
+    items = {i.keyword: i.input_type for i in read_inputs(niche)}
+    assert items["online quran course"] == "main" and items["quran classes"] == "secondary"
+
+
+def test_old_csv_without_page_ref_still_reads(tmp_path):
+    niche = niche_for(tmp_path)
+    niche.paths.keywords_input.write_text("keyword,type,notes\nfadl,main,\n", encoding="utf-8")
+    assert [i.keyword for i in read_inputs(niche)] == ["fadl"]
+
+
+def test_hand_made_rows_are_refused_without_replace(tmp_path):
+    niche = niche_for(tmp_path)
+    niche.paths.keywords_input.write_text("keyword,type,notes\nfadl,main,\n", encoding="utf-8")
+    with pytest.raises(UserFixableError, match="--replace"):
+        importer.run(niche, sheet(tmp_path), now=NOW)
+    assert "fadl" in niche.paths.keywords_input.read_text(encoding="utf-8")
+    importer.run(niche, sheet(tmp_path), now=NOW, replace=True)
+    assert "fadl" not in niche.paths.keywords_input.read_text(encoding="utf-8")
+
+
+def test_a_hand_added_row_among_imported_ones_is_refused(tmp_path):
+    niche = niche_for(tmp_path)
+    source = sheet(tmp_path)
+    importer.run(niche, source, now=NOW)
+    with niche.paths.keywords_input.open("a", encoding="utf-8") as handle:
+        handle.write("my own,secondary,,\n")
+    with pytest.raises(UserFixableError, match="--replace"):
+        importer.run(niche, source, now=NOW)
+
+
+def test_tabs_option_limits_the_import(tmp_path):
+    niche = niche_for(tmp_path)
+    summary = importer.run(niche, sheet(tmp_path), ("Blog",), now=NOW)
+    assert {p["tab"] for p in read_json(niche.paths.import_json)["pages"]} == {"Blog"}
+    assert summary["per_tab"] == {"Blog": 2}
+
+
+def test_cli_prints_json_summary_and_registers(tmp_path, capsys):
+    niche = niche_for(tmp_path)
+    code = main(["--niche", str(niche.root), "import", "mastersheet", sheet(tmp_path), "--tabs", "Courses", "--json"])
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["per_tab"] == {"Courses": 2}
+
+
+def test_cli_replace_flag(tmp_path, capsys):
+    niche = niche_for(tmp_path)
+    niche.paths.keywords_input.write_text("keyword,type,notes\nfadl,main,\n", encoding="utf-8")
+    args = ["--niche", str(niche.root), "import", "mastersheet", sheet(tmp_path)]
+    assert main(args) == 2
+    assert main([*args, "--replace"]) == 0

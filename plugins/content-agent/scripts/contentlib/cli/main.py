@@ -18,6 +18,7 @@ from contentlib.cli import (
     factcheck_cmd,
     gap_cmd,
     gates_cmd,
+    import_cmd,
     inventory_cmd,
     map_cmd,
     niche_cmd,
@@ -30,7 +31,7 @@ from contentlib.errors import ContentError
 
 COMMAND_MODULES = (
     niche_cmd, doctor_cmd, inventory_cmd, validate_cmd, calibrate_cmd, gates_cmd, map_cmd, gap_cmd,
-    brief_cmd, review_cmd, factcheck_cmd, publish_cmd, coverage_cmd, status_cmd, evals_cmd,
+    brief_cmd, review_cmd, factcheck_cmd, publish_cmd, coverage_cmd, status_cmd, evals_cmd, import_cmd,
 )
 USAGE_EXIT_CODE = 2
 NICHE_OPTION = "--niche"

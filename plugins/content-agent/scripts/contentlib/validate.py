@@ -24,7 +24,7 @@ from contentlib.textutils import normalize_text, normalize_url
 from contentlib.validate_report import SUGGESTIONS_FILE, VALIDATION, Target, write_outputs
 
 INPUT_TYPES = ("main", "secondary")
-INPUT_COLUMNS = ["keyword", "type", "notes"]
+INPUT_COLUMNS = ["keyword", "type", "notes", "page_ref"]  # page_ref: set by `import mastersheet`, optional
 REVIEW_STATUSES = decisions.STATUSES_NEEDING_HUMAN_TYPE
 ONPAGE_STATUSES = (UNCERTAIN, MIXED, MIXED_TWO)
 AGENT = "agent"

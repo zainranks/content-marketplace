@@ -5,6 +5,7 @@ import pytest
 from contentlib import niche as niche_mod
 from contentlib.config import Thresholds
 from contentlib.errors import UserFixableError
+from contentlib.mastersheet import DEFAULT_EXISTING_MARKER, DEFAULT_SKIP_TABS
 
 VALID = textwrap.dedent("""\
     ---
@@ -154,3 +155,53 @@ def test_aio_thresholds_parse_as_decimals():
 def test_aio_thresholds_reject_impossible_values(overrides):
     with pytest.raises(UserFixableError, match="Threshold"):
         Thresholds.from_mapping(overrides)
+
+
+def test_import_settings_default_when_absent(tmp_path):
+    n = niche_mod.load_niche(write_niche(tmp_path))
+    assert n.page_roles == {} and n.tab_roles == {} and n.page_templates == {} and n.cta_codes == {}
+    assert n.skip_urls == ("/",)
+    assert n.skip_tabs == DEFAULT_SKIP_TABS
+    assert n.existing_marker == DEFAULT_EXISTING_MARKER
+
+
+def test_import_settings_are_read(tmp_path):
+    extra = textwrap.dedent("""\
+        page_roles: {money: ["/courses/"], informational: ["/blog/"]}
+        tab_roles: {Courses: money}
+        existing_marker: [live]
+        skip_tabs: [Junk]
+        skip_urls: ["/", "/about/"]
+        page_templates: {"/courses/": course-page}
+        cta_codes: {default: "[cta]"}
+        """)
+    n = niche_mod.load_niche(write_niche(tmp_path, VALID.replace("competitors:", extra + "competitors:", 1)))
+    assert n.page_roles == {"money": ("/courses/",), "informational": ("/blog/",)}
+    assert n.tab_roles == {"Courses": "money"}
+    assert n.existing_marker == ("live",) and n.skip_tabs == ("Junk",)
+    assert n.skip_urls == ("/", "/about/")
+    assert n.page_templates == {"/courses/": "course-page"} and n.cta_codes == {"default": "[cta]"}
+
+
+@pytest.mark.parametrize("line, message", [
+    ("page_roles: [a]", "page_roles"),
+    ("page_roles: {service: [/x/]}", "money"),
+    ("page_roles: {money: /x/}", "page_roles"),
+    ("tab_roles: {Courses: service}", "money"),
+    ("tab_roles: [Courses]", "tab_roles"),
+    ("existing_marker: live", "existing_marker"),
+    ("skip_tabs: [1]", "skip_tabs"),
+    ("skip_urls: /", "skip_urls"),
+    ("page_templates: [a]", "page_templates"),
+    ("cta_codes: {default: 5}", "cta_codes"),
+])
+def test_import_settings_fail_fast_on_wrong_types(tmp_path, line, message):
+    text = VALID.replace("competitors:", line + "\ncompetitors:", 1)
+    with pytest.raises(UserFixableError, match=message):
+        niche_mod.load_niche(write_niche(tmp_path, text))
+
+
+def test_import_paths(tmp_path):
+    n = niche_mod.load_niche(write_niche(tmp_path))
+    assert n.paths.imports == tmp_path / "imports"
+    assert n.paths.import_json == tmp_path / "imports" / "mastersheet.json"

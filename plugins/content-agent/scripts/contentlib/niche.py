@@ -3,12 +3,12 @@ prose (audience, tone, rules) the writing and review agents read."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from contentlib import taxonomy as tx
 from contentlib import writing_standards as ws
-from contentlib.config import DEFAULT_DEVICE, Thresholds
+from contentlib.config import DEFAULT_DEVICE, DEFAULT_EXISTING_MARKER, DEFAULT_SKIP_TABS, Thresholds
 from contentlib.errors import UserFixableError
 from contentlib.store import split_front_matter
 from contentlib.textutils import host_of
@@ -16,6 +16,8 @@ from contentlib.textutils import host_of
 NICHE_FILE = "niche.md"
 REQUIRED_FIELDS = ("name", "domain", "language_code", "location_code")
 DEVICES = ("mobile", "desktop")
+PAGE_ROLES = ("money", "informational")
+DEFAULT_SKIP_URLS = ("/",)
 _TYPE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _SECTION = re.compile(r"^##\s+(.+?)\s*$", re.M)
 _PAGE_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # the same shape the map schema requires
@@ -114,6 +116,14 @@ class NichePaths:
         return self.root / "evals"
 
     @property
+    def imports(self) -> Path:
+        return self.root / "imports"
+
+    @property
+    def import_json(self) -> Path:
+        return self.imports / "mastersheet.json"
+
+    @property
     def approvals(self) -> Path:
         return self.decisions / "approvals.json"
 
@@ -167,6 +177,13 @@ class Niche:
     sections: dict[str, str]
     writing_standards: str = ws.DEFAULT
     internal_links: bool = True
+    page_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    tab_roles: dict[str, str] = field(default_factory=dict)
+    existing_marker: tuple[str, ...] = DEFAULT_EXISTING_MARKER
+    skip_tabs: tuple[str, ...] = DEFAULT_SKIP_TABS
+    skip_urls: tuple[str, ...] = DEFAULT_SKIP_URLS
+    page_templates: dict[str, str] = field(default_factory=dict)
+    cta_codes: dict[str, str] = field(default_factory=dict)
 
     @property
     def root(self) -> Path:
@@ -234,6 +251,7 @@ def load_niche(root: Path) -> Niche:
         body=body,
         sections=_sections(body),
         **_writing_settings(meta),
+        **_import_settings(meta),
     )
 
 
@@ -247,6 +265,60 @@ def _writing_settings(meta: dict) -> dict:
     if not isinstance(links, bool):
         raise UserFixableError(f"{NICHE_FILE}: internal_links must be true or false, got {links!r}")
     return {"writing_standards": profile, "internal_links": links}
+
+
+def _import_settings(meta: dict) -> dict:
+    """The mastersheet import settings: page roles by URL prefix or tab, markers, skips, templates, CTA codes."""
+    return {
+        "page_roles": _page_roles(meta.get("page_roles")),
+        "tab_roles": _tab_roles(meta.get("tab_roles")),
+        "existing_marker": _strings(meta.get("existing_marker"), "existing_marker", DEFAULT_EXISTING_MARKER),
+        "skip_tabs": _strings(meta.get("skip_tabs"), "skip_tabs", DEFAULT_SKIP_TABS),
+        "skip_urls": _strings(meta.get("skip_urls"), "skip_urls", DEFAULT_SKIP_URLS),
+        "page_templates": _string_map(meta.get("page_templates"), "page_templates"),
+        "cta_codes": _string_map(meta.get("cta_codes"), "cta_codes"),
+    }
+
+
+def _mapping(value: object, field_name: str) -> dict:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise UserFixableError(f"{NICHE_FILE}: {field_name} must be a mapping (key: value)")
+    return value
+
+
+def _strings(value: object, field_name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    if value is None:
+        return default
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise UserFixableError(f"{NICHE_FILE}: {field_name} must be a list of text values")
+    return tuple(value)
+
+
+def _string_map(value: object, field_name: str) -> dict[str, str]:
+    mapping = _mapping(value, field_name)
+    if not all(isinstance(k, str) and isinstance(v, str) for k, v in mapping.items()):
+        raise UserFixableError(f"{NICHE_FILE}: {field_name} must map text to text")
+    return dict(mapping)
+
+
+def _role(value: object, field_name: str) -> str:
+    if value not in PAGE_ROLES:
+        raise UserFixableError(f"{NICHE_FILE}: {field_name} role must be one of {', '.join(PAGE_ROLES)}, got {value!r}")
+    return value  # type: ignore[return-value]
+
+
+def _page_roles(value: object) -> dict[str, tuple[str, ...]]:
+    mapping = _mapping(value, "page_roles")
+    return {_role(role, "page_roles"): _strings(prefixes, "page_roles", ()) for role, prefixes in mapping.items()}
+
+
+def _tab_roles(value: object) -> dict[str, str]:
+    mapping = _mapping(value, "tab_roles")
+    if not all(isinstance(tab, str) for tab in mapping):
+        raise UserFixableError(f"{NICHE_FILE}: tab_roles keys must be tab names")
+    return {tab: _role(role, "tab_roles") for tab, role in mapping.items()}
 
 
 def _as_list(value: object, field: str) -> list:

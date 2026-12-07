@@ -18,6 +18,13 @@ markdown body is read by the agents (writer, reviewer, fact-checker) before ever
 | `custom_types` | no | page types of this niche only (below) |
 | `writing_standards` | no | `default` (default) or `seo-acuity`: which rules the articles are written and reviewed by (below) |
 | `internal_links` | no | `true` or `false`: whether articles link to the site's other pages. Default `false` under `seo-acuity`, `true` otherwise (below) |
+| `page_roles` | no | `{money: ["/courses/"], informational: ["/blog/"]}`: the role of a page by URL prefix; used by the mastersheet import (below) |
+| `tab_roles` | no | `{Courses: money}`: the role of every page in a mastersheet tab when no URL prefix matches |
+| `existing_marker` | no | cell texts that mark a mastersheet row as an existing page; default `[existing, existing page, صفحة موجودة]` |
+| `skip_tabs` | no | mastersheet tabs that are not imported; default `[redirection, All old Urls, Template, Sheet2, Writer]` |
+| `skip_urls` | no | URL paths whose rows are not imported; default `["/"]` (the homepage) |
+| `page_templates` | no | `{"/courses/": course-page}`: the format template for pages under a URL prefix |
+| `cta_codes` | no | `{default: "<code>"}`: the CTA code a page uses |
 | `competitors` | no | 3–5 competitor domains, needed by gap analysis. `content-agent validate competitors` lists the domains that rank most often in the stored SERPs |
 | `brand_terms` | no | brand names (yours and the competitors', every spelling): keywords holding them are left out of gap analysis |
 | `thresholds` | no | only the numbers you change (below) |
@@ -140,3 +147,19 @@ Write each section in plain words. An empty section means no rule.
 | `## ممنوعات` | words, claims and topics that must not appear |
 | `## CTA الافتراضي` | what the reader is asked to do at the end of an article |
 | `## أمثلة لكتابة ممتازة` | short passages that show the voice the team wants |
+
+## Mastersheet import settings
+
+The mastersheet import command (`content-agent import mastersheet <xlsx or Google Sheets link>`, options
+`--tabs "A,B"`, `--replace`, `--json`) writes `keywords-input.csv` (every row tagged with `page_ref` =
+`<tab>#<row>`), `imports/mastersheet.json` and `reports/import.md`. A page's role is `money` or
+`informational`: the longest matching `page_roles` URL prefix wins, then `tab_roles`; a page that matches
+neither has no role and is listed in the report. A row whose URL path is in `skip_urls` is skipped and
+reported. `keywords-input.csv` rows typed by hand (no `page_ref`) are never overwritten unless `--replace`
+is passed.
+
+```yaml
+page_roles: {money: ["/courses/"], informational: ["/blog/"]}
+tab_roles: {Courses: money}
+skip_urls: ["/"]
+```

@@ -14,6 +14,25 @@ writing_standards: {{writing_standards}}
 # false = البريف من غير روابط داخلية والمقال ما فيهوش روابط ومفيش تقرير يتامى (orphans)
 {{internal_links_line}}
 
+# استيراد الماستر شيت (اختياري): الأمر `content-agent import mastersheet <ملف أو لينك>`
+# دور الصفحة: money (صفحة تحويل) أو informational (محتوى معلوماتي). الأولوية لبداية الرابط، وبعدها التبويب
+# لو الدور مش معروف الصفحة بتتحط في reports/import.md تحت "دور غير معروف"
+page_roles: {}
+# مثال: page_roles: {money: ["/courses/"], informational: ["/blog/"]}
+tab_roles: {}
+# مثال: tab_roles: {Courses: money}
+# كلمات في خلية بتدل إن الصفحة موجودة فعلًا (الافتراضي: existing, existing page, صفحة موجودة)
+# existing_marker: [existing, live]
+# تبويبات بتتخطى (الافتراضي: redirection, All old Urls, Template, Sheet2, Writer)
+# skip_tabs: [redirection, Template]
+# روابط بتتخطى (الافتراضي: الصفحة الرئيسية "/" بس)
+# skip_urls: ["/", "/about/"]
+# قالب الصفحة حسب بداية الرابط (اسم ملف في formats/)، وأكواد الـ CTA (بيستخدمهم تجهيز البريفات لاحقًا)
+page_templates: {}
+# مثال: page_templates: {"/courses/": course-page}
+cta_codes: {}
+# مثال: cta_codes: {default: "[cta-courses]"}
+
 # أنواع المحتوى اللي الموقع يقدر يعملها. أي كيوورد السيرب بتاعها نوع غير دول = not a fit
 # الأنواع الجاهزة: blog_post, service_page, product_page, category_page, landing_page, tool, video, forum, hub
 supported_types: {{supported_types}}
