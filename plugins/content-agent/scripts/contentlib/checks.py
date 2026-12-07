@@ -224,14 +224,19 @@ def over_optimization(draft: Draft, brief: dict, thresholds: Thresholds) -> dict
                        details=[f"{occurrences} تكرار في {total} كلمة"], missing=missing)
 
 
-def length_check(draft: Draft, brief: dict) -> dict:
-    """The body's word count against the brief's target_length: a warning, never a failure (the target guides)."""
+def length_check(draft: Draft, brief: dict, *, enforce_min: bool = True) -> dict:
+    """The body's word count against the brief's target_length: below the floor fails, above the ceiling warns."""
     words = textutils.word_count(draft.plain_text)
     target = brief.get("target_length") or {}
     low, high = target.get("min_words"), target.get("max_words")
-    outside = bool(target) and not low <= words <= high
-    missing = [f"الطول {words} كلمة، والبريف طالب من {low} لـ {high}"] if outside else []
-    return make_result("length", WARN if outside else PASS, score=words, details=[f"{words} كلمة"], missing=missing)
+    details = [f"{words} كلمة"]
+    if not target or low <= words <= high:
+        return make_result("length", PASS, score=words, details=details)
+    fails = words < low and enforce_min
+    if fails:
+        details.append(f"الحد الأدنى {low}")
+    missing = [f"الطول {words} كلمة، والبريف طالب من {low} لـ {high}"]
+    return make_result("length", FAIL if fails else WARN, score=words, details=details, missing=missing)
 
 
 # ------------------------------------------------------------------ meta, fact check, placeholders

@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from statistics import median
+from statistics import median, quantiles
 
 from contentlib import brief_recheck, costs, mapio, onpage, pagecontent, validate
 from contentlib.config import HEADING_MIN_PAGES
@@ -33,8 +33,9 @@ HEADING_LEVELS = (2, 3)
 HEADING_SIMILARITY = 0.6  # two headings are "the same" when this share of their stems overlap
 QUESTION_DUPLICATE_SIMILARITY = 0.8
 MIN_MATCHING_PAGES = 2  # fewer same-type results than this and the next results fill the list
-LENGTH_LOW_RATIO = 0.85
-LENGTH_HIGH_RATIO = 1.25
+LENGTH_OUTLIER_IQR = 1.5  # pages outside [Q1 - 1.5 IQR, Q3 + 1.5 IQR] are dropped from the length target
+LENGTH_MIN_PAGES_FOR_OUTLIERS = 4  # below this, quartiles say nothing: keep every page
+LENGTH_HIGH_FACTOR = 1.3  # the ceiling is at least this multiple of the median
 LENGTH_STEP = 50
 TERM_MIN_PAGES = 2
 TERM_MIN_CHARS = 3
@@ -91,15 +92,27 @@ def _round_to_step(value: float) -> int:
     return int(round(value / LENGTH_STEP)) * LENGTH_STEP
 
 
+def _without_outliers(counts: list[int]) -> list[int]:
+    if len(counts) < LENGTH_MIN_PAGES_FOR_OUTLIERS:
+        return counts
+    q1, _, q3 = quantiles(counts, n=4, method="inclusive")
+    spread = (q3 - q1) * LENGTH_OUTLIER_IQR
+    return [count for count in counts if q1 - spread <= count <= q3 + spread]
+
+
 def length_stats(word_counts: list[int]) -> dict:
-    counts = sorted(count for count in word_counts if count > 0)
-    if not counts:
-        return {"pages": 0, "median": None, "min": None, "max": None, "suggested": None}
+    """The length target: the median of the pages (outliers dropped) is the floor, the ceiling follows p75."""
+    all_counts = sorted(count for count in word_counts if count > 0)
+    if not all_counts:
+        return {"pages": 0, "median": None, "min": None, "max": None, "p75": None, "outliers_removed": 0,
+                "suggested": None}
+    counts = _without_outliers(all_counts)
     middle = int(median(counts))
-    low = max(1, _round_to_step(middle * LENGTH_LOW_RATIO))
-    high = max(low + LENGTH_STEP, _round_to_step(middle * LENGTH_HIGH_RATIO))
-    return {"pages": len(counts), "median": middle, "min": counts[0], "max": counts[-1],
-            "suggested": {"min_words": low, "max_words": high}}
+    p75 = int(quantiles(counts, n=4, method="inclusive")[2]) if len(counts) > 1 else counts[0]
+    low = max(1, _round_to_step(middle))
+    high = max(low + LENGTH_STEP, _round_to_step(max(p75, middle * LENGTH_HIGH_FACTOR)))
+    return {"pages": len(counts), "median": middle, "min": counts[0], "max": counts[-1], "p75": p75,
+            "outliers_removed": len(all_counts) - len(counts), "suggested": {"min_words": low, "max_words": high}}
 
 
 # ------------------------------------------------------------------ headings

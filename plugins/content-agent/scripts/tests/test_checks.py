@@ -269,14 +269,22 @@ def test_stuffed_draft_fails():
 
 # ------------------------------------------------------------------ length
 
-@pytest.mark.parametrize(("words", "status"), [(100, "warn"), (300, "pass"), (900, "warn")])
-def test_length_warns_outside_the_brief_target(words, status):
+@pytest.mark.parametrize(("words", "status"), [(100, "fail"), (300, "pass"), (900, "warn")])
+def test_length_fails_below_and_warns_above_the_brief_target(words, status):
     text = f"{FRONT}# {KEYWORD}\n\n{filler(words - 3)}\n"
     check = checks.length_check(parsed(text), brief(target_length={"min_words": 250, "max_words": 600}))
     assert (check["id"], check["status"], check["score"]) == ("length", status, words)
-    assert bool(check["missing"]) == (status == "warn")
-    if status == "warn":
+    assert bool(check["missing"]) == (status != "pass")
+    if status != "pass":
         assert "250" in check["missing"][0] and "600" in check["missing"][0]
+    if status == "fail":
+        assert "الحد الأدنى 250" in check["details"][-1]
+
+
+def test_length_below_min_only_warns_when_min_is_not_enforced():
+    text = f"{FRONT}# {KEYWORD}\n\n{filler(97)}\n"
+    target = brief(target_length={"min_words": 250, "max_words": 600})
+    assert checks.length_check(parsed(text), target, enforce_min=False)["status"] == "warn"
 
 
 def test_length_without_a_target_passes():

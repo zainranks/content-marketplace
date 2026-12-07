@@ -28,7 +28,7 @@ def text_page_serp():
 def test_data_writes_the_research_file(tmp_path, capsys, monkeypatch):
     niche, fake, _ = setup(tmp_path, monkeypatch)
     code, out, err = run_cli(capsys, niche, "brief", "data", PAGE_ID)
-    assert code == 0 and "5 page(s) read" in out and "brief check" in out and err == ""
+    assert code == 0 and "10 page(s) read" in out and "brief check" in out and err == ""
     data = data_of(niche)
     assert data["page_id"] == PAGE_ID and data["main_keyword"] == FADL
     assert data["secondary_keywords"] and data["search_volume"] == 5400
@@ -37,9 +37,9 @@ def test_data_writes_the_research_file(tmp_path, capsys, monkeypatch):
     assert data["classification_check"]["reason"] == "fresh"
     assert len(data["serp"]["results"]) == 10 and data["serp"]["paa"] and data["serp"]["related"]
     assert len(data["serp_references"]) == 10 and data["serp_references"][0]["content_type"] == "blog_post"
-    assert [p["position"] for p in data["pages_read"]] == [1, 2, 3, 4, 5]
-    assert data["length"]["pages"] == 5 and data["length"]["suggested"]["min_words"] > 0
-    assert data["common_headings"][0]["pages"] == 5
+    assert [p["position"] for p in data["pages_read"]] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    assert data["length"]["pages"] == 10 and data["length"]["suggested"]["min_words"] > 0
+    assert data["common_headings"][0]["pages"] == 10
     assert all(c["text"] != "اترك تعليقا" for c in data["common_headings"])
     assert any("عذاب القبر" in t["term"] for t in data["terms"])
     assert {q["source"] for q in data["questions"]} >= {"paa", "heading"}
@@ -54,11 +54,11 @@ def test_data_writes_the_research_file(tmp_path, capsys, monkeypatch):
 def test_data_prefers_pages_of_the_planned_type_and_records_spend(tmp_path, capsys, monkeypatch):
     niche, fake, _ = setup(tmp_path, monkeypatch)
     run_cli(capsys, niche, "brief", "data", PAGE_ID)
-    assert fake.count("serp") == 1 and fake.count("page") == 5
+    assert fake.count("serp") == 1 and fake.count("page") == 10
     kinds = [row["kind"] for row in read_jsonl(niche.paths.spend)]
-    assert kinds.count("serp") == 1 and kinds.count("content_parsing") == 5
+    assert kinds.count("serp") == 1 and kinds.count("content_parsing") == 10
     run_cli(capsys, niche, "brief", "data", PAGE_ID)
-    assert fake.count("serp") == 1 and fake.count("page") == 5  # everything cached
+    assert fake.count("serp") == 1 and fake.count("page") == 10  # everything cached
 
 
 def test_unreadable_page_is_a_warning_and_a_direct_read_is_the_fallback(tmp_path, capsys, monkeypatch):
@@ -71,7 +71,7 @@ def test_unreadable_page_is_a_warning_and_a_direct_read_is_the_fallback(tmp_path
     assert code == 0 and "WARNING" in err and "site4.com" in err
     data = data_of(niche)
     sources = {p["position"]: p["source"] for p in data["pages_read"]}
-    assert sources[3] == "direct" and 4 not in sources and len(data["pages_read"]) == 4
+    assert sources[3] == "direct" and 4 not in sources and len(data["pages_read"]) == 9
     assert any("site4.com" in w for w in data["warnings"])
 
 
@@ -255,10 +255,10 @@ def test_data_refuses_a_page_that_is_not_ready(tmp_path, capsys, monkeypatch):
 def test_data_stops_for_cost_approval_before_any_paid_call(tmp_path, capsys, monkeypatch):
     niche, fake, _ = setup(tmp_path, monkeypatch, niche_overrides={"thresholds": {"approval_request_threshold": 3}})
     code, _, err = run_cli(capsys, niche, "brief", "data", PAGE_ID)
-    assert code == 3 and "--approve-cost" in err and "6 requests" in err and fake.calls == []
+    assert code == 3 and "--approve-cost" in err and "11 requests" in err and fake.calls == []
     assert SERP_USD > 0 and CONTENT_PARSING_USD > 0
     code, _, _ = run_cli(capsys, niche, "brief", "data", PAGE_ID, "--approve-cost")
-    assert code == 0 and fake.count("page") == 5
+    assert code == 0 and fake.count("page") == 10
 
 
 def test_data_json_flag_prints_the_file(tmp_path, capsys, monkeypatch):

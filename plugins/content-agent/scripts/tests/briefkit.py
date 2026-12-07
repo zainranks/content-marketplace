@@ -34,11 +34,11 @@ def parsed(headings: list[tuple[int, str]], text: str) -> dict:
 
 
 def page_items() -> dict[str, dict]:
-    """The first five blog results of the FADL SERP, readable, sharing headings and terms."""
+    """The first ten blog results of the FADL SERP, readable, sharing headings and terms."""
     body = "عذاب القبر والشفاعة للمؤمن " * 40
     shared = [(2, "نزول السورة"), (2, "فضل قراءتها"), (3, "ما هو فضلها كل ليلة؟")]
     return {f"https://site{n}.com/blog/post": parsed([*shared, (2, f"قسم خاص {n}"), (2, "اترك تعليقا")], body)
-            for n in range(1, 6)}
+            for n in range(1, 11)}
 
 
 def write_map(niche: Niche, *, classified_at: str | None = None, status: str = "planned",

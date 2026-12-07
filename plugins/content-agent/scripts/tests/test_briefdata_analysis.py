@@ -17,7 +17,21 @@ def test_length_reports_median_range_and_a_suggested_window():
     stats = briefdata.length_stats([1000, 1500, 2000])
     assert stats["pages"] == 3 and stats["median"] == 1500 and stats["min"] == 1000 and stats["max"] == 2000
     low, high = stats["suggested"]["min_words"], stats["suggested"]["max_words"]
-    assert 0 < low < 1500 < high
+    assert low == 1500 < high
+    assert stats["outliers_removed"] == 0 and stats["p75"] == 1750
+
+
+def test_length_min_is_median_after_dropping_outliers():
+    stats = briefdata.length_stats([1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 15000])
+    assert stats["outliers_removed"] == 1
+    assert stats["median"] == 1400
+    assert stats["suggested"]["min_words"] == 1400
+    assert stats["suggested"]["max_words"] == 1800  # max(p75=1600, 1400*1.3=1820) -> 1820 rounded to 50
+
+
+def test_length_with_few_pages_keeps_all():
+    stats = briefdata.length_stats([800, 1200])
+    assert stats["outliers_removed"] == 0 and stats["suggested"]["min_words"] == 1000
 
 
 def test_length_ignores_empty_pages_and_survives_no_pages():

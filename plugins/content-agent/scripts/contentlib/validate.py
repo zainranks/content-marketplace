@@ -27,6 +27,7 @@ INPUT_TYPES = ("main", "secondary")
 INPUT_COLUMNS = ["keyword", "type", "notes"]
 REVIEW_STATUSES = decisions.STATUSES_NEEDING_HUMAN_TYPE
 ONPAGE_STATUSES = (UNCERTAIN, MIXED, MIXED_TWO)
+ONPAGE_TOP_PAGES = 5  # keyword validation reads the top five results, independent of the brief's top-10 length research
 AGENT = "agent"
 ONPAGE = "onpage"
 ACCEPTED = "new"
@@ -382,7 +383,7 @@ def run_onpage(niche: Niche, fetcher: Fetcher, approve_cost: bool = False,
                loader: Callable[[str], str | None] | None = None, target: Target = VALIDATION) -> dict:
     """Tier C (plan §5.3-C): read the top pages of unsettled keywords and decide those again."""
     state = load_state(niche, target)
-    urls = onpage_urls(state, niche.thresholds.brief_top_pages)
+    urls = onpage_urls(state, ONPAGE_TOP_PAGES)
     todo = onpage.missing(fetcher, urls)
     costs.ensure_approved(costs.estimate_pages(len(todo)), approve_cost, niche.thresholds.approval_request_threshold)
     onpage.collect(fetcher, urls, loader)

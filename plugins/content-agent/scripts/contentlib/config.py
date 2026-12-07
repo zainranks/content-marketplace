@@ -57,7 +57,7 @@ class Thresholds:
     max_review_rounds: int = 3
     keyword_density_max: float = 0.025
     approval_request_threshold: int = MAX_APPROVAL_REQUESTS
-    brief_top_pages: int = 5
+    brief_top_pages: int = 10
 
     @classmethod
     def from_mapping(cls, overrides: dict | None) -> Thresholds:
