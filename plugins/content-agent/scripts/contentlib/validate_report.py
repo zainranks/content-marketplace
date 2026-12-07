@@ -278,6 +278,10 @@ def _groups(records: list[dict], existing_pages: set[str]) -> list[str]:
     return [*lines, ""]
 
 
+ACCEPT_CANDIDATE_NOTE = ("للصفوف اللي سببها `main_keyword_changed`: لو موافق على الكلمة المقترحة اكتبها في خانة "
+                         "`keyword` بدل كلمة الشيت (غير كده سيب كلمة الشيت زي ما هي).")
+
+
 def _exceptions(records: list[dict], pages: dict[str, dict] | None) -> list[str]:
     """First section of an imported run's report: only the pages where the SERP disagrees with the sheet."""
     if pages is None:
@@ -285,7 +289,10 @@ def _exceptions(records: list[dict], pages: dict[str, dict] | None) -> list[str]
     rows = validate_review.exceptions(records, validate_review.review_cells(records, pages))
     if not rows:
         return [EXCEPTIONS_TITLE, "", NO_EXCEPTIONS, ""]
-    return [EXCEPTIONS_TITLE, "", *_table(["الكلمة", "page_ref", "الأسباب", "الاقتراح"], rows), ""]
+    table = [EXCEPTIONS_TITLE, "", *_table(["الكلمة", "page_ref", "الأسباب", "الاقتراح"], rows), ""]
+    if any(decisions.REVIEW_KEYWORD_CHANGED in str(row[2]) for row in rows):
+        return [*table, ACCEPT_CANDIDATE_NOTE, ""]
+    return table
 
 
 def _problems(state: dict) -> list[str]:

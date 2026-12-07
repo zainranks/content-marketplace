@@ -179,3 +179,95 @@ def test_cli_without_json_names_the_next_step(tmp_path, capsys):
     niche = build(tmp_path)
     assert main(["--niche", str(niche.root), "map", "from-import"]) == 0
     assert "4 pages" in capsys.readouterr().out
+
+
+def merge_rows(target, other):
+    return [vrow("online quran course", f"merge → {target}"), vrow("tajweed course", other)]
+
+
+@pytest.mark.parametrize("other", ["drop (no volume)", "not a fit"])
+def test_a_merge_into_a_dropped_page_is_refused_naming_both(tmp_path, other):
+    niche = build(tmp_path, pages=PAGES[:2], rows=merge_rows("tajweed course", other))
+    with pytest.raises(UserFixableError) as caught:
+        mapimport.run(niche)
+    assert "online quran course" in str(caught.value) and "tajweed course" in str(caught.value)
+    assert not niche.paths.topical_map.exists()
+
+
+def test_a_merge_cycle_is_refused(tmp_path):
+    rows = [vrow("online quran course", "merge → tajweed course"),
+            vrow("tajweed course", "merge → online quran course")]
+    niche = build(tmp_path, pages=PAGES[:2], rows=rows)
+    with pytest.raises(UserFixableError, match="tajweed course"):
+        mapimport.run(niche)
+
+
+def test_a_merge_into_a_kept_row_that_is_not_an_imported_main_keyword_is_refused(tmp_path):
+    """validation.csv accepts it (the target is a kept row) but no imported page owns it: the page may not vanish."""
+    rows = [vrow("online quran course", "merge → quran classes"), vrow("tajweed course", "keep"),
+            vrow("quran classes", "keep", input_type="secondary")]
+    niche = build(tmp_path, pages=PAGES[:2], rows=rows)
+    with pytest.raises(UserFixableError) as caught:
+        mapimport.run(niche)
+    message = str(caught.value)
+    assert "online quran course" in message and "quran classes" in message
+    assert "not the main keyword of an imported page" in message
+    assert "point the merge at an imported page that is kept" in message
+    assert not niche.paths.topical_map.exists()
+
+
+def pseudo(ref, keyword, decision):
+    return mapimport._Page({"page_ref": ref, "main_keyword": keyword}, keyword,
+                           decisions.parse_decision(decision), ())
+
+
+def test_head_names_the_dropped_end_of_a_chain_and_a_cycle():
+    chain = [pseudo("a#1", "a", "merge → b"), pseudo("b#1", "b", "merge → c"), pseudo("c#1", "c", "drop")]
+    with pytest.raises(UserFixableError, match="then decided 'drop'"):
+        mapimport._head(chain[0], chain)
+    loop = [pseudo("a#1", "a", "merge → b"), pseudo("b#1", "b", "merge → a")]
+    with pytest.raises(UserFixableError, match="cycle"):
+        mapimport._head(loop[0], loop)
+    kept = [pseudo("a#1", "a", "merge → b"), pseudo("b#1", "b", "keep")]
+    assert mapimport._head(kept[0], kept) is kept[1]
+
+
+def test_an_invalid_map_is_never_auto_approved(tmp_path):
+    pages = [sheet_page("Courses#2", "online quran course", "Quran", ONLINE, "existing", role="weird"), PAGES[1]]
+    niche = build(tmp_path, pages=pages)
+    with pytest.raises(UserFixableError, match="map.csv is not ready to approve") as caught:
+        mapimport.run(niche)
+    assert "page_role 'weird'" in str(caught.value)
+    assert not (niche.paths.decisions / "map.csv").exists()
+    assert "map" not in (read_json(niche.paths.approvals) or {})
+
+
+def test_changed_import_or_records_after_approval_are_refused(tmp_path):
+    niche = build(tmp_path)
+    data = read_json(niche.paths.import_json)
+    write_json(niche.paths.import_json, {**data, "pages": data["pages"][:3]})
+    with pytest.raises(UserFixableError, match="imports/mastersheet.json changed after validation"):
+        mapimport.run(niche)
+    write_json(niche.paths.import_json, data)
+    write_json(niche.paths.runs / "validation" / "records.json",
+               {"records": [record("online quran course", "Courses#2", ["https://x.com/"])]})
+    with pytest.raises(UserFixableError, match="runs/validation/records.json changed") as caught:
+        mapimport.run(niche)
+    assert "approve validation again" in str(caught.value)
+    assert not niche.paths.topical_map.exists()
+
+
+def test_unchanged_inputs_build(tmp_path):
+    assert mapimport.run(build(tmp_path))["pages"] == 4
+
+
+def test_an_unrecognised_keyword_cell_names_the_convention(tmp_path):
+    candidate = {"candidate": "quran classes online", "replace": True}
+    rows = [vrow("quran lessons typo", "keep"), vrow("tajweed course", "keep")]
+    niche = build(tmp_path, pages=PAGES[:2], rows=rows,
+                  records=[record("online quran course", "Courses#2", candidate=candidate)])
+    with pytest.raises(UserFixableError) as caught:
+        mapimport.run(niche)
+    message = str(caught.value)
+    assert "Courses#2" in message and "online quran course" in message and "quran classes online" in message
+    assert "keyword cell" in message and "validate run` again" not in message

@@ -270,7 +270,8 @@ def test_a_clean_imported_row_needs_no_review_and_is_prefilled(tmp_path):
     cells = decision_row(niche)
     assert cells["needs_review"] == "no" and cells["review_reason"] == ""
     assert cells["decision"] == cells["suggested_decision"] != ""
-    assert "مفيش استثناءات" in (niche.paths.reports / "validation.md").read_text(encoding="utf-8")
+    report = (niche.paths.reports / "validation.md").read_text(encoding="utf-8")
+    assert "مفيش استثناءات" in report and "اكتبها في خانة `keyword`" not in report
 
 
 def test_a_better_main_keyword_makes_the_row_an_exception_listed_first_in_the_report(tmp_path):
@@ -283,6 +284,7 @@ def test_a_better_main_keyword_makes_the_row_an_exception_listed_first_in_the_re
     report = (niche.paths.reports / "validation.md").read_text(encoding="utf-8")
     assert report.index("استثناءات") < report.index("ملخص القرارات")
     assert "Blog!2" in report.split("ملخص القرارات")[0]
+    assert "اكتبها في خانة `keyword`" in report  # how to accept the suggested main keyword
 
 
 def test_an_unknown_role_and_a_role_that_the_serp_contradicts_are_exceptions(tmp_path):

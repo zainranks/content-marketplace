@@ -56,26 +56,39 @@ def _resolve(page: dict, records: list[dict], rows: dict[str, dict]) -> _Page:
         if row is not None:
             return _Page(page, row["keyword"].strip(), decisions.parse_decision(row.get("decision")),
                          tuple(record.get("results") or ()))
+    suggested = f" or the SERP's suggested main keyword '{candidate}'" if candidate else ""
     raise UserFixableError(
-        f"{page['page_ref']} ('{page['main_keyword']}') has no row in validation.csv. "
-        "Run `content-agent validate run` again, then approve the validation."
+        f"{page['page_ref']}: no row in validation.csv has the keyword cell '{page['main_keyword']}'{suggested}. "
+        "The keyword cell of an imported page must be its sheet keyword or the suggested main keyword "
+        "(write the suggestion there to accept it); any other text is not recognised. "
+        "Fix: put one of those back in the keyword cell, then have a person approve validation again."
     )
 
 
-def _head(page: _Page, pages: list[_Page]) -> _Page | None:
-    """The page this one finally merges into (itself when it is kept); None when that page is dropped."""
+def _unresolved(page: _Page, current: _Page, why: str) -> UserFixableError:
+    return UserFixableError(
+        f"'{page.keyword}' ({page.sheet['page_ref']}) is merged into '{current.decision.target}', {why}. "
+        "Fix: point the merge at an imported page that is kept, then have a person approve validation again."
+    )
+
+
+def _head(page: _Page, pages: list[_Page]) -> _Page:
+    """The page this one finally merges into (itself when it is kept). Raises when the chain ends nowhere."""
     owners = {normalize_text(p.keyword): p for p in pages} | {normalize_text(p.sheet["main_keyword"]): p
                                                               for p in pages}
-    current = page
-    for _ in range(MAX_MERGE_DEPTH):
-        if current.decision.kind in decisions.PAGE_KINDS:
-            return current
-        target = owners.get(normalize_text(current.decision.target)) if current.decision.kind == decisions.MERGE \
-            else None
+    current, previous, seen = page, page, {page.sheet["page_ref"]}
+    while current.decision.kind not in decisions.PAGE_KINDS:
+        if current.decision.kind != decisions.MERGE:
+            decided = decisions.format_decision(current.decision)
+            raise _unresolved(page, previous, f"which was then decided '{decided}'")
+        target = owners.get(normalize_text(current.decision.target))
         if target is None:
-            return None
-        current = target
-    return None
+            raise _unresolved(page, current, "which is not the main keyword of an imported page")
+        if target.sheet["page_ref"] in seen:
+            raise _unresolved(page, current, "and the merges lead back to the page itself (a cycle)")
+        seen.add(target.sheet["page_ref"])
+        previous, current = current, target
+    return current
 
 
 def _rank(page: _Page, group: list[_Page]) -> float:
@@ -93,12 +106,11 @@ def _survivor(group: list[_Page]) -> _Page:
 def _groups(pages: list[_Page]) -> list[list[_Page]]:
     """Kept pages with the pages merged into them: [head, *losers], in sheet order of the heads."""
     heads: dict[str, list[_Page]] = {}
-    for page in pages:
+    for page in (p for p in pages if p.decision.kind in (*decisions.PAGE_KINDS, decisions.MERGE)):
         head = _head(page, pages)
-        if head is not None:
-            members = heads.setdefault(head.sheet["page_ref"], [head])
-            if page is not head:
-                members.append(page)
+        members = heads.setdefault(head.sheet["page_ref"], [head])
+        if page is not head:
+            members.append(page)
     return list(heads.values())
 
 
@@ -212,7 +224,18 @@ def run(niche: Niche) -> dict:
     approval = gates.approval(niche.paths, "validation")
     if approval is None:
         gates.require(niche.paths, "validation")
+    _load(niche)  # an import is needed before anything else is compared
+    changed = gates.inputs_changed(niche.paths, "validation")
+    if changed:
+        raise UserFixableError(
+            f"{', '.join(changed)} changed after validation was approved. "
+            "Fix: run `content-agent validate run`, then have a person approve validation again."
+        )
     rows, redirects = _build(niche)
+    problems = mapbuild.check_rows(rows, niche)
+    if problems:
+        raise UserFixableError(
+            f"map: {map_csv_path(niche).name} is not ready to approve:\n  - " + "\n  - ".join(problems))
     write_csv(map_csv_path(niche), rows, MAP_COLUMNS)
     gates.record_auto(niche.paths, "map", f"auto (validation approved by {approval['by']})")
     data = mapbuild.build_map(niche)

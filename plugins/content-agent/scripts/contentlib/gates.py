@@ -15,6 +15,10 @@ from contentlib.store import content_digest, now_iso, read_json, write_json
 
 FILE_GATES = ("validation", "map", "gap")
 BRIEF_PREFIX = "brief:"
+# files besides the decision file that a gate's follow-up reads: an approval records their digests so a
+# script that builds on the approval can tell the inputs changed afterwards (`inputs_changed`)
+VALIDATION_INPUTS = {"imports/mastersheet.json": lambda paths: paths.import_json,
+                     "runs/validation/records.json": lambda paths: paths.runs / "validation" / "records.json"}
 
 # gate name (the part before ':') -> check that raises UserFixableError when the file is not
 # ready to be approved. Owners register theirs when their command module is imported.
@@ -46,13 +50,30 @@ def _records(paths: NichePaths) -> dict:
     return read_json(paths.approvals, default={}) or {}
 
 
+def _input_digests(paths: NichePaths, gate: str) -> dict:
+    """{"inputs": {name: digest}} of the extra files that exist for `validation`; nothing for other gates."""
+    if gate != "validation":
+        return {}
+    found = {name: content_digest(where(paths)) for name, where in VALIDATION_INPUTS.items() if where(paths).exists()}
+    return {"inputs": found} if found else {}
+
+
+def inputs_changed(paths: NichePaths, gate: str) -> list[str]:
+    """Names of the input files that differ from what the approval of `gate` saw (new, changed or gone)."""
+    recorded = (_records(paths).get(gate) or {}).get("inputs") or {}
+    current = {name: content_digest(where(paths)) for name, where in VALIDATION_INPUTS.items()
+               if gate == "validation" and where(paths).exists()}
+    return sorted(name for name in {*recorded, *current} if recorded.get(name) != current.get(name))
+
+
 def approve(paths: NichePaths, gate: str, by: str, note: str = "") -> dict:
     target = gate_file(paths, gate)
     if not by or not by.strip():
         raise UserFixableError("An approval needs the approver's name: pass --by \"<name>\"")
     if not target.exists():
         raise UserFixableError(f"Nothing to approve for '{gate}': {target.name} does not exist yet")
-    record = {"by": by.strip(), "at": now_iso(), "note": note, "file": target.name, "sha256": content_digest(target)}
+    record = {"by": by.strip(), "at": now_iso(), "note": note, "file": target.name, "sha256": content_digest(target),
+              **_input_digests(paths, gate)}
     write_json(paths.approvals, {**_records(paths), gate: record})
     return record
 

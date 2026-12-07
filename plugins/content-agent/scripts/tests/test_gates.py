@@ -69,3 +69,23 @@ def test_an_approval_survives_a_change_of_line_endings(paths):
     target = paths.decisions / "validation.csv"
     target.write_bytes(target.read_bytes().replace(b"\n", b"\r\n"))
     assert gates.approval(paths, "validation")["by"] == "Khaled"
+
+
+def test_a_validation_approval_records_the_digests_of_the_import_inputs(paths):
+    paths.import_json.parent.mkdir(parents=True, exist_ok=True)
+    paths.import_json.write_text("{}", encoding="utf-8")
+    record = gates.approve(paths, "validation", by="K")
+    assert list(record["inputs"]) == ["imports/mastersheet.json"]
+    assert gates.inputs_changed(paths, "validation") == []
+    paths.import_json.write_text('{"pages": []}', encoding="utf-8")
+    assert gates.inputs_changed(paths, "validation") == ["imports/mastersheet.json"]
+    assert gates.approval(paths, "validation") is not None  # the approval itself still stands
+
+
+def test_a_validation_approval_without_import_files_has_no_inputs(paths):
+    assert "inputs" not in gates.approve(paths, "validation", by="K")
+    assert gates.inputs_changed(paths, "validation") == []
+    records = paths.runs / "validation" / "records.json"
+    records.parent.mkdir(parents=True)
+    records.write_text("{}", encoding="utf-8")
+    assert gates.inputs_changed(paths, "validation") == ["runs/validation/records.json"]
