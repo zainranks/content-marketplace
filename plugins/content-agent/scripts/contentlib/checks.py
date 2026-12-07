@@ -80,6 +80,31 @@ def format_structure(draft: Draft, brief: dict, spec: FormatSpec, cta_phrases: S
                        details=details, missing=missing)
 
 
+# ------------------------------------------------------------------ exact_sections
+
+def _order_problem(found: list[str], wanted: list[str]) -> list[str]:
+    shared = [i for i in found if i in wanted]
+    expected = [i for i in wanted if i in shared]
+    if shared == expected:
+        return []
+    return [f"الترتيب غير صحيح: الموجود {' > '.join(shared)} والمطلوب {' > '.join(expected)}"]
+
+
+def exact_sections(draft: Draft, spec: FormatSpec) -> dict:
+    """A strict template's sections, exactly: the draft's markers equal the template's ids, in order."""
+    wanted = [s.id for s in spec.sections]
+    found = [s.marker for s in draft.sections if s.marker]
+    loose = [s.heading.text for s in draft.sections if not s.marker]
+    missing = [f"{i}: قسم ناقص، أضفه كـ H2 مسبوقًا بـ <!-- section: {i} -->" for i in wanted if i not in found]
+    missing += [f"{i}: قسم زائد ليس في القالب، احذفه" for i in dict.fromkeys(found) if i not in wanted]
+    missing += [f"«{h}»: H2 بلا علامة قسم، احذفه أو اجعله عنصرًا داخل قسم" for h in loose]
+    missing += [f"{i}: القسم مكرر" for i in dict.fromkeys(found) if found.count(i) > 1]
+    missing += _order_problem(list(dict.fromkeys(found)), wanted)
+    details = [f"{len([i for i in wanted if i in found])} من {len(wanted)} قسم في القالب موجودة"]
+    return make_result("exact_sections", PASS if not missing else FAIL, score=ratio(len(wanted) - len(
+        [i for i in wanted if i not in found]), len(wanted)), threshold=1.0, details=details, missing=missing)
+
+
 # ------------------------------------------------------------------ featured_snippet
 
 def _heading_groups(draft: Draft) -> list[list[Block]]:

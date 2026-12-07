@@ -22,6 +22,8 @@ _TYPE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 _SECTION = re.compile(r"^##\s+(.+?)\s*$", re.M)
 _PAGE_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # the same shape the map schema requires
 PAGE_ID_MAX_CHARS = 80
+_TEMPLATE_NAME = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
+TEMPLATE_NAME_MAX_CHARS = 60
 
 
 def checked_page_id(page_id: str) -> str:
@@ -33,6 +35,16 @@ def checked_page_id(page_id: str) -> str:
             "and hyphens); `content-agent map show` lists them."
         )
     return page_id
+
+
+def checked_template_name(name: str) -> str:
+    """A template name is a file name under formats/, so anything that is not a plain name is refused."""
+    if not isinstance(name, str) or len(name) > TEMPLATE_NAME_MAX_CHARS or not _TEMPLATE_NAME.fullmatch(name):
+        raise UserFixableError(
+            f"'{str(name)[:TEMPLATE_NAME_MAX_CHARS]}' is not a valid template name. Use lowercase letters, digits, "
+            "hyphens and underscores, for example 'course-page'."
+        )
+    return name
 
 
 @dataclass(frozen=True)
@@ -126,6 +138,9 @@ class NichePaths:
     @property
     def approvals(self) -> Path:
         return self.decisions / "approvals.json"
+
+    def template(self, name: str) -> Path:
+        return self.formats / f"{checked_template_name(name)}.md"
 
     def brief_json(self, page_id: str) -> Path:
         return self.briefs / f"{checked_page_id(page_id)}.brief.json"

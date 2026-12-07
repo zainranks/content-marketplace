@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from contentlib import taxonomy
+from contentlib import gates, taxonomy
 from contentlib import writing_standards as ws
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
@@ -19,7 +20,8 @@ PLUGIN_FORMATS = PLUGIN_ROOT / "skills" / "write-content" / "references" / "form
 PLACEMENTS = ("intro", "body")
 SNIPPET_TARGETS = ("paragraph", "list", "table", "none")
 VALUE_CHECKS = ("max_words", "min_words", "min_numbered_items", "min_subheadings", "min_h2",
-                "min_items_same_structure")
+                "min_items_same_structure", "min_items", "max_items")
+MONEY_ROLE = "money"
 FLAG_CHECKS = ("has_table", "has_list", "has_ordered_list", "has_cta")
 RANGE_CHECKS = ("intro_words", "first_paragraph_words")
 PROFILE_FORMATS_DIRNAME = {ws.SEO_ACUITY: "seo-acuity"}
@@ -91,8 +93,45 @@ def template_label(niche: Niche, format_id: str) -> str:
     return "plugin: " + path.relative_to(PLUGIN_ROOT).as_posix()
 
 
+def _url_path(url: str) -> str:
+    try:
+        return urlsplit(url.strip()).path
+    except ValueError:
+        return ""
+
+
+def template_for_url(niche: Niche, url: str) -> str | None:
+    """The template of the longest `page_templates` prefix the URL's path starts with, or None."""
+    path = _url_path(url or "")
+    matches = [(len(prefix), name) for prefix, name in niche.page_templates.items() if path.startswith(prefix)]
+    return max(matches)[1] if matches else None
+
+
+def _page_url(page: dict) -> str:
+    return str(page.get("url") or page.get("planned_url") or page.get("existing_url") or "")
+
+
+def format_id_for_page(niche: Niche, page: dict) -> str:
+    """A money page follows the template of its URL prefix; every other page its classified format."""
+    if page.get("page_role") == MONEY_ROLE:
+        mapped = template_for_url(niche, _page_url(page))
+        if mapped:
+            return mapped
+    return format_id_for(page["classification"])
+
+
+def has_no_template(niche: Niche, page: dict) -> bool:
+    """True for a money page whose URL matches no `page_templates` prefix."""
+    return page.get("page_role") == MONEY_ROLE and template_for_url(niche, _page_url(page)) is None
+
+
 def load_format(niche: Niche, format_id: str) -> FormatSpec:
-    return _parse(template_path(niche, format_id))
+    """The format's spec. A strict template of the niche must be approved by a person first."""
+    path = template_path(niche, format_id)
+    spec = _parse(path)
+    if spec.strict and path.parent == niche.paths.formats:
+        gates.require(niche.paths, f"{gates.TEMPLATE_PREFIX}{path.stem}")
+    return spec
 
 
 def _parse(path: Path) -> FormatSpec:

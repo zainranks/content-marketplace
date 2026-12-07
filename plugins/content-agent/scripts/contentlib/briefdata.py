@@ -14,7 +14,7 @@ from contentlib import brief_recheck, costs, mapio, onpage, pagecontent, validat
 from contentlib.config import HEADING_MIN_PAGES
 from contentlib.errors import UserFixableError
 from contentlib.fetcher import Fetcher
-from contentlib.formats import FormatSpec, format_id_for, load_format
+from contentlib.formats import FormatSpec, format_id_for_page, has_no_template, load_format
 from contentlib.htmlscan import scan
 from contentlib.niche import Niche
 from contentlib.store import now_iso, write_json
@@ -382,7 +382,7 @@ def build(niche: Niche, fetcher: Fetcher, page_id: str, approve_cost: bool = Fal
     reason = brief_recheck.recheck_reason(page, refresh, niche.thresholds.classification_max_age_days,
                                           today)
     serp_refresh = reason in (brief_recheck.REASON_REFRESH, brief_recheck.REASON_STALE)
-    spec = load_format(niche, format_id_for(page["classification"]))
+    spec = load_format(niche, format_id_for_page(niche, page))
     plan, record = _plan(niche, fetcher, page, serp_refresh)
     costs.ensure_approved(plan, approve_cost, niche.thresholds.approval_request_threshold)
     record = record or validate.classify_keyword(niche, fetcher, page["main_keyword"], serp_refresh)
@@ -396,7 +396,17 @@ def build(niche: Niche, fetcher: Fetcher, page_id: str, approve_cost: bool = Fal
     pages, warnings = read_pages(fetcher, chosen, loader)
     if not record["results"]:
         warnings.append("the SERP returned no organic results; the analysis below is empty")
-    return _assemble(niche, map_data, page, spec, record, check, pages, [*warnings, *fetcher.warnings])
+    return _assemble(niche, map_data, page, spec, record, check, pages,
+                     [*warnings, *fetcher.warnings, *template_warnings(niche, page)])
+
+
+def template_warnings(niche: Niche, page: dict) -> list[str]:
+    """A money page whose URL matches no `page_templates` prefix is written without a fixed section list."""
+    if not has_no_template(niche, page):
+        return []
+    return ["no_template: this money page's URL matches no page_templates prefix in niche.md, so nothing fixes its "
+            "sections. Capture one: content-agent template capture <url-of-a-page-to-copy> --name <name>, then "
+            "map its URL prefix in page_templates"]
 
 
 def _assemble(niche: Niche, map_data: dict, page: dict, spec: FormatSpec, record: dict, check: dict,

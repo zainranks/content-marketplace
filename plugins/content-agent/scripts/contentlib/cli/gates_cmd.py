@@ -46,7 +46,7 @@ def _gates(args: argparse.Namespace) -> int:
 
 def register(subparsers: argparse._SubParsersAction) -> None:
     approve = subparsers.add_parser("approve", help="record a human approval for a gate")
-    approve.add_argument("gate", help="validation | map | gap | brief:<page-id>")
+    approve.add_argument("gate", help="validation | map | gap | brief:<page-id> | template:<name>")
     approve.add_argument("--by", required=True, help="name of the person approving")
     approve.add_argument("--note", help="optional note")
     approve.set_defaults(handler=_approve)

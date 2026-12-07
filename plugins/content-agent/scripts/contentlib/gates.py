@@ -15,6 +15,7 @@ from contentlib.store import content_digest, now_iso, read_json, write_json
 
 FILE_GATES = ("validation", "map", "gap")
 BRIEF_PREFIX = "brief:"
+TEMPLATE_PREFIX = "template:"
 # files besides the decision file that a gate's follow-up reads: an approval records their digests so a
 # script that builds on the approval can tell the inputs changed afterwards (`inputs_changed`)
 VALIDATION_INPUTS = {"imports/mastersheet.json": lambda paths: paths.import_json,
@@ -41,8 +42,10 @@ def gate_file(paths: NichePaths, gate: str) -> Path:
         return paths.decisions / f"{gate}.csv"
     if gate.startswith(BRIEF_PREFIX) and gate[len(BRIEF_PREFIX):]:
         return paths.brief_json(gate[len(BRIEF_PREFIX):])
+    if gate.startswith(TEMPLATE_PREFIX) and gate[len(TEMPLATE_PREFIX):]:
+        return paths.template(gate[len(TEMPLATE_PREFIX):])
     raise UserFixableError(
-        f"Unknown gate '{gate}'. Use one of: {', '.join(FILE_GATES)}, or brief:<page-id>"
+        f"Unknown gate '{gate}'. Use one of: {', '.join(FILE_GATES)}, brief:<page-id> or template:<name>"
     )
 
 
@@ -117,6 +120,6 @@ def all_approvals(paths: NichePaths) -> dict:
     """Current state of every gate: the valid record, or None."""
     state: dict[str, dict | None] = {gate: approval(paths, gate) for gate in FILE_GATES}
     for gate in _records(paths):
-        if gate.startswith(BRIEF_PREFIX):
+        if gate.startswith((BRIEF_PREFIX, TEMPLATE_PREFIX)):
             state[gate] = approval(paths, gate)
     return state

@@ -12,7 +12,7 @@ from contentlib import brief_recheck, brief_render, brief_standards, fanout, map
 from contentlib import writing_standards as ws
 from contentlib.config import META_DESCRIPTION_MAX_CHARS, META_TITLE_MAX_CHARS
 from contentlib.errors import UserFixableError
-from contentlib.formats import SNIPPET_TARGETS, FormatSpec, format_id_for, load_format, template_label
+from contentlib.formats import SNIPPET_TARGETS, FormatSpec, format_id_for_page, load_format, template_label
 from contentlib.niche import Niche
 from contentlib.textutils import normalize_text
 
@@ -69,7 +69,7 @@ def _classification_problems(brief: dict, page: dict) -> list[str]:
 
 
 def _format_problems(brief: dict, page: dict, niche: Niche) -> tuple[list[str], FormatSpec | None]:
-    expected = format_id_for(page["classification"])
+    expected = format_id_for_page(niche, page)
     problems = []
     if brief.get("format_id") != expected:
         problems.append(f"format_id is {brief.get('format_id')!r} but the format for this page is '{expected}'.")

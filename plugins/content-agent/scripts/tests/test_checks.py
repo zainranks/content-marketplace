@@ -338,3 +338,45 @@ def test_judgment_placeholders_need_the_reviewer():
 ])
 def test_score_text_keeps_one_decimal_and_shows_counts_as_counts(check_id, value, shown):
     assert checkresult.score_text(check_id, value) == shown
+
+
+# ------------------------------------------------------------------ exact_sections
+
+def _marked(*ids: str) -> mdparse.Draft:
+    body = "\n".join(f"<!-- section: {i} -->\n## H {i}\n\ntext\n" for i in ids)
+    return mdparse.parse_draft("---\nx: 1\n---\n" + body)
+
+
+def _spec(*ids: str) -> formats.FormatSpec:
+    sections = tuple(formats.SectionSpec(i, i, True, "body") for i in ids)
+    return formats.FormatSpec("t", "t", "none", sections, (), "", None, strict=True)  # type: ignore[arg-type]
+
+
+def test_exact_sections_passes_when_the_markers_match_in_order():
+    result = checks.exact_sections(_marked("a", "b", "c"), _spec("a", "b", "c"))
+    assert (result["id"], result["status"]) == ("exact_sections", "pass")
+
+
+def test_exact_sections_names_missing_extra_and_reordered_ids():
+    missing = checks.exact_sections(_marked("a", "c"), _spec("a", "b", "c"))
+    assert missing["status"] == "fail" and any("b" in m and "ناقص" in m for m in missing["missing"])
+    extra = checks.exact_sections(_marked("a", "b", "x"), _spec("a", "b"))
+    assert extra["status"] == "fail" and any("x" in m and "زائد" in m for m in extra["missing"])
+    moved = checks.exact_sections(_marked("b", "a"), _spec("a", "b"))
+    assert moved["status"] == "fail" and any("الترتيب" in m for m in moved["missing"])
+
+
+def test_exact_sections_flags_an_h2_without_a_marker():
+    draft = mdparse.parse_draft("---\nx: 1\n---\n<!-- section: a -->\n## A\n\ntext\n\n## Loose\n\ntext\n")
+    result = checks.exact_sections(draft, _spec("a"))
+    assert result["status"] == "fail" and any("Loose" in m for m in result["missing"])
+
+
+def test_min_and_max_items_count_h3_items_or_else_list_items():
+    spec_min, spec_max = CheckSpec("min_items", {"value": 3}), CheckSpec("max_items", {"value": 3})
+    cards = "## S\n\n### a\n\nx\n\n### b\n\nx\n\n### c\n\nx\n"
+    bullets = "## S\n\n- a\n- b\n- c\n- d\n"
+    for check, text, ok in ((spec_min, cards, True), (spec_max, cards, True), (spec_min, bullets, True),
+                            (spec_max, bullets, False), (spec_min, "## S\n\n- a\n", False)):
+        message = sectioncheck.evaluate(check, text, mdparse.parse_draft("---\nx: 1\n---\n" + text))
+        assert (message is None) is ok, (check, text, message)

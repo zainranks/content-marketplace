@@ -29,7 +29,7 @@ from contentlib import (
 from contentlib import writing_standards as ws
 from contentlib.checkresult import FAIL, NEEDS_JUDGMENT, PASS
 from contentlib.errors import UserFixableError
-from contentlib.formats import FormatSpec, format_id_for, load_format
+from contentlib.formats import FormatSpec, format_id_for_page, load_format
 from contentlib.mdparse import Draft
 from contentlib.niche import Niche
 from contentlib.store import now_iso, read_json, write_json, write_text
@@ -129,7 +129,7 @@ def run_review(niche: Niche, page_id: str) -> dict:
     markdown = _read_draft(niche, page_id)
     brief = _read_brief(niche, page_id)
     draft = mdparse.parse_draft(markdown)
-    spec = load_format(niche, brief.get("format_id") or format_id_for(page["classification"]))
+    spec = load_format(niche, brief.get("format_id") or format_id_for_page(niche, page))
     _require_standards_brief(niche, page_id, brief, spec)
     previous = read_json(review_json_path(niche, page_id), default={}) or {}
     history = list(previous.get("history", []))
@@ -176,10 +176,12 @@ def _run_checks(niche: Niche, draft: Draft, markdown: str, brief: dict, spec: Fo
         checks.main_keyword_placement(draft, brief),
         checks.fact_check(niche, markdown),
         checks.over_optimization(draft, brief, niche.thresholds),
-        checks.length_check(draft, brief),
         checks.meta_check(draft),
     ]
-    if not spec.strict:
+    if spec.strict:
+        results.insert(1, checks.exact_sections(draft, spec))
+    else:
+        results.insert(-1, checks.length_check(draft, brief))
         results.append(answer_first.check(draft, brief))
         results += aio_checks.run(draft, niche.language_code, niche.thresholds)
         if fanout.has_items(brief):
@@ -279,8 +281,8 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
     draft, brief = mdparse.parse_draft(markdown), _read_brief(niche, page_id)
     found = judgments.verify(data, draft, brief, fact_issues)
     coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds, found.accepted)
-    pending = _without_fanout(pending, load_format(niche, brief.get("format_id") or format_id_for(
-        _map_page(niche, page_id)["classification"])))
+    pending = _without_fanout(pending, load_format(niche, brief.get("format_id") or format_id_for_page(
+        niche, _map_page(niche, page_id))))
     base_fact = next(c for c in review["checks"] if c["id"] == "fact_check")
     standards = [standards_judgments.build_check(data, draft, brief)] if _has_standards(review) else []
     fan = [fanout.coverage_check(draft, brief, found.accepted, niche.thresholds)] if _has_fanout(review) else []

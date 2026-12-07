@@ -14,7 +14,7 @@ from review_fixtures import (
     write_map,
 )
 
-from contentlib import factcheck, mapio, review
+from contentlib import factcheck, gates, mapio, review
 from contentlib.errors import GateNotApproved, UserFixableError
 from contentlib.store import read_json, write_json
 
@@ -510,6 +510,8 @@ def _strict_format(niche, strict: bool) -> None:
                                                      f"snippet_target: paragraph\nstrict: {str(strict).lower()}", 1)
     niche.paths.formats.mkdir(parents=True, exist_ok=True)
     (niche.paths.formats / "guide.md").write_text(text, encoding="utf-8")
+    if strict:
+        gates.approve(niche.paths, "template:guide", by="tester")
 
 
 def test_a_non_strict_format_gets_the_answer_first_check(niche):

@@ -25,6 +25,7 @@ from contentlib.cli import (
     publish_cmd,
     review_cmd,
     status_cmd,
+    template_cmd,
     validate_cmd,
 )
 from contentlib.errors import ContentError
@@ -32,6 +33,7 @@ from contentlib.errors import ContentError
 COMMAND_MODULES = (
     niche_cmd, doctor_cmd, inventory_cmd, validate_cmd, calibrate_cmd, gates_cmd, map_cmd, gap_cmd,
     brief_cmd, review_cmd, factcheck_cmd, publish_cmd, coverage_cmd, status_cmd, evals_cmd, import_cmd,
+    template_cmd,
 )
 USAGE_EXIT_CODE = 2
 NICHE_OPTION = "--niche"

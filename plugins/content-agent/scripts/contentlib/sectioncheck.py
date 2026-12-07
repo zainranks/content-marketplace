@@ -14,6 +14,7 @@ from contentlib.formats import CheckSpec
 from contentlib.mdparse import Block, Draft
 
 _LINK = re.compile(r"\[[^\]]+\]\([^)\s]+\)")
+_LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S", re.M)
 ITEM_HEADING_LEVEL = 3
 _STRUCTURE_BLOCKS = ("paragraph", "list", "ordered_list", "table", "code")
 
@@ -123,6 +124,25 @@ def _same_structure(check: CheckSpec, text: str, _d: Draft, _c: tuple) -> str | 
     return None
 
 
+def count_items(text: str) -> int:
+    """The items of a section: its H3 headings, or its list items when it has no H3."""
+    blocks = mdparse.parse_blocks(text)
+    headings = sum(1 for b in blocks if b.kind == "heading" and b.level == ITEM_HEADING_LEVEL)
+    if headings:
+        return headings
+    return sum(len(_LIST_ITEM.findall(b.text)) for b in blocks if b.kind in ("list", "ordered_list"))
+
+
+def _min_items(check: CheckSpec, text: str, _d: Draft, _c: tuple) -> str | None:
+    found, need = count_items(text), int(check.params["value"])
+    return None if found >= need else f"min_items: {found} عنصر والمطلوب {need} على الأقل، أضف الناقص"
+
+
+def _max_items(check: CheckSpec, text: str, _d: Draft, _c: tuple) -> str | None:
+    found, limit = count_items(text), int(check.params["value"])
+    return None if found <= limit else f"max_items: {found} عنصر والحد الأقصى {limit}، احذف الزائد"
+
+
 _HANDLERS: dict[str, Callable[[CheckSpec, str, Draft, tuple], str | None]] = {
     "max_words": _max_words,
     "min_words": _min_words,
@@ -136,4 +156,6 @@ _HANDLERS: dict[str, Callable[[CheckSpec, str, Draft, tuple], str | None]] = {
     "intro_words": _intro_words,
     "first_paragraph_words": _first_paragraph_words,
     "min_items_same_structure": _same_structure,
+    "min_items": _min_items,
+    "max_items": _max_items,
 }

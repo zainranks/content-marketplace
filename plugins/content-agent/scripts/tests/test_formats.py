@@ -1,7 +1,7 @@
 import pytest
 import support
 
-from contentlib import formats, mdparse, sectioncheck
+from contentlib import formats, gates, mdparse, sectioncheck
 from contentlib.errors import UserFixableError
 from contentlib.niche import load_niche
 
@@ -248,6 +248,7 @@ def test_strict_defaults_to_false_and_reads_the_front_matter(tmp_path):
     assert formats.load_format(niche, "x").strict is False
     strict = TEMPLATE.format(id="x").replace("snippet_target: list", "snippet_target: list\nstrict: true")
     put_format(niche, "x.md", strict)
+    gates.approve(niche.paths, "template:x", by="K")
     assert formats.load_format(niche, "x").strict is True
 
 
@@ -257,3 +258,26 @@ def test_strict_must_be_a_bool(tmp_path):
     put_format(niche, "x.md", text)
     with pytest.raises(UserFixableError, match="strict"):
         formats.load_format(niche, "x")
+
+
+def test_min_items_and_max_items_are_value_checks(tmp_path):
+    niche = make_niche(tmp_path)
+    text = TEMPLATE.format(id="x").replace("{type: max_words, value: 80}", "{type: min_items, value: 3}")
+    put_format(niche, "x.md", text)
+    assert formats.load_format(niche, "x").sections[0].checks[0].type == "min_items"
+    put_format(niche, "x.md", text.replace("{type: min_items, value: 3}", "{type: max_items}"))
+    with pytest.raises(UserFixableError, match="max_items"):
+        formats.load_format(niche, "x")
+
+
+def test_an_unapproved_strict_template_in_the_niche_is_refused_with_the_approve_command(tmp_path):
+    from contentlib import gates
+    from contentlib.errors import GateNotApproved
+
+    niche = make_niche(tmp_path)
+    strict = TEMPLATE.format(id="x").replace("snippet_target: list", "snippet_target: list\nstrict: true")
+    put_format(niche, "x.md", strict)
+    with pytest.raises(GateNotApproved, match=r"approve template:x --by"):
+        formats.load_format(niche, "x")
+    gates.approve(niche.paths, "template:x", by="K")
+    assert formats.load_format(niche, "x").strict is True

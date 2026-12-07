@@ -5,6 +5,7 @@ PASS, FAIL, WARN, NEEDS_JUDGMENT = "pass", "fail", "warn", "needs_judgment"
 
 LABELS = {
     "format_structure": "هيكل الفورمات",
+    "exact_sections": "أقسام القالب بالضبط",
     "semantic_coverage": "Semantic Coverage",
     "paa_questions": "أسئلة PAA المختارة",
     "featured_snippet": "استهداف الـ Featured Snippet",
