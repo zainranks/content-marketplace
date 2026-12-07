@@ -17,12 +17,16 @@ LABELS = {
     "length": "الطول",
     "meta": "الميتا",
     "answer_first": "الإجابة أولًا في المقدمة",
+    "lead_density": "بداية كل H2 بإجابة قصيرة",
+    "sentence_length": "طول الجمل",
+    "fact_density": "كثافة المعلومات المحددة",
+    "structure": "قوائم وجداول",
     "standards_structure": "هيكل معايير الكتابة",
     "standards_style": "أسلوب معايير الكتابة",
     "standards_judgment": "حكم المراجِع على المعايير",
 }
 SCORE_DIGITS = 4
-COUNT_CHECKS = frozenset({"length"})  # their score is a count (words), not a share
+COUNT_CHECKS = frozenset({"length", "sentence_length"})  # their score is a count (words), not a share
 PERCENT = 100
 PERCENT_DECIMALS = 1
 
