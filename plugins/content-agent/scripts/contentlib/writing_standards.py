@@ -92,6 +92,8 @@ CRITERIA: dict[str, tuple[str, str]] = {
     "hard_cta_heading": (VIOLATION, "the hard CTA heading is a command verb that names the value"),
     "single_tone": (VIOLATION, "one tone (the brief's) and one language throughout"),
     "no_fake_proof": (VIOLATION, "no invented urgency, scarcity, reviews, testimonials or numbers"),
+    "answers_directly": (PRESENCE, "the intro's first paragraph answers the main question directly, before any hook"),
+    "no_padding": (VIOLATION, "no paragraph repeats a point or fills space without new information"),
     "no_hype": (VIOLATION, "no hype, filler or figurative language (for example رحلة or عالم as metaphors)"),
 }
 

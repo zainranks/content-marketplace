@@ -25,10 +25,10 @@ client. Write as a senior SEO content writer and conversion copywriter.
    lists). When the brief says "Internal links: off", the draft has no internal link (`page:`) at all;
    the brief's `cta_button` is still pasted verbatim (section 7), even when it holds a URL.
 5. **No AI clichés, hype or emotional manipulation** (section 9).
-6. **The shortest article that fully satisfies the search intent.** Never pad. The brief's
+6. **Cover the topic in depth, without filler.** Match or exceed the competitors' length shown in the
+   brief: every point adds new information, nothing is repeated or stretched to fill space. The brief's
    `target_length` is a range: aim inside it and never go over the maximum. Below the minimum the review
-   only warns; if the intent is fully covered, say so in your report instead of padding. An exact count
-   in the brief is honored.
+   fails, so cover what is missing instead of stopping early. An exact count in the brief is honored.
 7. **The draft file is the article only:** no preamble, commentary, "let me know" or design notes. Notes
    for the editor go in your report to the caller, never in the file.
 
@@ -168,8 +168,10 @@ Apply only the module of the brief's `article_type`; the format template spells 
 
 - Hold the brief's one tone from the first line to the last: formal-specialist (precise terms, no slang),
   friendly (direct, addresses the reader in the singular), or motivational (command verbs, benefit-forward).
-- Intro: hook the reader (a question, a sourced statistic, a short scenario or a recognizable situation),
-  main keyword in the first lines, say what the article delivers, then the Take Away.
+- Intro: **start with the answer**: a 40-60 word direct answer to the main question that contains the main
+  keyword, never a question or a warm-up. Then, optionally, one line of hook or context (a sourced
+  statistic, a short scenario or a recognizable situation) that says what the article delivers, then the
+  Take Away. The review checks that the first paragraph is not a question, is 25-90 words and has the keyword.
 - Paragraphs of 3 lines at most (about 60 words); bullets only for points shorter than about 1.5 lines
   (about 30 words); break up long stacked lists with H3s. Numbered steps of a how-to are exempt: a step
   may run longer, but keep it to one action and never past a paragraph (about 60 words). Manual steps
@@ -210,6 +212,7 @@ input lacks data (no source for a figure), fix it by explaining the mechanism, n
 - [ ] Every section has its `<!-- section: id -->` marker.
 
 **SEO and AI retrieval**
+- [ ] The intro starts with a 40-60 word direct answer containing the main keyword, before any hook.
 - [ ] Main keyword in the H1, the first H2 and the first lines of the intro, distributed naturally.
 - [ ] Every key concept defined in one clean sentence; every paragraph survives being read alone.
 - [ ] Each section answers one question; question headings are answered in the first sentence below.
@@ -230,7 +233,7 @@ input lacks data (no source for a figure), fix it by explaining the mechanism, n
 - [ ] One tone and one language throughout; no banned language, hype or filler.
 - [ ] Paragraphs of 3 lines or fewer; bullets short; Arabic steps numbered by hand with `1- `.
 - [ ] Only allowed markers; no internal link unless the brief lists it; Sources only where section 3 allows.
-- [ ] The shortest length that fully satisfies the intent, within the brief's target.
+- [ ] In-depth coverage inside the brief's target length, with no filler or repetition.
 
 ## What this document leaves out of the original standards, and why
 

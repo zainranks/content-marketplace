@@ -22,6 +22,7 @@ QUOTE = "نص عام يشرح الفكرة بوضوح"  # the first words of eve
 CHECK_ORDER = [
     "format_structure", "semantic_coverage", "paa_questions", "featured_snippet", "internal_links",
     "niche_rules", "information_gain", "main_keyword_placement", "fact_check", "over_optimization", "length", "meta",
+    "answer_first",
 ]
 ROUND_LIMIT_MD = NICHE_MD.replace("domain: example.com", "domain: example.com\nthresholds:\n  max_review_rounds: 2")
 
@@ -499,3 +500,24 @@ def test_internal_links_off_fails_a_draft_that_links(tmp_path, monkeypatch):
 def test_the_default_profile_has_no_standards_checks(niche):
     ids = [c["id"] for c in review.run_review(niche, PAGE_ID)["checks"]]
     assert not set(STANDARDS_IDS) & set(ids)
+
+
+# ------------------------------------------------------------------ answer_first
+
+def _strict_format(niche, strict: bool) -> None:
+    guide = (Path(__file__).resolve().parents[2] / "skills/write-content/references/formats/guide.md")
+    text = guide.read_text(encoding="utf-8").replace("snippet_target: paragraph",
+                                                     f"snippet_target: paragraph\nstrict: {str(strict).lower()}", 1)
+    niche.paths.formats.mkdir(parents=True, exist_ok=True)
+    (niche.paths.formats / "guide.md").write_text(text, encoding="utf-8")
+
+
+def test_a_non_strict_format_gets_the_answer_first_check(niche):
+    _strict_format(niche, False)
+    assert check_of(review.run_review(niche, PAGE_ID), "answer_first")["status"] == "pass"
+
+
+def test_a_strict_format_does_not_get_the_answer_first_check(niche):
+    _strict_format(niche, True)
+    ids = [c["id"] for c in review.run_review(niche, PAGE_ID)["checks"]]
+    assert "answer_first" not in ids

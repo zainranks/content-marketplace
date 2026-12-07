@@ -50,6 +50,7 @@ class FormatSpec:
     document_checks: tuple[CheckSpec, ...]
     body: str
     path: Path
+    strict: bool = False
 
 
 def format_id_for(classification: dict) -> str:
@@ -105,6 +106,9 @@ def _parse(path: Path) -> FormatSpec:
     snippet = str(meta.get("snippet_target") or "none")
     if snippet not in SNIPPET_TARGETS:
         raise UserFixableError(f"{name}: snippet_target '{snippet}' must be one of {', '.join(SNIPPET_TARGETS)}")
+    strict = meta.get("strict", False)
+    if not isinstance(strict, bool):
+        raise UserFixableError(f"{name}: strict must be true or false, got {strict!r}")
     sections = tuple(_section(raw, name) for raw in raw_sections)
     seen: set[str] = set()
     for section in sections:
@@ -114,7 +118,7 @@ def _parse(path: Path) -> FormatSpec:
     return FormatSpec(
         id=str(meta["id"]), label=str(meta.get("label") or meta["id"]), snippet_target=snippet,
         sections=sections, document_checks=_checks(meta.get("document_checks"), name),
-        body=body, path=path,
+        body=body, path=path, strict=strict,
     )
 
 

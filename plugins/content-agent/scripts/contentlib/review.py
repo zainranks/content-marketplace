@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 from contentlib import (
+    answer_first,
     brief_standards,
     checks,
     gates,
@@ -166,6 +167,8 @@ def _run_checks(niche: Niche, draft: Draft, markdown: str, brief: dict, spec: Fo
         checks.length_check(draft, brief),
         checks.meta_check(draft),
     ]
+    if not spec.strict:
+        results.append(answer_first.check(draft, brief))
     if ws.is_seo_acuity(niche):
         results += standards_checks.run(niche, draft, brief)
     return results

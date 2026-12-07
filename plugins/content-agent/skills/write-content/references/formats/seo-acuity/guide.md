@@ -49,11 +49,11 @@ document_checks:
 Format: guide, written for the SEO Acuity blueprint. Article type: how-to guide. A complete answer to
 one topic that also walks the reader through it in order.
 
-Blueprint order: H1, short intro (1-4 paragraphs, main keyword in the first lines, the answer to the
-main question early), the Take Away (bold label line plus 3-5 bullets), then: steps, subtopics,
+Blueprint order: H1, short intro (1-4 paragraphs; the first is a 40-60 word direct answer to the main
+question with the main keyword), the Take Away (bold label line plus 3-5 bullets), then: steps, subtopics,
 common_mistakes, hard_cta, conclusion, faq, and sources only when the brief says so. The first H2
-contains the main keyword. The guide can be long, but it is the shortest article that fully answers
-the intent: never pad.
+contains the main keyword. The guide can be long: cover the topic in depth, matching or exceeding the
+competitors' length in the brief, without filler.
 
 Steps (first H2): state what the reader needs first (prerequisites, and time or cost where the source
 supports a figure), then give the whole path as an ordered sequence of at least three steps. In an

@@ -53,3 +53,8 @@ def test_line_limits_are_expressed_in_words():
     assert ws.PARAGRAPH_MAX_WORDS == ws.PARAGRAPH_MAX_LINES * ws.WORDS_PER_LINE
     assert ws.FAQ_ANSWER_MAX_WORDS == ws.FAQ_ANSWER_MAX_LINES * ws.WORDS_PER_LINE
     assert ws.DEFINITION_MAX_WORDS <= ws.PARAGRAPH_MAX_WORDS
+
+
+def test_the_answer_and_padding_criteria_are_defined():
+    assert ws.CRITERIA["answers_directly"][0] == ws.PRESENCE
+    assert ws.CRITERIA["no_padding"][0] == ws.VIOLATION

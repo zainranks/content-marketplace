@@ -54,6 +54,8 @@ VIOLATION criteria: `pass: false` needs a quote of the offending text and `fix`;
 | `hard_cta_heading` | violation | the hard CTA heading is not a command verb naming the value (§7) |
 | `single_tone` | violation | a shift from the brief's `tone`, or a second language (§1.3, §8) |
 | `no_fake_proof` | violation | invented urgency, scarcity, reviews, testimonials or numbers (§1.1) |
+| `answers_directly` | presence | the intro's first paragraph answers the main question directly, before any hook: quote it (§8) |
+| `no_padding` | violation | a paragraph that repeats a point or fills space without new information (§1.6) |
 | `no_hype` | violation | hype, filler or figurative language, such as رحلة or عالم as metaphors (§9) |
 
 The § numbers point to the plugin's rules file, `skills/write-content/references/standards/seo-acuity.md`;

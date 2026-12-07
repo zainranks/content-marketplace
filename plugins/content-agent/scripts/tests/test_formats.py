@@ -240,3 +240,20 @@ def test_first_paragraph_words_skips_headings_and_reports_both_bounds():
 
 def test_first_paragraph_words_fails_when_the_section_has_no_paragraph():
     assert "لا توجد فقرة" in _first_paragraph_problem("- نقطة\n- نقطة")
+
+
+def test_strict_defaults_to_false_and_reads_the_front_matter(tmp_path):
+    niche = make_niche(tmp_path)
+    put_format(niche, "x.md", TEMPLATE.format(id="x"))
+    assert formats.load_format(niche, "x").strict is False
+    strict = TEMPLATE.format(id="x").replace("snippet_target: list", "snippet_target: list\nstrict: true")
+    put_format(niche, "x.md", strict)
+    assert formats.load_format(niche, "x").strict is True
+
+
+def test_strict_must_be_a_bool(tmp_path):
+    niche = make_niche(tmp_path)
+    text = TEMPLATE.format(id="x").replace("snippet_target: list", "snippet_target: list\nstrict: yes-please")
+    put_format(niche, "x.md", text)
+    with pytest.raises(UserFixableError, match="strict"):
+        formats.load_format(niche, "x")

@@ -52,9 +52,9 @@ a clear definition first and understanding second. No comparison table.
 
 Blueprint order: H1, short intro (1-4 paragraphs, main keyword in the first lines), the Take Away
 (bold label line plus 3-5 bullets), then the sections below in this order: definition, types,
-differences, hard_cta, conclusion, faq, and sources only when the brief says so. The intro is not
-one definition paragraph here: it hooks the reader and says what the article delivers. The definition
-belongs to the main section.
+differences, hard_cta, conclusion, faq, and sources only when the brief says so. The intro opens with
+a 40-60 word direct answer containing the main keyword, then one line on what the article delivers. The
+full definition belongs to the main section.
 
 Definition (main section, first H2, with the main keyword in the heading): the first paragraph under
 the heading is the definition, 40-55 words, in the pattern "X is a [class] that [what it does or is

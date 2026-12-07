@@ -16,6 +16,7 @@ LABELS = {
     "over_optimization": "حشو الكيوورد",
     "length": "الطول",
     "meta": "الميتا",
+    "answer_first": "الإجابة أولًا في المقدمة",
     "standards_structure": "هيكل معايير الكتابة",
     "standards_style": "أسلوب معايير الكتابة",
     "standards_judgment": "حكم المراجِع على المعايير",

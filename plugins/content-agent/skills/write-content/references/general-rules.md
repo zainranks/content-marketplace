@@ -31,8 +31,9 @@ meta_description: <the brief's meta_description, at most 155 characters>
 
 ## Answer first
 
-- The intro answers the search in its first sentences. The reader who stops after the intro has
-  the answer.
+- The intro **starts** with a 40–60 word direct answer that contains the main keyword: no question,
+  no warm-up before it. Then, optionally, one line of hook or context. The reader who stops after
+  the first paragraph has the answer.
 - The main keyword appears in the H1, within the first 100 words, and in at least one H2 — in a
   natural sentence, not bolted on.
 - The featured-snippet target of the brief decides the shape of that answer:
@@ -60,7 +61,8 @@ meta_description: <the brief's meta_description, at most 155 characters>
   question as an answer.
 - The keyword is not repeated for its own sake: above 2.5% density (each time the whole keyword
   appears, divided by the words of the body) the review fails the draft.
-- Length within the brief's `target_length`; never pad to reach it.
+- Length within the brief's `target_length`: cover the topic in depth (match or exceed the
+  competitors' length in the brief) and add only new information, never filler or repetition.
 
 ## Truth
 
