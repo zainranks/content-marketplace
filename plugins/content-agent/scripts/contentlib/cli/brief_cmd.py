@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import argparse
 
-from contentlib import brief, brief_recheck, briefdata, gates, reading
+from contentlib import brief, brief_recheck, briefdata, gates, mapio, questions, reading, store
 from contentlib import taxonomy as tx
 from contentlib.cli import common
 from contentlib.cli.common import emit, emit_json, niche_from_args, warn
+from contentlib.errors import UserFixableError
 
 gates.register_precheck("brief", brief.precheck)
 
@@ -94,6 +95,31 @@ def _check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_data(niche, page_id: str) -> dict:
+    path = niche.paths.brief_data(page_id)
+    return questions.require_data(store.read_json(path) if path.exists() else None, page_id)
+
+
+def _questions(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    map_data = mapio.load_map(niche.paths.topical_map)
+    results = []
+    for page_id in args.pages:
+        page = mapio.find_page(map_data, page_id)
+        if page is None:
+            raise UserFixableError(f"Page '{page_id}' is not in the topical map (see `content-agent map show`)")
+        results.append(questions.for_page(niche, page, _read_data(niche, page_id)))
+    if args.json:
+        emit_json(results)
+        return 0
+    for result in results:
+        emit(f"{result['page_id']} ({result['page_role']}{', rewrite' if result['update'] else ''}):")
+        for item in result["questions"]:
+            suggestion = f" [{item['suggestion_source']}: {item['prefill']}]" if item["prefill"] else ""
+            emit(f"  {item['id']}: {item['ask_ar']}{suggestion}")
+    return 0
+
+
 def _render(args: argparse.Namespace) -> int:
     path = brief.render_to_file(niche_from_args(args), args.page)
     emit(f"Wrote {path.parent.name}/{path.name}")
@@ -132,3 +158,8 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     render = commands.add_parser("render", help="write briefs/<id>.md for a person to approve")
     render.add_argument("page")
     render.set_defaults(handler=_render)
+
+    ask = commands.add_parser("questions", help="every question a person answers for one or more pages (free)")
+    ask.add_argument("pages", nargs="+", metavar="page", help="page ids from the topical map; `brief data` done")
+    ask.add_argument("--json", action="store_true")
+    ask.set_defaults(handler=_questions)

@@ -544,3 +544,9 @@ def test_main_lets_the_call_through_when_the_guard_itself_fails():
     code, out, err = call_main("not json")
     assert code == 1 and out == "" and "skipped" in err
     assert call_main("[1, 2]") == (0, "", "")
+
+
+def test_brief_questions_is_free_and_open_to_the_main_session_and_the_researcher(site):
+    command = "content-agent brief questions fadl other --json"
+    assert bash(command, site / "quran") == ("allow", "")
+    assert bash(command, site / "quran", agent=RESEARCHER) == ("allow", "")
