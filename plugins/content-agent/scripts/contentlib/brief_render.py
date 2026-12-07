@@ -89,6 +89,16 @@ def _serp_rows(rows: list[dict]) -> str:
     return "\n".join(lines) or EMPTY
 
 
+def _snippet_line(data: dict) -> str:
+    snippet = (data.get("serp") or {}).get("snippet") or {}
+    parts = []
+    if snippet.get("owner") or snippet.get("shape"):
+        parts.append(f"الـ Featured Snippet: {snippet.get('owner') or EMPTY} ({snippet.get('shape') or EMPTY})")
+    if snippet.get("ai_overview"):
+        parts.append("يظهر AI Overview في النتائج")
+    return " · ".join(parts)
+
+
 def _evidence(data: dict | None) -> str:
     if not data:
         return "لا توجد بيانات سيرب (شغّل `content-agent brief data` أولًا)."
@@ -97,6 +107,8 @@ def _evidence(data: dict | None) -> str:
     if length.get("pages"):
         lines.append(f"الطول عند المنافسين ({length['pages']} صفحات): median {length['median']} · "
                      f"min {length['min']} · max {length['max']}")
+    if snippet_line := _snippet_line(data):
+        lines.append(snippet_line)
     shared = [f"{h['text']} ({h['pages']})" for h in (data.get("common_headings") or [])[:EVIDENCE_HEADINGS_LIMIT]]
     if shared:
         lines.append("عناوين مشتركة: " + " · ".join(shared))

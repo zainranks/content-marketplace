@@ -347,11 +347,20 @@ def _links(data: dict, page: dict, enabled: bool = True) -> dict:
             "linked_from": [_link_row(p) for p in by_id.values() if page["id"] in p["links_to"]]}
 
 
+def _snippet_facts(record: dict) -> dict:
+    """Who owns the featured snippet, its shape and text, and whether an AI Overview shows. Records
+    stored before these facts were kept have no `snippet`: owner and text are then None."""
+    found, stored = record["classification"], record.get("snippet") or {}
+    shape = found["featured_snippet"] or None
+    return {"owner": stored.get("owner") or None, "shape": shape, "text": stored.get("text") or None,
+            "ai_overview": "ai_overview" in found["serp_features"]}
+
+
 def _serp_section(record: dict) -> dict:
     found = record["classification"]
     return {"keyword": record["keyword"], "features": found["serp_features"],
             "featured_snippet": found["featured_snippet"], "paa": record["paa"], "related": record["related"],
-            "results": record["results"]}
+            "results": record["results"], "snippet": _snippet_facts(record)}
 
 
 def _page_summary(page: ReadPage) -> dict:

@@ -115,3 +115,25 @@ def test_only_google_redirects_count_as_unresolved():
     assert not serp_parse.is_google_redirect("https://site.com/goto?url=x")
     assert not serp_parse.is_google_redirect("https://www.google.com/search?q=x")
     assert not serp_parse.is_google_redirect("")
+
+
+def test_snapshot_exposes_the_snippet_owner_without_www_and_its_text():
+    item = {**SNIPPET_PARAGRAPH, "url": "https://www.mawdoo3.com/a"}
+    snapshot = serp_parse.parse_serp(raw_serp(item))
+    assert snapshot.featured_snippet_domain == "mawdoo3.com"
+    assert snapshot.featured_snippet_text == SNIPPET_PARAGRAPH["description"]
+
+
+def test_snapshot_without_a_snippet_has_empty_owner_and_text():
+    snapshot = serp_parse.parse_serp(raw_serp(organic(1, "https://a.com/x", "عنوان")))
+    assert snapshot.featured_snippet is None
+    assert snapshot.featured_snippet_domain == "" and snapshot.featured_snippet_text == ""
+
+
+def test_a_slim_cache_entry_written_before_the_change_still_parses():
+    old = {"keyword": "k", "items": [{"type": "featured_snippet", "rank_absolute": 1,
+                                       "url": "https://x.com/a", "title": "t"}]}
+    snapshot = serp_parse.parse_serp(old)
+    assert snapshot.featured_snippet_domain == "x.com" and snapshot.featured_snippet_text == ""
+    kept = serp_parse.slim(raw_serp(SNIPPET_PARAGRAPH))["items"][0]
+    assert kept["description"] == SNIPPET_PARAGRAPH["description"]

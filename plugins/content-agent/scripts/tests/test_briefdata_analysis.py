@@ -166,3 +166,22 @@ def test_select_pages_fills_with_the_next_results_when_fewer_than_two_match():
     assert [r["position"] for r in chosen] == [1, 2, 3, 4]
     assert briefdata.select_pages(rows(["tool", "tool"]), "blog_post", 5) == rows(["tool", "tool"])
     assert briefdata.select_pages([{"position": 1, "url": "", "content_type": "blog_post"}], "blog_post", 5) == []
+
+
+def serp_record(features, snippet=None, shape=None):
+    found = {"serp_features": features, "featured_snippet": shape}
+    record = {"keyword": "k", "classification": found, "paa": [], "related": [], "results": []}
+    return {**record, "snippet": snippet} if snippet is not None else record
+
+
+def test_serp_section_reports_snippet_owner_shape_text_and_ai_overview():
+    record = serp_record(["featured_snippet_list", "ai_overview"],
+                         {"owner": "mawdoo3.com", "text": "1. أ\n2. ب\n3. ج"}, "list")
+    assert briefdata._serp_section(record)["snippet"] == {
+        "owner": "mawdoo3.com", "shape": "list", "text": "1. أ\n2. ب\n3. ج", "ai_overview": True}
+
+
+def test_serp_section_snippet_is_empty_for_a_record_stored_before_the_change():
+    snippet = briefdata._serp_section(serp_record(["people_also_ask"]))["snippet"]
+    assert snippet == {"owner": None, "shape": None, "text": None, "ai_overview": False}
+    assert briefdata._serp_section(serp_record([]))["featured_snippet"] is None

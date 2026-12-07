@@ -47,6 +47,8 @@ class Snapshot:
     related: tuple[str, ...]
     featured_snippet: str | None  # paragraph | list | table
     featured_snippet_url: str = ""
+    featured_snippet_domain: str = ""  # owner of the snippet, without `www.`
+    featured_snippet_text: str = ""
 
 
 def snippet_shape(item: dict) -> str:
@@ -121,6 +123,12 @@ def _feature_names(item: dict) -> list[str]:
     return [kind] if kind else []
 
 
+def _snippet_owner(snippet: dict | None) -> str:
+    if not snippet:
+        return ""
+    return host_of(snippet.get("url") or "") or host_of(snippet.get("domain") or "")
+
+
 def parse_serp(result: dict | None, keyword: str = "", top_n: int = TOP_N_RESULTS) -> Snapshot:
     """`result` is tasks[0].result[0] (raw or slimmed). None or empty means Google gave nothing."""
     items = (result or {}).get("items") or []
@@ -150,6 +158,8 @@ def parse_serp(result: dict | None, keyword: str = "", top_n: int = TOP_N_RESULT
         related=tuple(dict.fromkeys(related)),
         featured_snippet=snippet_shape(snippet) if snippet else None,
         featured_snippet_url=(snippet or {}).get("url") or "",
+        featured_snippet_domain=_snippet_owner(snippet),
+        featured_snippet_text=(snippet or {}).get("description") or "",
     )
 
 

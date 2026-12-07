@@ -108,6 +108,8 @@ def build_record(niche: Niche, item: InputKeyword, metrics: dict, entry: dict | 
         "classification": verdict,
         "results": [_result_row(r, c) for r, c in zip(snapshot.organic, classes, strict=True)],
         "paa": list(snapshot.paa), "related": list(snapshot.related),
+        "snippet": {"owner": snapshot.featured_snippet_domain or None,
+                    "text": snapshot.featured_snippet_text or None},
         "fetch_error": error or "",
     }
 

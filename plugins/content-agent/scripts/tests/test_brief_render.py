@@ -147,3 +147,13 @@ def test_a_niche_template_is_shown_relative_to_the_niche(niche):
     (niche.paths.formats / "how-to.md").write_text("x", encoding="utf-8")
     assert formats.template_label(niche, "how_to") == "formats/how-to.md"
     assert formats.template_label(niche, "listicle").startswith("plugin: skills/write-content/references/formats/")
+
+
+def test_snippet_facts_are_rendered_and_skipped_when_empty(niche):
+    snippet = {"owner": "mawdoo3.com", "shape": "list", "text": "x", "ai_overview": True}
+    text = brief_render._evidence({"serp": {"snippet": snippet}})
+    assert "mawdoo3.com" in text and "list" in text and "AI Overview" in text
+    empty = {"owner": None, "shape": None, "text": None, "ai_overview": False}
+    length = {"pages": 1, "median": 1, "min": 1, "max": 1}
+    skipped = brief_render._evidence({"serp": {"snippet": empty}, "length": length})
+    assert "Featured Snippet" not in skipped and "AI Overview" not in skipped
