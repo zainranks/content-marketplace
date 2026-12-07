@@ -6,6 +6,8 @@ Messages are Arabic, like the other checks.
 """
 from __future__ import annotations
 
+import re
+
 from contentlib import briefdata, mdparse, textutils
 from contentlib.checkresult import FAIL, PASS, make_result
 from contentlib.mdparse import Block, Draft
@@ -14,6 +16,7 @@ ANSWER_MIN_WORDS = 25
 ANSWER_MAX_WORDS = 90
 QUESTION_MARKS = ("?", "؟")
 MATCHING = ("exact", "partial")
+_SENTENCE_END = re.compile(r"[.!?؟۔]+(?=\s|$)")
 
 
 def _without_take_away(draft: Draft) -> list[Block]:
@@ -35,9 +38,15 @@ def _first_paragraph(draft: Draft) -> str | None:
     return None
 
 
+def _first_sentence(text: str) -> str:
+    """Up to and including the first sentence-final mark (. ! ? ؟ or the Arabic full stop)."""
+    match = _SENTENCE_END.search(text)
+    return text[: match.end()] if match else text
+
+
 def _is_question(text: str) -> bool:
-    first_sentence = text.split("\n", 1)[0].strip()
-    return first_sentence.endswith(QUESTION_MARKS) or briefdata.is_question(first_sentence)
+    first = _first_sentence(text).strip()
+    return first.endswith(QUESTION_MARKS) or briefdata.is_question(first)
 
 
 def _problems(text: str, keyword: str) -> list[str]:
@@ -62,4 +71,4 @@ def check(draft: Draft, brief: dict) -> dict:
     else:
         problems = _problems(text, keyword)
     return make_result("answer_first", FAIL if problems else PASS, score=0.0 if problems else 1.0,
-                       threshold=1.0, details=["الإجابة المباشرة في أول فقرة من المقدمة"], missing=problems)
+                       threshold=1.0, details=problems)

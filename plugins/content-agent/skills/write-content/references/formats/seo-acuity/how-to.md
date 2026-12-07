@@ -49,7 +49,7 @@ document_checks:
 Format: how-to, written for the SEO Acuity blueprint. Article type: how-to. The reader wants to do
 something and needs the shortest reliable path.
 
-Blueprint order: H1, short intro (1-4 paragraphs, main keyword in the first lines; say the outcome
+Blueprint order: H1, short intro (1-4 paragraphs, first paragraph a 40-60 word direct answer with the main keyword, then a hook line; say the outcome
 and how long it takes or how hard it is when the source supports it), the Take Away (bold label line
 plus 3-5 bullets), then: requirements, steps, common_mistakes, hard_cta, conclusion, faq, and sources
 only when the brief says so. The first H2 contains the main keyword.

@@ -13,7 +13,7 @@ def run(intro: str, brief: dict = BRIEF) -> dict:
 
 
 def reasons(result: dict) -> str:
-    return " ".join(result["details"] + result["missing"])
+    return " ".join(result["details"])
 
 
 def test_constants_match_the_contract():
@@ -54,7 +54,7 @@ def test_fails_without_the_keyword():
 
 def test_every_failure_is_reported():
     result = run("Why?")
-    assert len(result["missing"]) >= 2
+    assert len(result["details"]) >= 2
 
 
 def test_take_away_label_and_list_are_not_the_answer_paragraph():
@@ -78,3 +78,8 @@ def test_arabic_keyword_matches_normalized_forms():
 def test_a_draft_without_an_intro_fails():
     result = check(mdparse.parse_draft("---\ntitle: T\n---\n# T\n\n## Only section\ntext\n"), BRIEF)
     assert result["status"] == FAIL
+
+
+def test_an_answer_paragraph_that_ends_with_a_question_passes():
+    answer = f"Tajweed is the set of rules, what is tajweed {filler(35)}. Want to know more?"
+    assert run(answer)["status"] == PASS

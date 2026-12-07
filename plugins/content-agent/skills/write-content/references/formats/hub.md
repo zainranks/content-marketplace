@@ -27,8 +27,8 @@ document_checks:
 ---
 Format: hub. The pillar's entry page: it defines the topic and routes the reader to the detail pages.
 
-Intro: define the topic in two to four sentences, with the main keyword in the first, and say what
-the reader will find on the pages below. No long explanation here; the cluster pages carry the depth.
+Intro: start with a 40-60 word direct answer that says what the topic is and what this hub covers, with
+the main keyword in it; any hook comes after, then what the reader finds on the pages below. No long explanation here; the cluster pages carry the depth.
 
 Clusters: one H3 per cluster of the pillar, in the order of the topical map. Each section gives a
 two to four sentence summary of what the cluster covers and links to its pages with descriptive

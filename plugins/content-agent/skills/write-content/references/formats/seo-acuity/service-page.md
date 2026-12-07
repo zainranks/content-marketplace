@@ -59,7 +59,7 @@ reader is ready to buy and needs to be convinced quickly. Tone: motivational, be
 no sources section on this page (it leaks authority and distracts from the sale) and no separate cta
 section: the hard_cta block replaces it.
 
-Blueprint order: H1, short intro (1-4 paragraphs, main keyword in the first lines; the outcome for
+Blueprint order: H1, short intro (1-4 paragraphs, first paragraph a 40-60 word direct answer with the main keyword, then a hook line; the outcome for
 the customer, not the company), the Take Away (bold label line plus 3-5 bullets), then: offer,
 services, process, trust_proof, pricing, hard_cta, conclusion, faq. The first H2 (offer) contains the
 main keyword.

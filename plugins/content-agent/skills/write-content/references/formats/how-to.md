@@ -38,8 +38,8 @@ document_checks:
 ---
 Format: how-to. The reader wants to do something and needs the shortest reliable path.
 
-Quick answer (intro): state the outcome and the method in two or three sentences, with the main
-keyword in the first one. Say how long it takes or how hard it is when that is known.
+Quick answer (intro): start with a 40-60 word direct answer that states the outcome and the method, with
+the main keyword in it; any hook comes after. Say how long it takes or how hard it is when that is known.
 
 Requirements: what the reader needs before starting (tools, access, knowledge, time). A short list
 is fine. Do not repeat the steps here.

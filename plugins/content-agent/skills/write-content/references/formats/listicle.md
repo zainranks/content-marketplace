@@ -33,8 +33,8 @@ document_checks:
 ---
 Format: listicle. A ranked or grouped set of options, judged by stated criteria.
 
-Intro: say what is being compared and for whom, name the top pick in one sentence, and put the main
-keyword in the first sentence. A reader who stops here already has a recommendation.
+Intro: start with a 40-60 word direct answer: what is being compared, for whom, and the top pick, with
+the main keyword in it; any hook comes after. A reader who stops here already has a recommendation.
 
 Criteria: the three to six things that decided the ranking, each with one line on why it matters.
 Be honest about how the items were assessed; do not claim testing that did not happen.

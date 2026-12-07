@@ -49,7 +49,7 @@ document_checks:
 Format: review, written for the SEO Acuity blueprint. Article type: informational. An evaluation of
 one product, service or work, grounded in the client's source content. No comparison table.
 
-Blueprint order: H1, short intro (1-4 paragraphs, main keyword in the first lines; give the one-line
+Blueprint order: H1, short intro (1-4 paragraphs, first paragraph a 40-60 word direct answer with the main keyword, then a hook line; give the one-line
 judgment, who it suits and who should skip it), the Take Away (bold label line plus 3-5 bullets),
 then: experience, pros_cons, alternatives, hard_cta, conclusion, faq, and sources only when the brief
 says so. The first H2 contains the main keyword.

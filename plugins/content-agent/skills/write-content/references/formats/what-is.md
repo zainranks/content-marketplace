@@ -39,7 +39,7 @@ document_checks:
 Format: what-is. The reader wants a clear definition first and understanding second.
 
 Definition (intro): the whole intro is one paragraph of 40-60 words that defines the term in the
-pattern "X is a [class] that [what it does or is for]". Put the main keyword in the first sentence.
+pattern "X is a [class] that [what it does or is for]". Put the main keyword in it; the definition is the direct answer, before any hook.
 No history, no warm-up, no "in this article". This paragraph is the featured-snippet candidate, so
 it must make sense with nothing else around it.
 

@@ -53,8 +53,8 @@ Blueprint order: H1, short intro, the Take Away (bold label line plus 3-5 bullet
 comparison_table, point_by_point, which_to_choose, hard_cta, conclusion, faq, and sources only when
 the brief says so. The first H2 contains the main keyword.
 
-Intro: the first short paragraph states the core difference in one go ("The difference between X and
-Y is ..."), with the main keyword in the first lines. Name the verdict for whom: no neutral "both have
+Intro: the first paragraph is a 40-60 word direct answer that states the core difference in one go ("The
+difference between X and Y is ..."), with the main keyword in it; any hook comes after. Name the verdict for whom: no neutral "both have
 advantages" without saying for whom. The intro stays shorter than the conclusion.
 
 Comparison table (first H2): a markdown table, one column per option and one row per criterion, with

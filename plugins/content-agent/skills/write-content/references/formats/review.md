@@ -33,8 +33,8 @@ document_checks:
 ---
 Format: review. An evaluation of one product, service or work, from real use.
 
-Verdict (intro): the rating or the one-line judgment, who it suits and who should skip it, with the
-main keyword in the first sentence. Give the score on the scale the brief names, if it names one.
+Verdict (intro): start with a 40-60 word direct answer: the rating or judgment, who it suits and who
+should skip it, with the main keyword in it; any hook comes after. Give the score on the scale the brief names, if it names one.
 A paragraph of 40-60 words that summarizes the verdict is the snippet candidate.
 
 Experience: what was actually done or observed, specific enough that the reader can tell it was

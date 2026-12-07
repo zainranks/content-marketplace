@@ -51,7 +51,7 @@ Format: listicle, written for the SEO Acuity blueprint. Article type: informatio
 grouped set of options, judged by stated criteria. No comparison table: the informational module
 forbids it, so the options are compared in the items themselves.
 
-Blueprint order: H1, short intro (1-4 paragraphs, main keyword in the first lines; say what is listed
+Blueprint order: H1, short intro (1-4 paragraphs, first paragraph a 40-60 word direct answer with the main keyword, then a hook line; say what is listed
 and for whom, and name the top pick in one sentence), the Take Away (bold label line plus 3-5
 bullets), then: criteria, items, recommendation, hard_cta, conclusion, faq, and sources only when the
 brief says so. The first H2 contains the main keyword.

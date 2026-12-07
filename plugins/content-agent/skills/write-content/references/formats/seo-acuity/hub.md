@@ -37,7 +37,7 @@ document_checks:
 Format: hub, written for the SEO Acuity blueprint. Article type: informational. The pillar's entry
 page: it defines the topic and routes the reader to the detail topics.
 
-Blueprint order: H1, short intro (1-4 paragraphs, main keyword in the first lines; define the topic
+Blueprint order: H1, short intro (1-4 paragraphs, first paragraph a 40-60 word direct answer with the main keyword, then a hook line; define the topic
 and say what the reader will find below), the Take Away (bold label line plus 3-5 bullets), then:
 clusters, hard_cta, conclusion, faq, and sources only when the brief says so. No comparison table.
 

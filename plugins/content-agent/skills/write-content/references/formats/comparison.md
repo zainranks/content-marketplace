@@ -32,8 +32,8 @@ document_checks:
 ---
 Format: comparison. Two or more options judged on the same axes so the reader can decide.
 
-Short answer (intro): name the options and give the verdict in two or three sentences ("A is better
-for X, B is better for Y"), with the main keyword in the first sentence. No neutral "both have
+Short answer (intro): start with a 40-60 word direct answer that names the options and gives the verdict
+("A is better for X, B is better for Y"), with the main keyword in it; any hook comes after. No neutral "both have
 advantages" without saying for whom.
 
 Comparison table: a markdown table, one column per option and one row per criterion, using the same

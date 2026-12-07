@@ -50,8 +50,8 @@ document_checks:
 ---
 Format: service page. The reader is ready to buy and needs to be convinced quickly.
 
-Offer and value (intro): what is offered, for whom, and the main benefit, in the first two
-sentences, with the main keyword in the first. Lead with the outcome for the customer, not with
+Offer and value (intro): start with a 40-60 word direct answer: what the service is, who it is for and the
+outcome, with the main keyword in it; any hook comes after. Lead with the outcome for the customer, not with
 the company.
 
 Services: one H3 per service or package, each with what is included, who it is for, and what the
