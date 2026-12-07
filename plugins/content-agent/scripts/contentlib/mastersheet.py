@@ -109,6 +109,8 @@ def _classify(row: list[str], cols: _Columns, domain: str, marker: tuple[str, ..
             found["existing"] = True
         else:
             name = cols.headers[index] if index < len(cols.headers) and cols.headers[index] else f"col{index + 1}"
+            if name in found["notes"]:
+                name = f"{name} (col{index + 1})"
             found["notes"][name] = cell
     return found
 
@@ -123,6 +125,18 @@ def _build(tab: str, number: int, row: list[str], cols: _Columns, cluster: str, 
         references=_split(_cell(row, cols.reference), REF_SPLIT), marked_existing=found["existing"],
         notes=found["notes"],
     )
+
+
+def _merge_rows(first: SheetRow, later: SheetRow) -> tuple[SheetRow, bool]:
+    """First row wins; blanks are filled from the later one. True when the later url differs and went to references."""
+    clash = bool(first.url and later.url and first.url != later.url)
+    references = _merge(first.references, (later.url,) if clash else ())
+    merged = replace(
+        first, secondary=_merge(first.secondary, later.secondary),
+        references=_merge(references, later.references), url=first.url or later.url,
+        client_doc=first.client_doc or later.client_doc,
+        marked_existing=first.marked_existing or later.marked_existing)
+    return merged, clash
 
 
 def _has_page_content(row: list[str], cols: _Columns, domain: str, marker: tuple[str, ...]) -> bool:
@@ -159,10 +173,12 @@ def _dedupe(rows: list[SheetRow]) -> tuple[list[SheetRow], list[str]]:
         if first is None:
             kept[key] = row
             continue
-        kept[key] = replace(first, secondary=_merge(first.secondary, row.secondary),
-                            references=_merge(first.references, row.references))
-        report.append(f"الكلمة «{first.main_keyword}» مكررة: {first.tab}#{first.row} و{row.tab}#{row.row}؛ "
-                      f"تم الإبقاء على الأول ودمج الكلمات الثانوية والمراجع")
+        kept[key], clash = _merge_rows(first, row)
+        line = (f"الكلمة «{first.main_keyword}» مكررة: {first.tab}#{first.row} و{row.tab}#{row.row}؛ "
+                f"تم الإبقاء على الأول ودمج الكلمات الثانوية والمراجع")
+        if clash:
+            line += f"؛ رابطان مختلفان: أُبقي {first.url} ونُقل {row.url} إلى المراجع"
+        report.append(line)
     return list(kept.values()), report
 
 

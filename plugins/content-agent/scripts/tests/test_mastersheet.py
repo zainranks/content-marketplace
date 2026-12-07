@@ -130,15 +130,47 @@ def test_google_sheet_url_is_fetched_as_xlsx_export(tmp_path):
     assert rows[0].main_keyword == "a"
 
 
-@pytest.mark.parametrize("failure", ["html", "raises"])
-def test_unshared_google_sheet_url_gives_download_instruction(failure):
+def test_unshared_google_sheet_url_gives_download_instruction():
     def fetch(url):
-        if failure == "raises":
-            raise UserFixableError("Could not download")
         return b"<!DOCTYPE html><html>Sign in</html>"
 
     with pytest.raises(UserFixableError, match=r"not shared by link.*Download it as \.xlsx"):
         read_mastersheet("https://docs.google.com/spreadsheets/d/SHEET_ID/edit", DOMAIN, fetch=fetch)
+
+
+def test_download_errors_keep_their_own_message():
+    def too_big(url):
+        raise UserFixableError("https://x is larger than 5 MB; import a CSV export instead")
+
+    def offline(url):
+        raise OSError("timed out")
+
+    sheet = "https://docs.google.com/spreadsheets/d/SHEET_ID/edit"
+    with pytest.raises(UserFixableError, match="larger than 5 MB"):
+        read_mastersheet(sheet, DOMAIN, fetch=too_big)
+    with pytest.raises(UserFixableError, match="timed out") as caught:
+        read_mastersheet(sheet, DOMAIN, fetch=offline)
+    assert "not shared" not in str(caught.value)
+
+
+def test_duplicate_merge_fills_blanks_and_keeps_both_urls(tmp_path):
+    u1, u2 = f"https://{DOMAIN}/a/", f"https://{DOMAIN}/b/"
+    tabs = {
+        "One": [["Topic", "KW", "Urls"], ["fill me", "x", None], ["clash", "x", u1]],
+        "Two": [["Topic", "KW", "Urls", "Status", "Doc"],
+                ["fill me", "y", u1, "existing", DOC], ["clash", "y", u2, None, None]],
+    }
+    rows, report = read(tmp_path, tabs)
+    fill, clash = rows
+    assert (fill.url, fill.client_doc, fill.marked_existing) == (u1, DOC, True)
+    assert (clash.url, clash.references) == (u1, (u2,))
+    assert any("Two#3" in line and u2 in line for line in report)
+    assert not any("Two#2" in line and "https" in line for line in report)
+
+
+def test_same_header_twice_does_not_overwrite_notes(tmp_path):
+    rows, _ = read(tmp_path, {"T": [["Topic", "Note", "Note"], ["a", "first", "second"]]})
+    assert rows[0].notes == {"Note": "first", "Note (col3)": "second"}
 
 
 def test_missing_file_is_user_fixable(tmp_path):

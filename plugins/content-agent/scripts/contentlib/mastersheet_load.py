@@ -57,10 +57,8 @@ def _grid_from_csv(body: bytes) -> Grid:
 def _download(url: str, fetch: Fetch | None) -> bytes:
     try:
         return (fetch or inventory.default_fetch)(url)
-    except (OSError, UserFixableError) as exc:
-        if SHEET_URL.match(url):
-            raise UserFixableError(NOT_SHARED) from exc
-        raise
+    except OSError as exc:
+        raise UserFixableError(f"Could not download {url} ({exc}). Check your connection or pass a local file") from exc
 
 
 def _from_url(source: str, fetch: Fetch | None) -> dict[str, Grid]:
