@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyyaml>=6.0", "jsonschema>=4.20"]
+# dependencies = ["pyyaml>=6.0", "jsonschema>=4.20", "openpyxl>=3.1"]
 # ///
 """Content Agent command line. Run with: uv run content.py <command> (or the `content-agent` wrapper)."""
 import sys

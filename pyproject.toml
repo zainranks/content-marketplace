@@ -3,7 +3,7 @@ name = "content-agent-dev"
 version = "0.1.0"
 description = "Dev environment (tests) for the content-agent Claude Code plugin"
 requires-python = ">=3.10"
-dependencies = ["pyyaml>=6.0", "jsonschema>=4.20"]
+dependencies = ["pyyaml>=6.0", "jsonschema>=4.20", "openpyxl>=3.1"]
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]

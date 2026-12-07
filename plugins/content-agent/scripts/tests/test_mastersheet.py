@@ -1,0 +1,146 @@
+import pytest
+from sheetkit import DOC, DOMAIN, write_workbook, xlsx_bytes
+
+from contentlib.errors import UserFixableError
+from contentlib.mastersheet import DEFAULT_SKIP_TABS, read_mastersheet
+
+COURSES = [
+    ["Main", "Topic", "KW", "URLs", "Doc", "Reference"],
+    ["Quran courses", "online quran course", "quran classes | learn quran", f"https://{DOMAIN}/courses/online-quran/",
+     DOC, f"https://{DOMAIN}/old-quran"],
+    [None, "tajweed course", "tajweed lessons, tajweed rules", f"https://www.{DOMAIN}/courses/tajweed/", None, None],
+    ["Kids", "kids quran", "quran for kids", f"https://{DOMAIN}/courses/kids/", None, None],
+]
+
+
+def read(tmp_path, sheets, **kwargs):
+    return read_mastersheet(write_workbook(tmp_path / "m.xlsx", sheets), DOMAIN, **kwargs)
+
+
+def test_headers_vary_but_columns_are_found(tmp_path):
+    tabs = {
+        "Courses": COURSES,
+        "Surah": [["Main Topic", "Page", "KWs", "Live Url"], ["Surah", "surah yasin", "yasin", f"https://{DOMAIN}/surah/yasin/"]],
+    }
+    rows, _ = read(tmp_path, tabs)
+    by_tab = {(r.tab, r.main_keyword): r for r in rows}
+    assert by_tab[("Courses", "online quran course")].secondary == ("quran classes", "learn quran")
+    yasin = by_tab[("Surah", "surah yasin")]
+    assert (yasin.cluster, yasin.secondary, yasin.url) == ("Surah", ("yasin",), f"https://{DOMAIN}/surah/yasin/")
+    assert yasin.row == 2
+
+
+def test_cluster_is_filled_down_until_next_value(tmp_path):
+    rows, _ = read(tmp_path, {"Courses": COURSES})
+    assert [r.cluster for r in rows] == ["Quran courses", "Quran courses", "Kids"]
+
+
+def test_secondaries_split_on_pipe_comma_newline_deduped_without_main(tmp_path):
+    tabs = {"T": [["Topic", "KW"], ["Main KW", "a | b, c\nd\n  A  | main kw"]]}
+    rows, _ = read(tmp_path, tabs)
+    assert rows[0].secondary == ("a", "b", "c", "d")
+
+
+def test_url_found_in_a_column_other_than_its_header(tmp_path):
+    tabs = {"Memorize": [["Main Topic", "Page", "KWs", "Urls", None, "Assigned?"],
+                         ["Hafiz", "who is a hafiz", "m1 | m2", None, f"https://{DOMAIN}/blog/hafiz/", "True"]]}
+    rows, _ = read(tmp_path, tabs)
+    assert rows[0].url == f"https://{DOMAIN}/blog/hafiz/"
+    assert rows[0].secondary == ("m1", "m2")
+    assert rows[0].notes == {"Assigned?": "True"}
+    assert "https" not in " ".join(rows[0].notes.values())
+
+
+def test_google_doc_link_is_client_doc_not_url(tmp_path):
+    rows, _ = read(tmp_path, {"Courses": COURSES})
+    assert rows[0].client_doc == DOC
+    assert rows[0].url == f"https://{DOMAIN}/courses/online-quran/"
+    assert rows[1].client_doc == ""
+
+
+def test_reference_column_urls_are_references(tmp_path):
+    rows, _ = read(tmp_path, {"Courses": COURSES})
+    assert rows[0].references == (f"https://{DOMAIN}/old-quran",)
+    assert rows[0].url != rows[0].references[0]
+
+
+def test_existing_marker_cell_sets_marked_existing(tmp_path):
+    tabs = {"T": [["Topic", "KW", "Status", "Owner"], ["a", "b", " Existing ", "sara"],
+                  ["c", "d", "existing pages", "x"], ["e", "f", "صفحة موجودة", None]]}
+    rows, _ = read(tmp_path, tabs)
+    assert [r.marked_existing for r in rows] == [True, False, True]
+    assert rows[0].notes == {"Owner": "sara"}
+    assert rows[1].notes == {"Status": "existing pages", "Owner": "x"}
+
+
+def test_rows_without_main_keyword_are_skipped_and_reported(tmp_path):
+    tabs = {"T": [["Topic", "KW", "Note"], ["a", "b", None], [None, "orphan", "n"], [None, None, "n"],
+                  [None, None, None], ["c", None, None]]}
+    rows, report = read(tmp_path, tabs)
+    assert [r.main_keyword for r in rows] == ["a", "c"]
+    assert len(report) == 1 and "T#3" in report[0]
+
+
+def test_duplicate_main_keywords_merge_and_are_reported(tmp_path):
+    tabs = {
+        "One": [["Topic", "KW", "Reference"], ["Quran  Course", "x, y", "https://old.example/1"]],
+        "Two": [["Page", "KWs", "Reference"], ["quran course", "y | z", "https://old.example/2"]],
+    }
+    rows, report = read(tmp_path, tabs)
+    assert len(rows) == 1 and rows[0].tab == "One"
+    assert rows[0].secondary == ("x", "y", "z")
+    assert rows[0].references == ("https://old.example/1", "https://old.example/2")
+    assert any("One#2" in line and "Two#2" in line for line in report)
+
+
+def test_csv_input_works(tmp_path):
+    path = tmp_path / "Dua.csv"
+    path.write_text(f"Main,Page,KW,URLs\nDua,morning dua,\"a, b\",https://{DOMAIN}/dua/morning/\n,evening dua,c,\n",
+                    encoding="utf-8")
+    rows, _ = read_mastersheet(str(path), DOMAIN)
+    assert [(r.tab, r.main_keyword, r.cluster) for r in rows] == [
+        ("Dua", "morning dua", "Dua"), ("Dua", "evening dua", "Dua")]
+    assert rows[0].secondary == ("a", "b")
+
+
+def test_default_skip_tabs_and_tab_selection(tmp_path):
+    tabs = {"Courses": COURSES, "redirection": [["Topic", "KW"], ["r", "r"]], "Template": [["Topic", "KW"], ["t", "t"]],
+            "Kids": [["Topic", "KW"], ["k", "k"]]}
+    assert {r.tab for r in read(tmp_path, tabs)[0]} == {"Courses", "Kids"}
+    assert {r.tab for r in read(tmp_path, tabs, tabs=("kids",))[0]} == {"Kids"}
+    assert "redirection" in DEFAULT_SKIP_TABS
+    with pytest.raises(UserFixableError, match="Nope"):
+        read(tmp_path, tabs, tabs=("Nope",))
+
+
+def test_tab_without_main_keyword_header_is_reported(tmp_path):
+    rows, report = read(tmp_path, {"Odd": [["Foo", "Bar"], ["a", "b"]]})
+    assert rows == [] and "Odd" in report[0]
+
+
+def test_google_sheet_url_is_fetched_as_xlsx_export(tmp_path):
+    seen = []
+
+    def fetch(url):
+        seen.append(url)
+        return xlsx_bytes(tmp_path)
+
+    rows, _ = read_mastersheet("https://docs.google.com/spreadsheets/d/SHEET_ID/edit#gid=0", DOMAIN, fetch=fetch)
+    assert seen == ["https://docs.google.com/spreadsheets/d/SHEET_ID/export?format=xlsx"]
+    assert rows[0].main_keyword == "a"
+
+
+@pytest.mark.parametrize("failure", ["html", "raises"])
+def test_unshared_google_sheet_url_gives_download_instruction(failure):
+    def fetch(url):
+        if failure == "raises":
+            raise UserFixableError("Could not download")
+        return b"<!DOCTYPE html><html>Sign in</html>"
+
+    with pytest.raises(UserFixableError, match=r"not shared by link.*Download it as \.xlsx"):
+        read_mastersheet("https://docs.google.com/spreadsheets/d/SHEET_ID/edit", DOMAIN, fetch=fetch)
+
+
+def test_missing_file_is_user_fixable(tmp_path):
+    with pytest.raises(UserFixableError, match="not found"):
+        read_mastersheet(str(tmp_path / "nope.xlsx"), DOMAIN)

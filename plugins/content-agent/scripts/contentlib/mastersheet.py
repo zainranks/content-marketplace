@@ -1,0 +1,200 @@
+"""The agency keyword mastersheet as rows: one tab per cluster group, a main keyword plus secondaries
+per planned (or existing) page. Pure parsing; `import mastersheet` builds the pipeline on top of it.
+
+Tabs differ in header names and sometimes keep a URL under the wrong header, so the URL, the Google
+Doc and the existing-page marker are found by what a cell holds, not by its column.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+
+from contentlib import safefetch
+from contentlib.errors import UserFixableError
+from contentlib.mastersheet_load import Grid, load_tabs
+from contentlib.textutils import host_of, normalize_text
+
+DEFAULT_SKIP_TABS = ("redirection", "All old Urls", "Template", "Sheet2", "Writer")
+DEFAULT_EXISTING_MARKER = ("existing", "existing page", "صفحة موجودة")
+MAIN_HEADERS = ("topic", "page", "main keyword", "الكلمة المفتاحية")
+CLUSTER_HEADERS = ("main", "parent", "main topic")
+SECONDARY_HEADERS = ("kw", "kws", "keywords")
+REFERENCE_PREFIX = "reference"
+MIN_HEADER_CELLS = 2
+DOC_LINK = re.compile(r"https?://docs\.google\.com/document/\S+")
+LIST_SPLIT = re.compile(r"[|,،;\n\r]+")
+REF_SPLIT = re.compile(r"[\s|,،;]+")
+
+
+@dataclass(frozen=True)
+class SheetRow:
+    tab: str
+    row: int
+    main_keyword: str
+    secondary: tuple[str, ...]
+    cluster: str
+    url: str
+    client_doc: str
+    references: tuple[str, ...]
+    marked_existing: bool
+    notes: dict[str, str]
+
+
+@dataclass(frozen=True)
+class _Columns:
+    main: int
+    cluster: int | None
+    secondary: int | None
+    reference: int | None
+    headers: tuple[str, ...]
+
+
+def _split(value: str, pattern: re.Pattern, exclude: str = "") -> tuple[str, ...]:
+    seen = {normalize_text(exclude)} if exclude else set()
+    items: list[str] = []
+    for part in pattern.split(value):
+        part = part.strip()
+        key = normalize_text(part)
+        if part and key not in seen:
+            seen.add(key)
+            items.append(part)
+    return tuple(items)
+
+
+def _merge(first: tuple[str, ...], second: tuple[str, ...]) -> tuple[str, ...]:
+    return _split("|".join([*first, *second]), re.compile(r"\|"))
+
+
+def _find(headers: list[str], names: tuple[str, ...]) -> int | None:
+    return next((i for i, h in enumerate(headers) if h in names), None)
+
+
+def _columns(grid: Grid) -> tuple[int, _Columns | None]:
+    """Index of the header row (first with >= 2 filled cells) and its column map (None: no keyword column)."""
+    for index, row in enumerate(grid):
+        if sum(1 for cell in row if cell) < MIN_HEADER_CELLS:
+            continue
+        headers = [cell.lower() for cell in row]
+        main = _find(headers, MAIN_HEADERS)
+        if main is None:
+            return index, None
+        reference = next((i for i, h in enumerate(headers) if h.startswith(REFERENCE_PREFIX)), None)
+        return index, _Columns(main, _find(headers, CLUSTER_HEADERS), _find(headers, SECONDARY_HEADERS), reference,
+                               tuple(row))
+    return len(grid), None
+
+
+def _cell(row: list[str], index: int | None) -> str:
+    return row[index] if index is not None and index < len(row) else ""
+
+
+def _is_own_url(cell: str, domain: str) -> bool:
+    return safefetch.is_web_url(cell) and host_of(cell) == host_of(domain)
+
+
+def _classify(row: list[str], cols: _Columns, domain: str, marker: tuple[str, ...]) -> dict:
+    """Url, doc, existing flag and notes: whatever the columns, decided by cell content."""
+    own = {cols.main, cols.cluster, cols.secondary, cols.reference}
+    found: dict = {"url": "", "doc": "", "existing": False, "notes": {}}
+    for index, cell in enumerate(row):
+        if not cell or index in own:
+            continue
+        doc = DOC_LINK.search(cell)
+        if doc and not found["doc"]:
+            found["doc"] = doc.group(0)
+        elif _is_own_url(cell, domain) and not found["url"]:
+            found["url"] = cell
+        elif cell.lower() in marker:
+            found["existing"] = True
+        else:
+            name = cols.headers[index] if index < len(cols.headers) and cols.headers[index] else f"col{index + 1}"
+            found["notes"][name] = cell
+    return found
+
+
+def _build(tab: str, number: int, row: list[str], cols: _Columns, cluster: str, domain: str,
+           marker: tuple[str, ...]) -> SheetRow:
+    main = _cell(row, cols.main)
+    found = _classify(row, cols, domain, marker)
+    return SheetRow(
+        tab=tab, row=number, main_keyword=main, secondary=_split(_cell(row, cols.secondary), LIST_SPLIT, main),
+        cluster=cluster, url=found["url"], client_doc=found["doc"],
+        references=_split(_cell(row, cols.reference), REF_SPLIT), marked_existing=found["existing"],
+        notes=found["notes"],
+    )
+
+
+def _has_page_content(row: list[str], cols: _Columns, domain: str, marker: tuple[str, ...]) -> bool:
+    """A keyword-less row only matters when it carries page data (not just stray checkboxes or notes)."""
+    found = _classify(row, cols, domain, marker)
+    return bool(_cell(row, cols.secondary) or found["url"] or found["doc"])
+
+
+def _parse_tab(tab: str, grid: Grid, domain: str, marker: tuple[str, ...]) -> tuple[list[SheetRow], list[str]]:
+    start, cols = _columns(grid)
+    if cols is None:
+        return [], [f"تبويب «{tab}»: لا يوجد عمود للكلمة المفتاحية الرئيسية (Topic / Page)، تم تخطي التبويب"]
+    rows: list[SheetRow] = []
+    report: list[str] = []
+    cluster = ""
+    for offset, row in enumerate(grid[start + 1:], start=start + 2):
+        cluster = _cell(row, cols.cluster) or cluster
+        if not any(row):
+            continue
+        if not _cell(row, cols.main):
+            if _has_page_content(row, cols, domain, marker):
+                report.append(f"{tab}#{offset}: صف بلا كلمة مفتاحية رئيسية، تم تخطيه")
+            continue
+        rows.append(_build(tab, offset, row, cols, cluster, domain, marker))
+    return rows, report
+
+
+def _dedupe(rows: list[SheetRow]) -> tuple[list[SheetRow], list[str]]:
+    kept: dict[str, SheetRow] = {}
+    report: list[str] = []
+    for row in rows:
+        key = normalize_text(row.main_keyword)
+        first = kept.get(key)
+        if first is None:
+            kept[key] = row
+            continue
+        kept[key] = replace(first, secondary=_merge(first.secondary, row.secondary),
+                            references=_merge(first.references, row.references))
+        report.append(f"الكلمة «{first.main_keyword}» مكررة: {first.tab}#{first.row} و{row.tab}#{row.row}؛ "
+                      f"تم الإبقاء على الأول ودمج الكلمات الثانوية والمراجع")
+    return list(kept.values()), report
+
+
+def _select(grids: dict[str, Grid], tabs: tuple[str, ...], skip: tuple[str, ...]) -> tuple[list[str], list[str]]:
+    by_lower = {name.lower(): name for name in grids}
+    if tabs:
+        missing = [t for t in tabs if t.lower() not in by_lower]
+        if missing:
+            raise UserFixableError(f"Tab(s) not found: {', '.join(missing)}. Available: {', '.join(grids)}")
+        return [by_lower[t.lower()] for t in tabs], []
+    skipped = {s.lower() for s in skip}
+    names = [n for n in grids if n.lower() not in skipped]
+    return names, [f"تبويب «{n}»: تم تخطيه (قائمة التبويبات المستبعدة)" for n in grids if n.lower() in skipped]
+
+
+def read_mastersheet(
+    source: str,
+    domain: str,
+    *,
+    tabs: tuple[str, ...] = (),
+    skip_tabs: tuple[str, ...] = DEFAULT_SKIP_TABS,
+    existing_marker: tuple[str, ...] = DEFAULT_EXISTING_MARKER,
+    fetch: Callable[[str], bytes] | None = None,
+) -> tuple[list[SheetRow], list[str]]:
+    """Rows of every selected tab (duplicates merged) and Arabic report lines for what was skipped or merged."""
+    grids = load_tabs(source, fetch)
+    names, report = _select(grids, tabs, skip_tabs)
+    marker = tuple(m.strip().lower() for m in existing_marker)
+    rows: list[SheetRow] = []
+    for name in names:
+        tab_rows, tab_report = _parse_tab(name, grids[name], domain, marker)
+        rows.extend(tab_rows)
+        report.extend(tab_report)
+    merged, merge_report = _dedupe(rows)
+    return merged, [*report, *merge_report]
