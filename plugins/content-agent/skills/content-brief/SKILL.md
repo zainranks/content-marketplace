@@ -45,6 +45,10 @@ Then read `briefs/<page-id>.data.json` yourself: the format and its sections, `l
 
 ## 3. The interview (grill-me)
 
+For several pages at once, or when the person wants no back-and-forth, use the autopilot skill: it runs
+`content-agent brief questions <ids> --json` and asks every page's questions in one message. For a single
+page, this step asks them one at a time.
+
 Ask one question at a time. Each question comes with your suggested answer, drawn from the data, so
 the person can say "yes" or correct it. Never ask what the data already answers (length, headings,
 questions people ask, links, format): state it instead.

@@ -19,7 +19,7 @@ PLUGIN = Path(guard.__file__).resolve().parents[1]
 REPO = PLUGIN.parents[1]
 SKILLS = (
     "setup-niche", "validate-keywords", "build-topical-map", "gap-analysis", "content-brief",
-    "write-content", "review-content", "coverage-audit", "content-status",
+    "write-content", "review-content", "coverage-audit", "content-status", "autopilot", "import-mastersheet",
 )
 AGENTS = ("seo-researcher", "content-writer", "content-reviewer", "fact-checker")
 DFS_SERVER_TOOLS = "mcp__plugin_content-agent_dataforseo__"
@@ -143,3 +143,15 @@ def test_front_matter_is_plain_yaml():
         text = path.read_text(encoding="utf-8")
         assert text.startswith("---\n"), path
         yaml.safe_load(text.split("---\n", 2)[1])
+
+
+def test_no_skill_or_agent_suggests_skipping_permissions():
+    texts = [path.read_text(encoding="utf-8") for path in [*(PLUGIN / "skills").glob("*/SKILL.md"),
+                                                           *(PLUGIN / "agents").glob("*.md")]]
+    assert not [text for text in texts if "dangerously" in text]
+
+
+def test_the_autopilot_asks_a_person_for_every_approval_it_needs():
+    body = (PLUGIN / "skills" / "autopilot" / "SKILL.md").read_text(encoding="utf-8")
+    assert '`! content-agent approve interview:all-pending --by "<name>"`' in body
+    assert not [line for line in body.splitlines() if line.lstrip().startswith("content-agent approve")]

@@ -48,7 +48,8 @@ If the niche folder or the task is missing, return at once and say what you need
 ### Research for a brief
 
 1. `content-agent --niche "<folder>" brief data <page-id> --json` (add `--refresh` only when your
-   caller asks for fresh data).
+   caller asks for fresh data). When the caller names several pages, pass the ids together and report
+   per page.
 2. If `classification_check.needs_human` is true, stop: the SERP of the page changed type or format.
    Return what changed (`previous`, `current`) and the two commands the person chooses between:
    `brief reclassify <page-id> --by "<name>"` or `brief keep <page-id> --by "<name>"`.

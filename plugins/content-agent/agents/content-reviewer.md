@@ -23,10 +23,19 @@ Read `reviews/<page-id>.review.json` first. Its `needs_judgment` lists what the 
    covered when the draft really treats it, in other words than its terms. Entities are never yours.
 2. **Niche rules** — every rule under `## قواعد صارمة` and every item of `## ممنوعات` in niche.md,
    plus the brief's `forbidden` list. List each rule you checked; report each violation.
-3. **Information Gain** — is the brief's `information_gain` present in the draft?
+3. **Information Gain** — is the brief's `information_gain` present in the draft? Also judge, for
+   Must Cover items taken from the brief's fan-out (`must_cover.fanout`, one per fan-out query), whether
+   the draft answers that sub-query itself, not only its terms.
 4. **Language** — errors of grammar or spelling, wrong dialect or register for the niche, unnatural
    or machine-sounding phrasing. These become warnings.
 5. **Facts** — a claim you know to be wrong or that needs a source the draft does not give.
+
+## Checks the scripts run (not yours, but know them)
+
+Answer-first under each H2, the AIO checks (short self-contained openings, sentence length, facts,
+structure) and the length against the brief's top-10 median target are scripted. On a strict template
+page they are skipped and `exact_sections` checks the structure instead. Do not judge them again; judge
+what the scripts cannot: whether an answer is correct and complete.
 
 ## Standards judgment (only when `review.json` has a `standards_judgment` check)
 

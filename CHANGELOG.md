@@ -61,3 +61,13 @@ The whole plan (PLAN.md, draft 2) as one Claude Code plugin, `content-agent`, in
 - The `validate ideas` estimate says how many seeds are already cached.
 - Docs: the rewrite path of a `written` page, the plugin MCP's credentials, the guard's limit with other
   DataForSEO MCP servers, and wording that did not match the scripts.
+
+### Autopilot
+- `import-mastersheet` skill: mastersheet, validation estimate and run, report, a person's approval, `map from-import`.
+- `autopilot` skill: research, one interview round for the whole batch, answers, one approval line, brief
+  check and finalize, writing, review rounds up to `max_review_rounds`, export and a final table. Stops only
+  for the questions, a cost above the request limit, or an unfixable error.
+- Writer: answer first under each H2, depth at or above the top-10 median, strict template pages
+  (marker plus H2 per section), keep/rewrite/new actions for existing pages. Reviewer and researcher
+  guidance updated to match; `setup-niche` offers `"Bash(content-agent *)"` for `.claude/settings.json`.
+- `docs/dev/DESIGN.md` §5.11 documents the import, answers and fan-out JSON, template formats and auto gates.

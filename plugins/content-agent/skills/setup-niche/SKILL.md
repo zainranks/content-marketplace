@@ -59,6 +59,11 @@ Ask each question alone, with a suggested answer, and never ask what you can loo
 14. Under `seo-acuity` only: where the client's own material lives. It goes in the niche's `sources/`
     folder and is the writers' primary source; ask for the files, and for the client's default CTA.
 
+15. Only when the niche's pages come from an agency mastersheet: which URL prefixes or tabs are money
+    pages (services, courses) and which informational (`page_roles`, `tab_roles`), which format template
+    a money page copies (`page_templates`) and the CTA code (`cta_codes`). The import-mastersheet skill
+    uses them; the keys are in niche-config.md ("Mastersheet import settings").
+
 ## 3. Create the folder
 
 ```
@@ -70,7 +75,8 @@ chose it, and `--internal-links true` or `--internal-links false` when their ans
 default of the standards (`--internal-links` is left out to take that default). Then fill niche.md:
 
 - the front matter keys the interview answered (`writing_standards`, `internal_links`, `brand_terms`,
-  `custom_types`, `thresholds`, `fact_check`);
+  `custom_types`, `thresholds`, `fact_check`, and for a mastersheet niche `page_roles`, `tab_roles`,
+  `page_templates`, `cta_codes`);
 - under `seo-acuity`, the body says where the client's source content lives (`sources/`) and holds the
   client's default CTA (the button text or code, used when a brief names none);
 - the body sections, in the person's words, made concrete: rules a reviewer can check ("every hadith
@@ -99,10 +105,17 @@ If the site already has articles, record them so the map does not plan them twic
 
 `content-agent inventory match` later links them to the map's pages.
 
-## 6. Hand over
+## 6. Fewer permission prompts (offer, never silent)
+
+Offer to add `"Bash(content-agent *)"` to `permissions.allow` in the project's `.claude/settings.json`,
+so each `content-agent` command stops asking. Explain that the guard still refuses the person-only
+commands. Edit the file only after the person says yes; if they say no, leave it alone.
+
+## 7. Hand over
 
 Tell the person what is ready and the next step: put the keywords in `keywords-input.csv`
-(columns `keyword,type,notes`; `type` is `main` or `secondary`), then the validate-keywords skill.
+(columns `keyword,type,notes`; `type` is `main` or `secondary`), then the validate-keywords skill. With an agency mastersheet instead, the import-mastersheet skill; once
+the map exists, the autopilot skill writes the pages.
 
 ## Common mistakes
 

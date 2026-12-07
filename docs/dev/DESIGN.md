@@ -478,6 +478,37 @@ read one source.
   PRESENCE criteria need a quote to pass; VIOLATION criteria need a quote to fail; counted criteria take
   one quote per item; every quote is verified against the draft; `pass: false` without `fix` is an error.
 
+### 5.11 Autopilot contracts
+
+Workflow: mastersheet → `import mastersheet` → `validate` → `map from-import` → (`brief data`, fan-out file,
+`brief questions`, answers, `brief finalize`) → writer → `review run`/`finalize` → `export`. The skills are
+`import-mastersheet` and `autopilot`.
+
+- **Import JSON** (`imports/mastersheet.json`, written by `importer.run`): `{"source", "imported_at",
+  "pages": [{"page_ref": "<tab>#<row>", "tab", "row", "main_keyword", "secondary": [...], "cluster",
+  "pillar", "page_role": "money|informational|null", "url", "url_kind": "existing|planned|null",
+  "client_doc", "references": [...], "notes": {...}}]}`. `keywords-input.csv` columns:
+  `keyword,type,notes,page_ref`. The same sheet always gives the same files.
+- **Fan-out JSON** (`briefs/<id>.fanout.json`, `fanout.py`): `{"main_keyword": "...", "items": [{"type":
+  "<one of FANOUT_TYPES>", "query": "..."}]}`. The researcher returns it, the caller saves it; the brief's
+  `must_cover.fanout` has one entry per query.
+- **Answers JSON** (`briefs/<id>.answers.json`, `interview.py`): `{"page_id", "answers": {"<question id>":
+  "<text>"}, "asked_at", "answered_by_message"}`. Question ids come from `questions.for_page`; every asked id
+  needs a non-blank answer; `classification_choice` is `reclassify` or `keep`. Compared brief fields per
+  role are listed in the `interview.py` docstring.
+- **Template formats** (`formats/<name>.md`, `pagetemplate.capture`): the 5.4 format with `strict: true` and
+  one section per captured block (`id`, `label`, `required`, `placement: body`, checks `max_words`,
+  `min_items`, `max_items`). A person edits the purposes and approves it (`approve template:<name>`).
+  On a strict page the draft has, per section, its `<!-- section: <id> -->` marker and its H2, in order;
+  `exact_sections` checks that, and the length, answer-first and AIO checks are skipped.
+- **Auto gates** (`gates.record_auto`): an approval a script records because a human approval covers it:
+  `{"by", "at", "note", "file", "sha256", "auto": true, "requires": {"<gate>": "<sha256 of that approval's
+  file>"}}`. `expected_sha256` makes the script refuse if the file changed after it was checked.
+  `gates.approval` returns None when the file's hash differs or a required approval is gone or changed.
+  `brief finalize` uses it: the brief is approved only while `interview:<id>` is valid, `brief check` is
+  clean and the brief matches the answers. Editing the answers afterwards voids both.
+- **Validation approval** records input digests; changed inputs mean it must be approved again.
+
 ## 6. CLI contract (`content-agent [--niche DIR] <command>`)
 
 Paid commands estimate first; above `approval_request_threshold` (50) requests they exit 3
