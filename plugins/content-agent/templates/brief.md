@@ -12,7 +12,8 @@
 - الجمهور: {{audience}}
 - **Information Gain (إجباري):** {{information_gain}}
 - CTA: {{cta}}
-
+- قواعد الكتابة اللي لازم الكاتب يقراها: {{rules_line}}
+{{plan_section}}
 ## الهيكل المقترح (H2/H3) حسب قالب الفورمات
 {{outline}}
 

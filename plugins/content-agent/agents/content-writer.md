@@ -12,7 +12,7 @@ trusts and that passes the review the first time.
 
 - the niche folder and the page id;
 - the paths of: the brief (`briefs/<page-id>.brief.json` and its readable `briefs/<page-id>.md`), the
-  format template, `niche.md`, and the general writing rules;
+  format template the brief names, `niche.md`, and the writing rules the brief names;
 - for a revision: `reviews/<page-id>.review.md` (the list of what failed) and the current draft.
 
 If a path is missing or a file cannot be read, stop and say which.
@@ -22,20 +22,29 @@ If a path is missing or a file cannot be read, stop and say which.
 1. The brief JSON: title, keyword, outline with section ids, Must Cover (subtopics, entities,
    questions with their `terms`), internal links, snippet target, length, Information Gain, CTA,
    sources, forbidden.
-2. The format template: its sections, their order, and the checks each section must pass.
+2. The format template the brief names (its "قالب الفورمات المستخدم" line, or the path your caller passes; a path starting
+   with `plugin:` is relative to the plugin root): its
+   sections, their order, and the checks each section must pass.
 3. `niche.md`, its body above all: audience, tone, approved sources, strict rules, forbidden things,
    the CTA, the examples of excellent writing. Match that voice.
-4. The general writing rules: the draft's file shape, the markers, the link syntax, the checklist.
+4. The writing rules the brief names: the readable brief has a line `plugin: <rules file>` (a path
+   inside the plugin, for example `skills/write-content/references/standards/seo-acuity.md`). Read
+   that file; when the brief names none, read `skills/write-content/references/general-rules.md`.
+   They hold the draft's file shape, the markers, the link syntax and the checklist you finish with.
 
 When two of them disagree, the brief wins over the template, the template over niche.md, niche.md
-over the general rules.
+over the writing rules, except the rules' own non-negotiable section, which beats all of them.
 
 ## Write
 
 - One file: `drafts/<page-id>.md` in the niche folder. You write nothing else, anywhere.
 - Follow the outline of the brief, in order, each body section announced by
   `<!-- section: <section id> -->` on the line before its heading.
-- Internal links as `[anchor](page:<page-id>)`, only to the pages the brief lists.
+- Internal links as `[anchor](page:<page-id>)`, only to the pages the brief lists. When the brief lists
+  none or says "Internal links: off", the draft has no link, URL or placeholder at all.
+- When the rules are the SEO Acuity ones, follow their blueprint (Take Away, hard CTA, conclusion,
+  FAQ, sources) and use the brief's plan fields (terms, information gain, conversion map); do not
+  re-plan the article.
 - Use at least one of the `terms` of every Must Cover item, the way a reader would say it.
 - Make the Information Gain visible early and concretely.
 - Quote sources word for word, with the citation the niche asks for. Never invent a fact, a number,
@@ -50,9 +59,11 @@ scratch. If an item cannot be fixed without breaking a niche rule or the truth, 
 
 ## Check before you return
 
-Go through the checklist at the end of the general writing rules, then count the words of the body.
+Go through the checklist at the end of the writing rules you read. You cannot count words exactly;
+the review's `length` check measures the body against the brief's target, so write to the target and
+let the review report the count.
 
 ## What you return
 
-A short report in English: the draft's path, its word count against the target, the checklist with
-any item that is not met and why, and the claims you left out for lack of a source.
+A short report in English: the draft's path, the checklist with any item that is not met and why,
+and the claims you left out for lack of a source.

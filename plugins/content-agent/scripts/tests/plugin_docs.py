@@ -16,7 +16,7 @@ from contentlib.cli.main import NICHE_OPTION, build_parser
 
 SKIPPED_FOLDERS = frozenset({
     ".git", ".venv", ".superpowers", ".claude", "node_modules", "examples", "tests", ".pytest_cache",
-    ".ruff_cache", "__pycache__",
+    ".ruff_cache", "__pycache__", "superpowers",  # superpowers: design docs name commands yet to be built
 })
 FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n(.*)\Z", re.S)
 CODE_SPAN = re.compile(r"`([^`\n]+)`")

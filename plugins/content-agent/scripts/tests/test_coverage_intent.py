@@ -150,3 +150,11 @@ def test_a_finding_carries_the_reading_a_person_decides_on(tmp_path):
     assert found["first_reading"] is False and found["page_status"] == "published"
     assert found["reading"]["content_type"] == "service_page" and found["reading"]["status"] == "clear"
     assert found["reading"]["confidence"] > 0
+
+
+def test_only_pages_due_are_fetched_again(tmp_path):
+    niche, fake, fetcher, data = setup(tmp_path, serps())
+    fresh = with_classification(data, "fadl", classified_at=TODAY)
+    _, section = recheck(niche, fetcher, fresh)
+    assert section["due"] == 2
+    assert [call[1] for call in fake.calls if call[0] == "serp"] == [HUB_KEYWORD, TAFSIR_KEYWORD]

@@ -21,6 +21,23 @@ The whole plan (PLAN.md, draft 2) as one Claude Code plugin, `content-agent`, in
 - A PreToolUse guard keeps four promises (see `docs/dev/DESIGN.md` §8) and reads shell commands the way the shell runs them.
 - Requests to internal addresses and credential-carrying redirects are blocked; CSV cells cannot run as spreadsheet formulas.
 
+### Writing-standards profiles (SEO Acuity)
+- `niche.md` gains `writing_standards: default | seo-acuity` and `internal_links: true | false` (off by
+  default under seo-acuity); `niche init` and `niche check` know both.
+- Under seo-acuity the brief carries the standards' pre-write plan (article type, tone, intent statement,
+  information gain items, originality signal, topic and audience terms, one question per section, the
+  conversion map) and names the rules file the writer reads.
+- Eight seo-acuity format templates and the writer's rules file `standards/seo-acuity.md`.
+- Review: `standards_structure`, `standards_style` and `standards_judgment` (16 criteria judged by
+  content-reviewer, every quote verified); `internal_links` fails a draft that links when links are off.
+- With internal links off, the brief asks for none and the coverage audit reports no missing links or orphans.
+- Hardened after review: counted quotes (information gain, soft CTAs, objections) must be separate places
+  of the prose, never a repeat, an overlapping window, a heading or an HTML comment, and soft CTAs count
+  only before the hard CTA; Arabic banned phrases are caught with a joined و/ف/ب/ل/ك; manual steps count
+  only as 1- 2- 3- in order and a step past 60 words warns; `review run` refuses a brief approved before
+  the niche moved to seo-acuity; the Take Away no longer passes as the featured-snippet list; an
+  unmarked closing section is asked for its marker.
+
 ### Fixed during the first live run (9 Quran keywords, Egypt, mobile)
 - Organic results came back as `google.com/goto` redirects: the SERP request now asks DataForSEO to resolve them.
 - Google Ads answers Arabic keywords in its own spelling: answers are matched on the normalized spelling.
@@ -30,3 +47,17 @@ The whole plan (PLAN.md, draft 2) as one Claude Code plugin, `content-agent`, in
 - The guard: a pattern Python 3.9 cannot compile no longer lets a call through; brace lists and `$'...'` strings in command words are read the way the shell expands them; code using the library cannot reach the scripts' files by the library's names; a folder copied over a niche is checked.
 - A run that stops partway (no credit left, Ctrl-C) keeps and logs every SERP and volume batch it paid for.
 - `approval_request_threshold` can be lowered in niche.md but not raised past 50.
+
+### Fixed after the end-to-end walk
+- `publish` refuses a URL on another domain than the niche's until `--other-domain` is given, and run
+  again on a published page it corrects the URL; it now says which re-exported pages need pasting again.
+- Keyword density counts each occurrence of the keyword once, so a long keyword's required placements
+  cannot fail a draft on their own; a new `length` check warns when the body is outside the brief's
+  `target_length`. Review tables show shares to one decimal (2.5%, not 2%).
+- An exact tie between two formats is flagged `format_split` for a person instead of being picked by name.
+- The rendered brief names the template file that is really used (`formats/how-to.md`, not `how_to.md`).
+- `coverage audit` counts a page as due for the intent-shift re-check only when its SERP is 30 days
+  old or more, and `--recheck-serp` buys only those.
+- The `validate ideas` estimate says how many seeds are already cached.
+- Docs: the rewrite path of a `written` page, the plugin MCP's credentials, the guard's limit with other
+  DataForSEO MCP servers, and wording that did not match the scripts.

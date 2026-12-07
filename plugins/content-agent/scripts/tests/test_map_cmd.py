@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from contentlib import applied, decisions, gates, inventory, mapbuild, mapio
+from contentlib import applied, decisions, export, gates, inventory, mapbuild, mapio
 from contentlib.cli import inventory_cmd
 from contentlib.cli.main import main
 from contentlib.niche import load_niche
@@ -222,11 +222,24 @@ def test_export_and_publish_commands(capsys, niche):
     write_written_page(niche, capsys)
     code, out, _ = run(capsys, niche, "export", FADL_ID)
     assert code == 0 and f"{FADL_ID}.md" in out and TAFSIR_ID in out and "not published" in out.lower()
-    code, out, err = run(capsys, niche, "publish", FADL_ID, "--url", "https://other.org/x/", "--by", "K")
+    code, _, err = run(capsys, niche, "publish", FADL_ID, "--url", "https://other.org/x/", "--by", "K")
+    assert code == 2 and "--other-domain" in err and "Nothing was saved" in err
+    code, out, err = run(capsys, niche, "publish", FADL_ID, "--url", "https://other.org/x/", "--by", "K",
+                         "--other-domain")
     assert code == 0 and "published" in out and "WARNING" in err and "other.org" in err
     assert 'url: "https://other.org/x/"' in (niche.paths.exports / f"{FADL_ID}.md").read_text(encoding="utf-8")
+    code, out, _ = run(capsys, niche, "publish", FADL_ID, "--url", "https://example.com/x/", "--by", "K")
+    assert code == 0 and "corrected from https://other.org/x/" in out
     code, _, err = run(capsys, niche, "publish", TAFSIR_ID, "--url", "not a url", "--by", "K")
     assert code == 2 and "URL" in err
+
+
+def test_publish_names_the_pages_to_paste_again(capsys, niche, monkeypatch):
+    found = {"page_id": FADL_ID, "url": "https://example.com/x/", "reexported": [FADL_ID, TAFSIR_ID],
+             "warning": None, "corrected_from": None}
+    monkeypatch.setattr(export, "publish", lambda *args, **kwargs: found)
+    code, out, _ = run(capsys, niche, "publish", FADL_ID, "--url", "https://example.com/x/", "--by", "K")
+    assert code == 0 and f"paste their new export over the live pages: {TAFSIR_ID}" in out
 
 
 def test_export_before_the_review_passed_exits_2(capsys, niche):

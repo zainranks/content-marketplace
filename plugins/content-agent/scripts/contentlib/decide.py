@@ -131,7 +131,8 @@ def _format_verdict(classes: list[ResultClass], weights: list[int], winner: str,
     if not shares:
         return tx.DEFAULT_FORMAT, {}, False
     top_format, top_share = next(iter(shares.items()))
-    split = top_share < thresholds.format_dominance_share
+    tied = list(shares.values()).count(top_share) > 1  # a tie is broken by name only, so a person picks
+    split = tied or top_share < thresholds.format_dominance_share
     reasons.append(
         f"format {top_format} holds {_percent(top_share)} of the {winner} results"
         + (" — the format is split, check it" if split else "")

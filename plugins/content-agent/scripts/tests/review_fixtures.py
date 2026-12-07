@@ -99,6 +99,13 @@ BRIEF = {
 }
 
 
+def skip_brief_standards(monkeypatch) -> None:
+    """For review tests about the draft: their short brief is not a full SEO Acuity brief."""
+    from contentlib import review
+
+    monkeypatch.setattr(review, "_require_standards_brief", lambda *args: None)
+
+
 def brief(**changes: object) -> dict:
     return {**copy.deepcopy(BRIEF), **changes}
 

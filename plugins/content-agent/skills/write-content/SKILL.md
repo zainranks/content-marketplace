@@ -7,7 +7,7 @@ argument-hint: "[page-id]"
 # Write the article
 
 The content-writer agent writes `drafts/<page-id>.md` from the approved brief, the format template,
-the niche's rules and the general writing rules. You prepare its inputs, dispatch it, check what came
+the niche's rules and the writing rules the brief names (the general ones, or the SEO Acuity ones). You prepare its inputs, dispatch it, check what came
 back, and hand the draft to the review.
 
 ## Ground rules
@@ -32,14 +32,17 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/working-rules.md` once per session and fo
 | Input | Path |
 |-------|------|
 | the brief | `briefs/<page-id>.brief.json` and `briefs/<page-id>.md` in the niche folder |
-| the format template | the first that exists: `formats/<format_id>.md` in the niche folder, the same with `_` written `-` (`how-to.md`), then the plugin's `${CLAUDE_SKILL_DIR}/references/formats/<format_id with - for _>.md` |
+| the format template | the file the brief names on its "قالب الفورمات المستخدم" line (`briefs/<page-id>.md`); if you must look it up, the first that exists: `formats/<format_id>.md` in the niche folder, the same with `_` written `-` (`how-to.md`), for a niche with `writing_standards: seo-acuity` the plugin's `${CLAUDE_SKILL_DIR}/references/formats/seo-acuity/<format_id with - for _>.md`, then the plugin's `${CLAUDE_SKILL_DIR}/references/formats/<format_id with - for _>.md` |
 | the niche's rules | `niche.md` in the niche folder |
-| the general rules | `${CLAUDE_SKILL_DIR}/references/general-rules.md` |
+| the writing rules | the file the brief names on its `plugin: <rules file>` line, relative to `${CLAUDE_PLUGIN_ROOT}` (`${CLAUDE_SKILL_DIR}/references/general-rules.md` by default, `${CLAUDE_SKILL_DIR}/references/standards/seo-acuity.md` under the SEO Acuity standards) |
 | for a revision | `reviews/<page-id>.review.md` and the current `drafts/<page-id>.md` |
 
 `format_id` is in the brief. The plugin ships templates for `guide`, `how-to`, `listicle`, `what-is`,
-`comparison`, `review`, `service-page` and `hub`; a niche adds its own under `formats/` for other
-types. No template found: stop and tell the person which file is missing.
+`comparison`, `review`, `service-page` and `hub`, and an SEO Acuity version of each; a niche adds its
+own under `formats/` for other types. No template found: stop and tell the person which file is missing.
+
+Internal links: the writer links only to the pages the brief lists. When the brief says
+"Internal links: off", the draft carries none, and you do not ask for any.
 
 Pass absolute paths: the writer cannot run commands to find them.
 
@@ -51,7 +54,7 @@ needed: the brief holds the decisions.
 
 ## 4. Check what came back
 
-The writer reports the path, the word count, its checklist and the claims it left out. Then measure
+The writer reports the path, its checklist and the claims it left out. Then measure
 the draft yourself — both commands are free:
 
 - `content-agent review score <page-id>` — semantic coverage by the brief's terms;

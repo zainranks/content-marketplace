@@ -57,11 +57,12 @@ def _draft_links(niche: Niche, page_id: str) -> list[str] | None:
     return [target for _, target in draftfmt.page_links(text)]
 
 
-def _page_link_findings(page: dict, found: list[str], statuses: dict[str, str]) -> dict[str, list[dict]]:
+def _page_link_findings(page: dict, found: list[str], statuses: dict[str, str],
+                        enabled: bool = True) -> dict[str, list[dict]]:
     targets = list(dict.fromkeys(found))
     return {
         "broken": [{"page": page["id"], "target": t} for t in targets if t not in statuses],
-        "missing": [{"page": page["id"], "target": t} for t in page["links_to"] if t not in found],
+        "missing": [{"page": page["id"], "target": t} for t in page["links_to"] if enabled and t not in found],
         "waiting": [{"page": page["id"], "target": t, "target_status": statuses[t]}
                     for t in targets if t in statuses and statuses[t] != "published"],
     }
@@ -70,6 +71,7 @@ def _page_link_findings(page: dict, found: list[str], statuses: dict[str, str]) 
 def link_audit(niche: Niche, data: dict) -> dict:
     """Broken, missing and waiting links of every drafted page, plus pages nothing links to."""
     statuses = {p["id"]: p["status"] for _, _, p in mapio.iter_pages(data)}
+    enabled = niche.internal_links
     result: dict[str, list] = {"broken": [], "missing": [], "waiting": []}
     checked = 0
     linked_to: set[str] = set()
@@ -79,10 +81,10 @@ def link_audit(niche: Niche, data: dict) -> dict:
         if found is None:
             continue
         checked += 1
-        for kind, items in _page_link_findings(page, found, statuses).items():
+        for kind, items in _page_link_findings(page, found, statuses, enabled).items():
             result[kind].extend(items)
-    orphans = [page_id for page_id in statuses if page_id not in linked_to]
-    return {"drafts_checked": checked, **result, "orphans": orphans}
+    orphans = [page_id for page_id in statuses if page_id not in linked_to] if enabled else []
+    return {"drafts_checked": checked, **result, "orphans": orphans, "enabled": enabled}
 
 
 def stale_classifications(niche: Niche, data: dict, today: str) -> list[dict]:
@@ -97,14 +99,25 @@ def stale_classifications(niche: Niche, data: dict, today: str) -> list[dict]:
     return stale
 
 
-def recheck_candidates(data: dict) -> list[dict]:
-    """Published pages first, then written ones: the pages whose SERP type is worth re-reading."""
-    pages = [page for _, _, page in mapio.iter_pages(data) if page["status"] in RECHECK_STATUSES]
+def _due(page: dict, today: str, min_age_days: int) -> bool:
+    classified_at = page["classification"].get("classified_at")
+    age = days_since(classified_at, today) if classified_at else None
+    return age is None or age >= min_age_days
+
+
+def recheck_candidates(data: dict, today: str, min_age_days: int) -> list[dict]:
+    """Published pages first, then written ones, whose SERP was read `min_age_days` ago or more.
+
+    A younger reading is still in the SERP cache's life, so fetching it again would buy the same answer.
+    """
+    pages = [page for _, _, page in mapio.iter_pages(data)
+             if page["status"] in RECHECK_STATUSES and _due(page, today, min_age_days)]
     return sorted(pages, key=lambda p: (RECHECK_STATUSES.index(p["status"]), p["priority"], p["id"]))
 
 
-def pending_intent_shift(data: dict) -> dict:
-    return {"checked": False, "due": len(recheck_candidates(data)), "command": RECHECK_COMMAND}
+def pending_intent_shift(niche: Niche, data: dict, today: str) -> dict:
+    due = recheck_candidates(data, today, niche.thresholds.serp_cache_ttl_days)
+    return {"checked": False, "due": len(due), "command": RECHECK_COMMAND}
 
 
 def build_audit(niche: Niche, data: dict, today: str, intent_shift: dict | None = None) -> dict:
@@ -113,7 +126,7 @@ def build_audit(niche: Niche, data: dict, today: str, intent_shift: dict | None 
     links = link_audit(niche, data)
     stale = stale_classifications(niche, data, today)
     missing = missing_pages(data)
-    shift = intent_shift or pending_intent_shift(data)
+    shift = intent_shift or pending_intent_shift(niche, data, today)
     return {
         "niche": niche.name, "generated_at": today,
         "summary": {

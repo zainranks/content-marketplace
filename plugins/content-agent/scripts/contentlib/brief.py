@@ -8,10 +8,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from contentlib import brief_recheck, brief_render, mapio, store
+from contentlib import brief_recheck, brief_render, brief_standards, mapio, store
+from contentlib import writing_standards as ws
 from contentlib.config import META_DESCRIPTION_MAX_CHARS, META_TITLE_MAX_CHARS
 from contentlib.errors import UserFixableError
-from contentlib.formats import SNIPPET_TARGETS, FormatSpec, format_id_for, load_format
+from contentlib.formats import SNIPPET_TARGETS, FormatSpec, format_id_for, load_format, template_label
 from contentlib.niche import Niche
 from contentlib.textutils import normalize_text
 
@@ -165,7 +166,10 @@ def _must_cover_problems(brief: dict) -> list[str]:
     return problems
 
 
-def _link_problems(brief: dict, page: dict, known: set[str]) -> list[str]:
+def _link_problems(brief: dict, page: dict, known: set[str], enabled: bool = True) -> list[str]:
+    if not enabled:
+        return (["this niche has internal_links: false: remove internal_links from the brief."]
+                if _items(brief.get("internal_links")) else [])
     problems, targets = [], set()
     for number, item in enumerate(_items(brief.get("internal_links")), start=1):
         target = _text(item, "target") if isinstance(item, dict) else ""
@@ -233,6 +237,12 @@ def _read_data(niche: Niche, page_id: str) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
+def _standards_problems(niche: Niche, brief: dict, spec: FormatSpec | None) -> list[str]:
+    if not ws.is_seo_acuity(niche):
+        return []
+    return brief_standards.problems(brief, str(brief.get("format_id")), spec)
+
+
 def check(niche: Niche, page_id: str) -> dict:
     """{"ok", "problems", "warnings", "rendered"}: a failing brief is data, not an error."""
     map_data = mapio.load_map(niche.paths.topical_map)
@@ -247,9 +257,11 @@ def check(niche: Niche, page_id: str) -> dict:
     data = _read_data(niche, page_id)
     problems = [*_basic_problems(found, page, page_id), *_classification_problems(found, page), *format_problems,
                 *_scalar_problems(found), *_outline_problems(found, spec), *_must_cover_problems(found),
-                *_link_problems(found, page, mapio.page_ids(map_data)),
+                *_link_problems(found, page, mapio.page_ids(map_data), niche.internal_links),
+                *_standards_problems(niche, found, spec),
                 *brief_recheck.warnings_for((data or {}).get("classification_check") or {}, page_id)]
-    return {"ok": not problems, "problems": problems, "warnings": _warnings(found, page, data),
+    warnings = _warnings(found, page, data) + (brief_standards.warnings(found) if ws.is_seo_acuity(niche) else [])
+    return {"ok": not problems, "problems": problems, "warnings": warnings,
             "rendered": brief_render.is_current(niche, page_id)}
 
 
@@ -264,9 +276,12 @@ def render_to_file(niche: Niche, page_id: str) -> Path:
     source = niche.paths.brief_json(page_id)
     map_data = mapio.load_map(niche.paths.topical_map)
     pillar, cluster, _ = next(row for row in mapio.iter_pages(map_data) if row[2]["id"] == page_id)
-    context = {"pillar": pillar.get("title"), "cluster": cluster.get("title")}
-    text = brief_render.render_text(json.loads(source.read_text(encoding="utf-8")), _read_data(niche, page_id),
-                                    context, brief_render.digest_of(source))
+    doc = json.loads(source.read_text(encoding="utf-8"))
+    context = {"pillar": pillar.get("title"), "cluster": cluster.get("title"),
+               "format_path": template_label(niche, str(doc.get("format_id"))),
+               "rules_file": ws.RULES_FILES[niche.writing_standards], "internal_links": niche.internal_links,
+               "seo_acuity": ws.is_seo_acuity(niche)}
+    text = brief_render.render_text(doc, _read_data(niche, page_id), context, brief_render.digest_of(source))
     target = niche.paths.brief_md(page_id)
     store.write_text(target, text)
     return target

@@ -59,6 +59,13 @@ Always ask these five, in this order:
 4. **مصادر لازم تتذكر؟** — suggest the niche's approved sources that fit this topic.
 5. **حاجة ممنوعة في المقال ده؟** — suggest what the niche forbids that is close to this topic.
 
+When the niche is `writing_standards: seo-acuity` (check `niche.md`), ask these too, one at a time,
+each with a suggestion: **النبرة** (`formal-specialist`, `friendly` or `motivational`); **العرض** (the
+client's product or service this page sells); **كود زر الـ CTA** (verbatim; if the person has none, the
+writer uses `[CTA button placeholder]`); **محتوى العميل** (their own files, URLs or notes, for
+`source_content`: ask for it, do not invent it); **الاعتراضات** (2-3 reasons a reader hesitates, and
+the section that answers each); whether to add a sources section (never on a service page).
+
 Add a question only when the data leaves a real decision open (a `format_split`, two possible
 audiences, a sensitive point). Record every question and answer for the brief's `answers`.
 
@@ -72,8 +79,17 @@ Write `briefs/<page-id>.brief.json` (you may write this file; never the `.data.j
   where they serve the reader, in your own words;
 - `must_cover`: subtopics from the shared headings, entities from the frequent terms, the useful
   questions; give every item the `terms` a good article would really use;
-- `internal_links`: every page of `links.links_to`, each with an anchor idea;
+- `internal_links`: every page of `links.links_to`, each with an anchor idea; when the niche has
+  `internal_links: false`, leave it out (data.json then has no links to suggest);
 - `target_length` from `length.suggested`; the interview's answers in their fields and in `answers`.
+
+Under `seo-acuity` also fill the plan (`references/brief-json.md`, section "Under seo-acuity"). From
+data.json and the SERP: `article_type` (from the format), `search_intent_statement`, `topic_terms`,
+`audience_terms`, the FAQ in `must_cover.questions` (3-6 PAA questions), `conversion.soft_cta_spots`
+and `hard_cta_heading`, and an `answers` line on every outline item. From the person: `tone`,
+`conversion.offer`, `conversion.cta_button`, `conversion.objections`, `source_content`,
+`originality_signal`, `information_gain_items`, `sources_section`. Outline the format's `hard_cta`,
+`conclusion` and `faq` sections too.
 
 ## 5. Check and render
 

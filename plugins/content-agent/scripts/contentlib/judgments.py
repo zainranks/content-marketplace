@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from contentlib import textutils
+from contentlib import mdparse, textutils
 from contentlib.checkresult import FAIL, PASS, WARN, make_result
 from contentlib.checks import information_gain_placeholder, niche_rules_placeholder
 from contentlib.config import EVIDENCE_MIN_WORDS
@@ -70,7 +70,8 @@ class _Draft:
     """The draft as token streams, for quote lookups."""
 
     def __init__(self, draft: Draft) -> None:
-        self.streams = [textutils.tokens(draft.plain_text), textutils.tokens(draft.body)]
+        raw = mdparse.without_comments(draft.body)
+        self.streams = [textutils.tokens(draft.plain_text), textutils.tokens(raw)]
 
     def contains(self, needle: list[str]) -> bool:
         span = len(needle)
@@ -92,6 +93,10 @@ def _problem(evidence: object, text: _Draft, own_text: str) -> str | None:
     if not text.contains(needle):
         return "evidence is not found in the draft (quote it exactly)"
     return None
+
+
+quote_problem = _problem  # public names for the standards judgment, which verifies quotes the same way
+DraftText = _Draft
 
 
 def _verify_items(items: list, text: _Draft, brief: dict) -> tuple[frozenset[str], list[dict]]:

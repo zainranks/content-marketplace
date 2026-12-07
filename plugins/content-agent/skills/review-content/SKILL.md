@@ -42,8 +42,15 @@ It needs the approved brief and a draft. It writes `reviews/<page-id>.review.jso
 | information gain | present, with a quote (reviewer) |
 | main keyword | in the H1, the first 100 words and an H2 |
 | fact check | no `error` (scripts, reviewer, fact-checker) |
-| over-optimisation | keyword density at most 2.5% |
+| over-optimisation | keyword density at most 2.5% (each occurrence of the keyword ÷ words of the body) |
+| length | inside the brief's `target_length` (warning only) |
 | meta | title ≤ 60 and description ≤ 155 characters (warning only) |
+| standards structure | seo-acuity niches only: heading levels, Take Away, closing order, hard CTA, FAQ, conclusion |
+| standards style | seo-acuity niches only: banned phrases, paragraph length, numbering, markers, term usage |
+| standards judgment | seo-acuity niches only: every criterion of the standards judged with quotes (reviewer) |
+
+When the niche has `internal_links: false`, the internal links check passes only if the draft has no
+`page:` links, and fails listing them otherwise.
 
 ## 2. Dispatch both reviewers in one message
 
@@ -63,7 +70,10 @@ the draft are dropped.
 - **pass** — the page is `written`. Tell the person, then `content-agent export <page-id>` writes
   `exports/<page-id>.md`, ready to paste: markers removed, internal links turned into live URLs
   (links to unpublished pages become plain text and are listed). Once it is live, the person records
-  it: `! content-agent publish <page-id> --url <url> --by "<name>"`.
+  it: `! content-agent publish <page-id> --url <url> --by "<name>"`. A URL on another domain than
+  the niche's is refused until the person adds `--other-domain`; running `publish` again on a
+  published page corrects its URL. Pages that link to it are exported again: tell the person to paste
+  those new exports over the live pages.
 - **revise** — send `reviews/<page-id>.review.md` to the write-content skill for a revision, then a
   new round from step 1.
 - **escalate** — the niche's maximum rounds were used. Show the person what keeps failing and let

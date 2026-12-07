@@ -1,7 +1,18 @@
 import hashlib
+from pathlib import Path
 
 import pytest
-from review_fixtures import BRIEF, DRAFT, NICHE_MD, PAGE_ID, brief, make_niche, setup_page, write_map
+from review_fixtures import (
+    BRIEF,
+    DRAFT,
+    NICHE_MD,
+    PAGE_ID,
+    brief,
+    make_niche,
+    setup_page,
+    skip_brief_standards,
+    write_map,
+)
 
 from contentlib import factcheck, mapio, review
 from contentlib.errors import GateNotApproved, UserFixableError
@@ -10,7 +21,7 @@ from contentlib.store import read_json, write_json
 QUOTE = "نص عام يشرح الفكرة بوضوح"  # the first words of every filler paragraph in the fixture draft
 CHECK_ORDER = [
     "format_structure", "semantic_coverage", "paa_questions", "featured_snippet", "internal_links",
-    "niche_rules", "information_gain", "main_keyword_placement", "fact_check", "over_optimization", "meta",
+    "niche_rules", "information_gain", "main_keyword_placement", "fact_check", "over_optimization", "length", "meta",
 ]
 ROUND_LIMIT_MD = NICHE_MD.replace("domain: example.com", "domain: example.com\nthresholds:\n  max_review_rounds: 2")
 
@@ -444,3 +455,47 @@ def test_score_requires_brief_and_draft(tmp_path):
     write_json(found.paths.brief_json(PAGE_ID), BRIEF)
     with pytest.raises(UserFixableError, match="draft"):
         review.score(found, PAGE_ID)
+
+
+# ------------------------------------------------------------------ seo-acuity profile
+
+STANDARDS_IDS = ["standards_structure", "standards_style", "standards_judgment"]
+GUIDE_TEMPLATE = (Path(review.__file__).resolve().parents[2] / "skills" / "write-content" / "references"
+                  / "formats" / "guide.md")
+
+
+def seo_acuity_niche(tmp_path, links: str = "false"):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    md = NICHE_MD.replace("language_code: ar", f"language_code: ar\nwriting_standards: seo-acuity\n"
+                                                f"internal_links: {links}")
+    found = make_niche(tmp_path, md)
+    found.paths.formats.mkdir(parents=True, exist_ok=True)
+    (found.paths.formats / "guide.md").write_text(GUIDE_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
+    setup_page(found)
+    return found
+
+
+def test_seo_acuity_appends_the_standards_checks_after_meta(tmp_path, monkeypatch):
+    skip_brief_standards(monkeypatch)
+    result = review.run_review(seo_acuity_niche(tmp_path), PAGE_ID)
+    assert [c["id"] for c in result["checks"]] == [*CHECK_ORDER, *STANDARDS_IDS]
+    assert check_of(result, "standards_judgment")["status"] == "needs_judgment"
+
+
+def test_a_brief_approved_before_the_switch_to_seo_acuity_is_refused(tmp_path):
+    with pytest.raises(UserFixableError, match="approve it again") as caught:
+        review.run_review(seo_acuity_niche(tmp_path), PAGE_ID)
+    assert "search_intent_statement" in str(caught.value)
+
+
+def test_internal_links_off_fails_a_draft_that_links(tmp_path, monkeypatch):
+    skip_brief_standards(monkeypatch)
+    found = seo_acuity_niche(tmp_path)
+    assert check_of(review.run_review(found, PAGE_ID), "internal_links")["status"] == "fail"
+    linked = seo_acuity_niche(tmp_path / "on", links="true")
+    assert check_of(review.run_review(linked, PAGE_ID), "internal_links")["status"] == "pass"
+
+
+def test_the_default_profile_has_no_standards_checks(niche):
+    ids = [c["id"] for c in review.run_review(niche, PAGE_ID)["checks"]]
+    assert not set(STANDARDS_IDS) & set(ids)

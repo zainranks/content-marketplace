@@ -11,10 +11,22 @@ import hashlib
 import json
 from pathlib import Path
 
-from contentlib import checks, gates, judgments, mapio, mdparse, review_md, semantic
+from contentlib import (
+    brief_standards,
+    checks,
+    gates,
+    judgments,
+    mapio,
+    mdparse,
+    review_md,
+    semantic,
+    standards_checks,
+    standards_judgments,
+)
+from contentlib import writing_standards as ws
 from contentlib.checkresult import FAIL, NEEDS_JUDGMENT, PASS
 from contentlib.errors import UserFixableError
-from contentlib.formats import format_id_for, load_format
+from contentlib.formats import FormatSpec, format_id_for, load_format
 from contentlib.mdparse import Draft
 from contentlib.niche import Niche
 from contentlib.store import now_iso, read_json, write_json, write_text
@@ -26,6 +38,17 @@ JUDGMENTS_TEMPLATE = (
     '"niche_rules": {"checked": [], "violations": []}, "information_gain": {"present": true, "evidence": "quote"}, '
     '"language": {"issues": []}, "fact_check": {"issues": []}}'
 )
+STANDARDS_TEMPLATE = (
+    '"standards": {"criteria": [{"id": "entity_definitions", "pass": true, "evidence": "exact quote"}, '
+    '{"id": "soft_ctas", "pass": true, "evidence": ["quote 1", "quote 2"]}, '
+    '{"id": "no_hype", "pass": false, "evidence": "exact quote", "fix": "what to change"}]} '
+    "(one entry for every criterion id)"
+)
+STANDARDS_CHECK = standards_judgments.CHECK_ID
+
+
+def _has_standards(review: dict) -> bool:
+    return any(check["id"] == STANDARDS_CHECK for check in review["checks"])
 
 
 FACTCHECK_TEMPLATE = (
@@ -95,6 +118,7 @@ def run_review(niche: Niche, page_id: str) -> dict:
     brief = _read_brief(niche, page_id)
     draft = mdparse.parse_draft(markdown)
     spec = load_format(niche, brief.get("format_id") or format_id_for(page["classification"]))
+    _require_standards_brief(niche, page_id, brief, spec)
     previous = read_json(review_json_path(niche, page_id), default={}) or {}
     history = list(previous.get("history", []))
     coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds)
@@ -112,20 +136,39 @@ def run_review(niche: Niche, page_id: str) -> dict:
     return result
 
 
-def _run_checks(niche: Niche, draft: Draft, markdown: str, brief: dict, spec, coverage: dict) -> list[dict]:
-    return [
+def _require_standards_brief(niche: Niche, page_id: str, brief: dict, spec: FormatSpec) -> None:
+    """A brief approved before the niche moved to seo-acuity was never checked against the standards."""
+    if not ws.is_seo_acuity(niche):
+        return
+    found = brief_standards.problems(brief, str(brief.get("format_id")), spec)
+    if found:
+        raise UserFixableError(
+            f"niche.md says writing_standards: {ws.SEO_ACUITY}, but briefs/{page_id}.brief.json does not meet "
+            "the standards (it was probably approved before the switch):\n- " + "\n- ".join(found)
+            + f"\nFix the brief, run `content-agent brief render {page_id}`, and approve it again: "
+            f"content-agent approve brief:{page_id} --by \"<name>\""
+        )
+
+
+def _run_checks(niche: Niche, draft: Draft, markdown: str, brief: dict, spec: FormatSpec,
+                coverage: dict) -> list[dict]:
+    results = [
         checks.format_structure(draft, brief, spec, _cta_phrases(niche, brief)),
         coverage,
         semantic.paa_questions(draft, brief),
         checks.featured_snippet(draft, brief),
-        checks.internal_links(draft, brief),
+        checks.internal_links(draft, brief, niche.internal_links),
         checks.niche_rules_placeholder(),
         checks.information_gain_placeholder(),
         checks.main_keyword_placement(draft, brief),
         checks.fact_check(niche, markdown),
         checks.over_optimization(draft, brief, niche.thresholds),
+        checks.length_check(draft, brief),
         checks.meta_check(draft),
     ]
+    if ws.is_seo_acuity(niche):
+        results += standards_checks.run(niche, draft, brief)
+    return results
 
 
 def _save(niche: Niche, review: dict) -> None:
@@ -151,16 +194,18 @@ def _read_judgments(niche: Niche, page_id: str, review: dict) -> dict:
     path = niche.paths.judgments(page_id)
     if not path.exists():
         ids = ", ".join(item["id"] for item in review["needs_judgment"]) or "none"
+        extra = f", standards. Also add {STANDARDS_TEMPLATE}" if _has_standards(review) else ""
         raise UserFixableError(
             f"{path} does not exist. The reviewer must write it: draft_sha256 = {review['draft_sha256']}, "
-            f"items for the pending ids ({ids}), niche_rules, information_gain, language, fact_check. "
+            f"items for the pending ids ({ids}), niche_rules, information_gain, language, fact_check{extra}. "
             f"Shape: {JUDGMENTS_TEMPLATE}"
         )
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise UserFixableError(f"{path.name} is not valid JSON ({exc})") from exc
-    return judgments.check_shape(data, path.name)
+    checked = judgments.check_shape(data, path.name)
+    return standards_judgments.check_shape(checked, path.name) if _has_standards(review) else checked
 
 
 def _read_factcheck(niche: Niche, page_id: str, digest: str) -> list[dict]:
@@ -217,10 +262,11 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
     found = judgments.verify(data, draft, brief, fact_issues)
     coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds, found.accepted)
     base_fact = next(c for c in review["checks"] if c["id"] == "fact_check")
+    standards = [standards_judgments.build_check(data, draft, brief)] if _has_standards(review) else []
     updated = _replace(
         review["checks"], coverage, semantic.paa_questions(draft, brief, found.accepted),
         judgments.niche_rules_check(found), judgments.information_gain_check(found),
-        judgments.merged_fact_check(base_fact, found, draft),
+        judgments.merged_fact_check(base_fact, found, draft), *standards,
     )
     history = list(review["history"])
     verdict = _verdict(updated, failed_rounds(history), niche.thresholds.max_review_rounds)

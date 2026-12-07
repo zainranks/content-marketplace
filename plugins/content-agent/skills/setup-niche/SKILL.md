@@ -49,6 +49,15 @@ Ask each question alone, with a suggested answer, and never ask what you can loo
 10. Whether the niche needs a fact check (religion, health, law, money: yes). If so, which texts
     quotes must match and which claims need a source (see the `fact_check` part of niche-config.md).
 11. Whether any threshold should differ from the defaults (usually no: start with the defaults).
+12. The writing standards: `default` (the plugin's general rules) or `seo-acuity` (the SEO Acuity
+    standards: a fixed blueprint with a Take Away, a hard CTA, a conclusion and an FAQ, a pre-write
+    plan in every brief, and style and structure checks in the review). Suggest `default` unless the
+    person says the articles follow the SEO Acuity standards.
+13. Whether the articles carry internal links to the site's other pages. Suggested: yes under `default`,
+    no under `seo-acuity` (that standard forbids them). With links off, briefs plan none, drafts must
+    contain none and nothing is reported as an orphan page.
+14. Under `seo-acuity` only: where the client's own material lives. It goes in the niche's `sources/`
+    folder and is the writers' primary source; ask for the files, and for the client's default CTA.
 
 ## 3. Create the folder
 
@@ -56,9 +65,14 @@ Ask each question alone, with a suggested answer, and never ask what you can loo
 content-agent niche init --dir <folder> --name "<name>" --domain <domain> --language <code> --location <code> --supported-types blog_post,hub --competitors a.com,b.com
 ```
 
-Leave out `--competitors` when there are none yet. Then fill niche.md:
+Leave out `--competitors` when there are none yet. Add `--writing-standards seo-acuity` when the person
+chose it, and `--internal-links true` or `--internal-links false` when their answer differs from the
+default of the standards (`--internal-links` is left out to take that default). Then fill niche.md:
 
-- the front matter keys the interview answered (`brand_terms`, `custom_types`, `thresholds`, `fact_check`);
+- the front matter keys the interview answered (`writing_standards`, `internal_links`, `brand_terms`,
+  `custom_types`, `thresholds`, `fact_check`);
+- under `seo-acuity`, the body says where the client's source content lives (`sources/`) and holds the
+  client's default CTA (the button text or code, used when a brief names none);
 - the body sections, in the person's words, made concrete: rules a reviewer can check ("every hadith
   with its source and grade"), not wishes ("be accurate").
 
@@ -69,8 +83,10 @@ Show the person the finished niche.md and ask for changes before going on.
 
 ## 4. Check it
 
-1. `content-agent niche check` — fix every `ERROR:` it prints.
-2. `content-agent doctor --online` — Python, the cache, the credentials and the balance (a free call).
+1. `content-agent niche check` — fix every `ERROR:` it prints, and read back the `Writing standards:` and
+   `Internal links:` lines with the person: they are what every later stage follows.
+2. `content-agent doctor --online` — Python, the niche, the credentials, the balance and the Labs
+   language (free calls).
    A credentials failure: tell the person to set `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` in
    their environment. Never ask for them and never print them.
 
@@ -97,3 +113,4 @@ Tell the person what is ready and the next step: put the keywords in `keywords-i
 | Rules no reviewer can check ("high quality") | concrete, checkable rules |
 | Adding page types the site cannot build | only what the site really publishes |
 | Writing source texts from memory | the person's files in `sources/` |
+| Choosing the standards or the links switch yourself | ask; the defaults differ per profile |

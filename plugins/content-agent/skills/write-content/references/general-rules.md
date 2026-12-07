@@ -58,7 +58,8 @@ meta_description: <the brief's meta_description, at most 155 characters>
 - Concrete over general: examples, numbers with their source, steps that can be followed.
 - No filler openings ("في هذا المقال سنتعرف على..."), no empty conclusions, no repetition of the
   question as an answer.
-- The keyword is not repeated for its own sake: above 2.5% density the review fails the draft.
+- The keyword is not repeated for its own sake: above 2.5% density (each time the whole keyword
+  appears, divided by the words of the body) the review fails the draft.
 - Length within the brief's `target_length`; never pad to reach it.
 
 ## Truth

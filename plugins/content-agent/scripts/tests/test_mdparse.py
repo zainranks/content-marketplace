@@ -115,6 +115,32 @@ def test_count_ordered_items_counts_numbers_in_arabic_indic_digits_too():
     assert mdparse.count_ordered_items("- أ\n- ب") == 0
 
 
+def test_manual_numbered_lines_count_as_ordered_items():
+    assert mdparse.count_ordered_items("1- أ\n2- ب\n3 – ج") == 3
+    assert mdparse.count_ordered_items("خطوات:\n١- أ\n٢- ب") == 2
+    assert mdparse.count_ordered_items("- أ\n- ب\nنص 5 كلمات") == 0
+    assert mdparse.count_ordered_items("1.أ\n1-أ") == 0
+
+
+def test_a_line_starting_with_a_year_range_is_not_a_step():
+    assert mdparse.count_ordered_items("2019 - 2024 كانت سنوات صعبة على السوق") == 0
+    assert mdparse.count_ordered_items("نص\n\n5 - 10 دقائق تكفي") == 0
+
+
+def test_manual_steps_must_count_up_from_one():
+    assert mdparse.count_ordered_items("3- أ\n7- ب") == 0
+    assert mdparse.count_ordered_items("1- أ\n\n2- ب\n\n3- ج") == 3  # a blank line between steps is fine
+
+
+def test_manual_steps_lists_each_step_with_its_line():
+    assert [n for n, _ in mdparse.manual_steps("مقدمة\n\n1- أ\n2- ب\n\n2019 - 2024 نص")] == [2, 3]
+
+
+def test_longest_manual_run_counts_consecutive_lines_only():
+    assert mdparse.longest_manual_run("1- أ\n2- ب\nنص\n3- ج") == 2
+    assert mdparse.longest_manual_run("نص") == 0
+
+
 def test_numbered_subheadings_are_counted_by_count_numbered_items():
     body = "### 1. الخطوة الأولى\nنص\n### الخطوة 2\nنص\n### ملاحظة\nنص"
     assert mdparse.count_numbered_headings(body) == 2

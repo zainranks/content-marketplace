@@ -28,7 +28,9 @@ validate-keywords skill.
 ## 2. The first draft
 
 `content-agent map draft` writes `decisions/map.csv` from the approved decisions: one row per page,
-grouped into pillars and clusters by shared SERP results, with a placeholder hub per pillar.
+grouped into pillars and clusters by the words their keywords share (a first cut: check that each
+cluster holds one topic and move rows in `decisions/map.csv` where it does not), with a placeholder hub
+per pillar.
 Running it again keeps what people changed (pillars, clusters, roles, related pages, existing URLs,
 notes, decisions) and the rows added by hand or by gap analysis.
 

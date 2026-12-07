@@ -55,7 +55,7 @@ def _recorded(data: dict, page: dict, fresh: dict, today: str) -> dict:
 
 def recheck_intent(niche: Niche, fetcher: Fetcher, data: dict, approve_cost: bool, today: str) -> tuple[dict, dict]:
     """(a new map, the `intent_shift` section of the audit). Nothing is saved here."""
-    pages = recheck_candidates(data)
+    pages = recheck_candidates(data, today, niche.thresholds.serp_cache_ttl_days)
     plan = costs.estimate_serps(len(pages))
     costs.ensure_approved(plan, approve_cost, niche.thresholds.approval_request_threshold)
     updated, shifted, unsettled, errors = data, [], [], {}

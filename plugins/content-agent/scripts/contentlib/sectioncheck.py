@@ -80,6 +80,19 @@ def _intro_words(check: CheckSpec, text: str, _d: Draft, _c: tuple) -> str | Non
     return None
 
 
+def _first_paragraph_words(check: CheckSpec, text: str, _d: Draft, _c: tuple) -> str | None:
+    first = next((b for b in mdparse.parse_blocks(text) if b.kind == "paragraph"), None)
+    if first is None:
+        return "first_paragraph_words: لا توجد فقرة في القسم، ابدأه بفقرة"
+    words = mdparse.count_words(first.text)
+    low, high = check.params.get("min"), check.params.get("max")
+    if low is not None and words < low:
+        return f"first_paragraph_words: أول فقرة {words} كلمة والحد الأدنى {int(low)}"
+    if high is not None and words > high:
+        return f"first_paragraph_words: أول فقرة {words} كلمة والحد الأقصى {int(high)}"
+    return None
+
+
 def _item_signatures(text: str) -> list[tuple[str, tuple[str, ...]]]:
     """(heading, block-kind signature) for every H3 item of a section."""
     items: list[tuple[str, list[str]]] = []
@@ -121,5 +134,6 @@ _HANDLERS: dict[str, Callable[[CheckSpec, str, Draft, tuple], str | None]] = {
     "has_ordered_list": _has_ordered_list,
     "has_cta": _has_cta,
     "intro_words": _intro_words,
+    "first_paragraph_words": _first_paragraph_words,
     "min_items_same_structure": _same_structure,
 }

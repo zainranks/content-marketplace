@@ -114,6 +114,14 @@ def test_a_split_format_is_flagged():
     assert run([BLOG] * 10)["format_split"] is False
 
 
+def test_an_exact_tie_between_two_formats_is_a_split_not_an_alphabetical_pick():
+    # weights 3,3,3,2,2,2,1,1,1: how_to 3+2+2+1+1 = 9, guide 3+3+2+1 = 9
+    found = run([HOW, BLOG, BLOG, HOW, HOW, BLOG, HOW, HOW, BLOG])
+    assert found["format_shares"] == {"guide": 0.5, "how_to": 0.5}
+    assert found["format_split"] is True
+    assert any("split" in reason for reason in found["reasons"])
+
+
 def test_commercial_formats_and_observed_types_set_the_intent():
     assert run([LIST] * 10)["intent"] == "commercial"
     assert run([HOME] * 10)["intent"] == "navigational"

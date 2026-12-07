@@ -30,8 +30,9 @@ is next, what is broken.
 
 ## 2. The intent-shift re-check (paid)
 
-When the audit says pages are due, the SERPs of written and published pages can be fetched again and
-classified (main conversation, the person's yes when it is above the limit):
+When the audit says pages are due (written or published pages whose SERP was read 30 days ago or
+more, the SERP cache's life), those SERPs can be fetched again and classified (main conversation, the
+person's yes when it is above the limit):
 
 `content-agent coverage audit --recheck-serp` (with `--approve-cost` only after that yes)
 
@@ -43,7 +44,8 @@ A page whose SERP now wants another type or format is reported; a published one 
 Each SERP finding is answered by a person, one of two ways:
 
 - **rewrite** — the page goes back through the content-brief skill (its research runs with
-  `--refresh`), then writing and review;
+  `--refresh`), then writing and review. A published page is already `needs_rewrite`; a `written`
+  one is first moved back by the person: `! content-agent map set-status <page-id> briefed --by "<name>"`;
 - **keep** — the page stays as it is: `! content-agent coverage keep <page-id> --by "<name>"`.
 
 Give the person, for each finding, the old and new classification and the top results that changed,

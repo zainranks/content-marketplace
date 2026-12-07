@@ -7,6 +7,13 @@ location_code: {{location_code}}   # كود الدولة في DataForSEO (مصر
 device: mobile                     # السيرب بيتسحب موبايل افتراضيًا
 default_content_type: blog_post
 
+# معايير الكتابة: default (القواعد العامة وقوالب البلجن) أو seo-acuity (معايير SEO Acuity: بلوبرنت ثابت،
+# خطة قبل الكتابة في البريف، Take Away وCTA وFAQ، وفحوصات أسلوب وهيكل)
+writing_standards: {{writing_standards}}
+# الروابط الداخلية في المقالات: true أو false. لو اتشالت: false تحت seo-acuity وtrue غير كده.
+# false = البريف من غير روابط داخلية والمقال ما فيهوش روابط ومفيش تقرير يتامى (orphans)
+{{internal_links_line}}
+
 # أنواع المحتوى اللي الموقع يقدر يعملها. أي كيوورد السيرب بتاعها نوع غير دول = not a fit
 # الأنواع الجاهزة: blog_post, service_page, product_page, category_page, landing_page, tool, video, forum, hub
 supported_types: {{supported_types}}
@@ -69,11 +76,12 @@ fact_check: {}
 ## التون والأسلوب
 
 ## المصادر المعتمدة
-
+{{sources_note}}
 ## قواعد صارمة
 
 ## ممنوعات
 
 ## CTA الافتراضي
+{{cta_note}}
 
 ## أمثلة لكتابة ممتازة

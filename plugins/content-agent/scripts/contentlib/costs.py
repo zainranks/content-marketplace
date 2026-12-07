@@ -58,11 +58,13 @@ def estimate_gap(competitors: int, limit: int) -> CostPlan:
     return CostPlan(competitors, round(usd, 4), f"{competitors} competitor(s), up to {limit} keywords each")
 
 
-def estimate_ideas(new_seeds: int, per_seed: int) -> CostPlan:
+def estimate_ideas(new_seeds: int, per_seed: int, total_seeds: int | None = None) -> CostPlan:
     """Two Labs requests per seed not in the cache: related keywords and keyword suggestions."""
     requests = IDEA_REQUESTS_PER_SEED * new_seeds
     usd = requests * (LABS_REQUEST_USD + per_seed * LABS_ITEM_USD)
-    return CostPlan(requests, round(usd, 4), f"{new_seeds} seed keyword(s), up to {per_seed} ideas from each source")
+    count = f"{new_seeds} of {total_seeds}" if total_seeds is not None else str(new_seeds)
+    detail = f"{count} seed keyword(s) not in the cache yet, up to {per_seed} ideas from each source"
+    return CostPlan(requests, round(usd, 4), detail)
 
 
 def ensure_approved(plan: CostPlan, approved: bool, threshold: int) -> None:

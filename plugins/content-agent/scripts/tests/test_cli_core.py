@@ -61,6 +61,48 @@ def test_niche_check_reports_the_loaded_configuration_as_json(tmp_path, capsys):
     assert code == 0 and data["name"] == "quran" and data["thresholds"]["min_shared_urls"] == 4
 
 
+def test_niche_init_defaults_to_the_default_standards_and_links_on(tmp_path, capsys):
+    niche = load_niche(init_niche(tmp_path, capsys))
+    assert (niche.writing_standards, niche.internal_links) == ("default", True)
+
+
+def test_niche_init_can_choose_seo_acuity_and_the_links_switch(tmp_path, capsys):
+    folder = tmp_path / "acuity"
+    code, _, err = run(
+        capsys, "niche", "init", "--dir", str(folder), "--name", "a", "--domain", "a.com", "--language", "ar",
+        "--location", "2682", "--writing-standards", "seo-acuity", "--internal-links", "true",
+    )
+    assert code == 0, err
+    niche = load_niche(folder)
+    assert (niche.writing_standards, niche.internal_links) == ("seo-acuity", True)
+    body = (folder / "niche.md").read_text("utf-8")
+    assert "sources/" in body and "CTA button placeholder" in body
+
+
+def test_niche_init_seo_acuity_turns_links_off_unless_asked(tmp_path, capsys):
+    folder = tmp_path / "acuity"
+    run(capsys, "niche", "init", "--dir", str(folder), "--name", "a", "--domain", "a.com", "--language", "ar",
+        "--location", "2682", "--writing-standards", "seo-acuity")
+    assert load_niche(folder).internal_links is False
+
+
+def test_niche_check_shows_the_writing_standards_and_internal_links(tmp_path, capsys):
+    folder = tmp_path / "acuity"
+    run(capsys, "niche", "init", "--dir", str(folder), "--name", "a", "--domain", "a.com", "--language", "ar",
+        "--location", "2682", "--writing-standards", "seo-acuity")
+    _, out, _ = run(capsys, "--niche", str(folder), "niche", "check")
+    assert "Writing standards: seo-acuity" in out and "Internal links: off" in out
+    _, out, _ = run(capsys, "--niche", str(folder), "niche", "check", "--json")
+    data = json.loads(out)
+    assert data["writing_standards"] == "seo-acuity" and data["internal_links"] is False
+
+
+def test_niche_check_shows_default_standards_with_links_on(tmp_path, capsys):
+    folder = init_niche(tmp_path, capsys)
+    _, out, _ = run(capsys, "--niche", str(folder), "niche", "check")
+    assert "Writing standards: default" in out and "Internal links: on" in out
+
+
 def test_approve_and_gates_commands_record_a_named_approval(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(gates, "_PRECHECKS", {})  # what a gate checks first is tested with the module that owns it
     folder = init_niche(tmp_path, capsys)

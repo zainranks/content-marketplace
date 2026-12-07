@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from contentlib import brief_plan
+from contentlib import writing_standards as ws
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
 from contentlib.store import content_digest
@@ -50,6 +52,8 @@ def _outline(brief: dict) -> str:
         section = f" `[{item['section']}]`" if item.get("section") else ""
         notes = f" — {_one_line(item['notes'])}" if item.get("notes") else ""
         lines.append(f"{indent}- {'#' * int(item.get('level', 2))} {_one_line(item.get('text'))}{section}{notes}")
+        if item.get("answers"):
+            lines.append(f"{indent}  - This section answers: {_one_line(item['answers'])}")
     return "\n".join(lines) or EMPTY
 
 
@@ -62,7 +66,9 @@ def _cover(items: list[dict], with_terms: bool) -> str:
     return _bullets(lines)
 
 
-def _links(brief: dict) -> str:
+def _links(brief: dict, enabled: bool = True) -> str:
+    if not enabled:
+        return "Internal links: off (this niche has internal_links: false). لا لينكات داخلية في المقال."
     return _bullets([f"`{i['target']}` — {_one_line(i.get('anchor_hint'))}" for i in brief.get("internal_links") or []])
 
 
@@ -102,9 +108,17 @@ def _length(brief: dict) -> str:
     return f"{size.get('min_words')} – {size.get('max_words')} كلمة"
 
 
+def _cta(brief: dict, context: dict) -> str:
+    """Under SEO Acuity the draft's button comes from conversion.cta_button; `cta` stays the reader's goal."""
+    goal = _one_line(brief.get("cta"))
+    if not context.get("seo_acuity"):
+        return goal
+    return f"{goal} (هدف القارئ فقط؛ الزرار اللي يتحط في الدرافت هو «زر الـ CTA» في الخطة تحت)"
+
+
 def _values(brief: dict, data: dict | None, context: dict, digest: str) -> dict[str, str]:
     cls, cover = brief.get("classification") or {}, brief.get("must_cover") or {}
-    spec = f"formats/{brief.get('format_id')}.md"
+    spec = context.get("format_path") or f"formats/{brief.get('format_id')}.md"
     rows = brief.get("serp_references") or (data or {}).get("serp_references") or []
     return {
         "digest": digest, "title": _one_line(brief.get("title")),
@@ -117,12 +131,15 @@ def _values(brief: dict, data: dict | None, context: dict, digest: str) -> dict[
         "snippet": _one_line(brief.get("featured_snippet_target")), "length": _length(brief),
         "meta_title": _one_line(brief.get("meta_title")), "meta_description": _one_line(brief.get("meta_description")),
         "audience": _one_line(brief.get("audience")), "information_gain": _one_line(brief.get("information_gain")),
-        "cta": _one_line(brief.get("cta")), "outline": _outline(brief),
+        "cta": _cta(brief, context), "outline": _outline(brief),
         "subtopics": _cover(cover.get("subtopics") or [], True), "entities": _cover(cover.get("entities") or [], True),
-        "questions": _cover(cover.get("questions") or [], False), "internal_links": _links(brief),
+        "questions": _cover(cover.get("questions") or [], False),
+        "internal_links": _links(brief, context.get("internal_links", True)),
         "sources": _bullets([_one_line(s) for s in brief.get("sources") or []]),
         "forbidden": _bullets([_one_line(s) for s in brief.get("forbidden") or []]),
         "serp_references": _serp_rows(rows), "evidence": _evidence(data), "answers": _answers(brief),
+        "rules_line": f"plugin: {context.get('rules_file') or ws.RULES_FILES[ws.DEFAULT]}",
+        "plan_section": brief_plan.render(brief) if context.get("seo_acuity") else "",
     }
 
 

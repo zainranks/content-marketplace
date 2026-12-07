@@ -3,7 +3,7 @@ import re
 import pytest
 from briefkit import HUB_ID, PAGE_ID, brief_with, setup, valid_brief, write_brief
 
-from contentlib import brief, brief_render
+from contentlib import brief, brief_render, formats
 from contentlib.errors import UserFixableError
 from contentlib.store import write_json
 
@@ -124,3 +124,26 @@ def test_the_rendered_brief_stays_current_when_only_line_endings_change(niche):
     source = niche.paths.brief_json(PAGE_ID)
     source.write_bytes(source.read_bytes().replace(b"\n", b"\r\n"))
     assert brief_render.is_current(niche, PAGE_ID)
+
+
+def test_template_path_finds_the_hyphenated_file_of_an_underscored_format(niche):
+    found = formats.template_path(niche, "how_to")
+    assert found.name == "how-to.md" and found.exists()
+
+
+def test_the_rendered_brief_names_the_template_file_that_exists(niche):
+    brief.render_to_file(niche, PAGE_ID)
+    text = niche.paths.brief_md(PAGE_ID).read_text(encoding="utf-8")
+    line = next(row for row in text.splitlines() if "قالب الفورمات المستخدم" in row)
+    label = formats.template_label(niche, "guide")
+    assert label in line and not label.startswith("/")
+    shown = label.removeprefix("plugin: ")
+    base = niche.root if shown == label else formats.PLUGIN_ROOT
+    assert (base / shown).resolve() == formats.template_path(niche, "guide").resolve()
+
+
+def test_a_niche_template_is_shown_relative_to_the_niche(niche):
+    niche.paths.formats.mkdir(parents=True, exist_ok=True)
+    (niche.paths.formats / "how-to.md").write_text("x", encoding="utf-8")
+    assert formats.template_label(niche, "how_to") == "formats/how-to.md"
+    assert formats.template_label(niche, "listicle").startswith("plugin: skills/write-content/references/formats/")

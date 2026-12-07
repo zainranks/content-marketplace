@@ -26,7 +26,7 @@ def _classified(entry: dict, classified_at: str) -> dict:
 
 
 def scenario_map() -> dict:
-    fresh = "2026-12-03"
+    fresh = "2026-10-20"  # younger than the 60-day classification limit, older than the 30-day SERP cache
     mulk = [
         _classified(page("mulk-hub", HUB_KEYWORD, 9000, role="hub", status="published", url="https://example.com/mulk",
                          links=["fadl", "tafsir", "sleep"], priority=1), fresh),

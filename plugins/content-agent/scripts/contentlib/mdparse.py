@@ -87,6 +87,19 @@ def plain_text(markdown: str) -> str:
     return _BLANK_RUN.sub("\n\n", text).strip()
 
 
+_BOLD_LABEL = re.compile(r"^(\*\*|__)[^*_\n]+(\*\*|__)[ \t]*:?$")
+
+
+def is_bold_label(text: str) -> bool:
+    """A paragraph that is only a bold label, like the Take Away's '**الخلاصة:**'."""
+    return bool(_BOLD_LABEL.match(text.strip()))
+
+
+def without_comments(markdown: str) -> str:
+    """The text with every HTML comment blanked: a reader never sees it, so no quote may come from it."""
+    return _COMMENT.sub(" ", markdown)
+
+
 def count_words(markdown: str) -> int:
     return textutils.word_count(plain_text(markdown))
 
@@ -153,12 +166,55 @@ def _take_block(lines: list[str], start: int, blocks: list[Block]) -> int:
 
 
 def count_ordered_items(markdown: str) -> int:
-    return sum(
-        len(_ORDERED_LINE_RE.findall(block.text)) for block in parse_blocks(markdown) if block.kind == "ordered_list"
-    )
+    """Markdown ordered items plus manual steps ('1- ...', see `manual_steps`)."""
+    ordered = sum(len(_ORDERED_LINE_RE.findall(b.text)) for b in parse_blocks(markdown) if b.kind == "ordered_list")
+    return ordered + len(manual_steps(markdown))
 
 
 _ORDERED_LINE_RE = re.compile(r"^[ \t]*\d+[.)][ \t]+\S", re.M)
+_MANUAL_NUMBERED_RE = re.compile(r"^[ \t]*(\d+)[ \t]*[-\u2013][ \t]+\S")
+MIN_STEP_RUN = 2  # '2019 - 2024 ...' alone is prose; steps come as 1-, 2-, ...
+
+
+def _numbered_lines(markdown: str) -> list[tuple[int, int, str]]:
+    """(line, number, text) of every paragraph line that looks like 'N- ...'."""
+    found = []
+    for block in parse_blocks(markdown):
+        if block.kind != "paragraph":
+            continue
+        for offset, line in enumerate(block.text.splitlines()):
+            match = _MANUAL_NUMBERED_RE.match(line)
+            if match:
+                found.append((block.line + offset, int(match.group(1)), line))
+    return found
+
+
+def _step_runs(markdown: str) -> list[list[tuple[int, str]]]:
+    """Runs of numbered lines counting up from 1, with only blank lines between them."""
+    lines = markdown.splitlines()
+    runs: list[list[tuple[int, str]]] = []
+    previous: tuple[int, int] | None = None  # (line, number) of the last line of the open run
+    for line_no, number, text in _numbered_lines(markdown):
+        gap_blank = previous is not None and all(not ln.strip() for ln in lines[previous[0] + 1:line_no])
+        if previous is not None and gap_blank and number == previous[1] + 1:
+            runs[-1].append((line_no, text))
+        elif number == 1:
+            runs.append([(line_no, text)])
+        else:
+            previous = None
+            continue
+        previous = (line_no, number)
+    return [run for run in runs if len(run) >= MIN_STEP_RUN]
+
+
+def manual_steps(markdown: str) -> tuple[tuple[int, str], ...]:
+    """(line, text) of every manual step: lines numbered by hand 1- 2- 3- in order."""
+    return tuple(step for run in _step_runs(markdown) for step in run)
+
+
+def longest_manual_run(text: str) -> int:
+    """The most manual steps in one run (see `manual_steps`)."""
+    return max((len(run) for run in _step_runs(text)), default=0)
 
 
 def count_numbered_headings(markdown: str) -> int:

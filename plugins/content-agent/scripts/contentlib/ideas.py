@@ -32,7 +32,8 @@ def seeds(niche: Niche, limit: int | None = None) -> list[str]:
 
 def estimate(niche: Niche, fetcher: Fetcher, chosen: list[str], per_seed: int = DEFAULT_PER_SEED,
              refresh: bool = False) -> CostPlan:
-    return costs.estimate_ideas(len(fetcher.missing_ideas(chosen, per_seed, refresh)), per_seed)
+    missing = fetcher.missing_ideas(chosen, per_seed, refresh)
+    return costs.estimate_ideas(len(missing), per_seed, total_seeds=len(chosen))
 
 
 def _worth_keeping(row: dict, floor: int) -> bool:

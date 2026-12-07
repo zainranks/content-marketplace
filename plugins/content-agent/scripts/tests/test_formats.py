@@ -1,6 +1,7 @@
 import pytest
+import support
 
-from contentlib import formats
+from contentlib import formats, mdparse, sectioncheck
 from contentlib.errors import UserFixableError
 from contentlib.niche import load_niche
 
@@ -166,3 +167,76 @@ def test_template_without_front_matter_is_rejected(tmp_path):
     put_format(niche, "x.md", "just text")
     with pytest.raises(UserFixableError, match="front matter"):
         formats.load_format(niche, "x")
+
+
+# ------------------------------------------------------------------ seo-acuity lookup and first_paragraph_words
+
+PROFILE_DIR = formats.PLUGIN_FORMATS / "seo-acuity"
+
+
+def make_profile_niche(tmp_path, profile="seo-acuity"):
+    return support.make_niche(tmp_path, writing_standards=profile)
+
+
+def test_seo_acuity_niche_reads_the_profile_template_before_the_plugin_default(tmp_path):
+    niche = make_profile_niche(tmp_path)
+    assert formats.template_path(niche, "how_to") == PROFILE_DIR / "how-to.md"
+    assert formats.template_label(niche, "how_to") == (
+        "plugin: skills/write-content/references/formats/seo-acuity/how-to.md")
+
+
+def test_niche_own_template_beats_the_profile_template(tmp_path):
+    niche = make_profile_niche(tmp_path)
+    put_format(niche, "how_to.md", TEMPLATE.format(id="how_to"))
+    assert formats.template_path(niche, "how_to") == niche.paths.formats / "how_to.md"
+    assert formats.template_label(niche, "how_to") == "formats/how_to.md"
+
+
+def test_default_profile_never_reads_the_profile_folder(tmp_path):
+    niche = make_profile_niche(tmp_path, "default")
+    assert formats.template_path(niche, "how_to") == formats.PLUGIN_FORMATS / "how-to.md"
+
+
+def test_seo_acuity_missing_template_error_still_names_the_fix(tmp_path):
+    niche = make_profile_niche(tmp_path)
+    with pytest.raises(UserFixableError) as info:
+        formats.template_path(niche, "text_page")
+    message = str(info.value)
+    assert str(niche.paths.formats / "text_page.md") in message
+    assert "text-page.md" in message and "guide.md" in message
+
+
+def test_first_paragraph_words_is_a_range_check(tmp_path):
+    niche = make_niche(tmp_path)
+    text = TEMPLATE.format(id="x").replace(
+        "{type: max_words, value: 80}", "{type: first_paragraph_words, min: 40, max: 55}")
+    put_format(niche, "x.md", text)
+    check = formats.load_format(niche, "x").sections[0].checks[0]
+    assert check == formats.CheckSpec("first_paragraph_words", {"min": 40, "max": 55})
+    put_format(niche, "x.md", text.replace("min: 40, max: 55", "x: 1"))
+    with pytest.raises(UserFixableError, match="needs 'min' and/or 'max'"):
+        formats.load_format(niche, "x")
+
+
+def _first_paragraph_problem(body: str, low: int | None = 40, high: int | None = 55) -> str | None:
+    params = {k: v for k, v in (("min", low), ("max", high)) if v is not None}
+    check = formats.CheckSpec("first_paragraph_words", params)
+    return sectioncheck.evaluate(check, body, mdparse.parse_draft("---\ntitle: t\n---\n# t\n\n" + body))
+
+
+def test_first_paragraph_words_measures_only_the_first_paragraph():
+    definition = " ".join(["كلمة"] * 45)
+    later = " ".join(["أخرى"] * 200)
+    assert _first_paragraph_problem(f"{definition}\n\n{later}") is None
+
+
+def test_first_paragraph_words_skips_headings_and_reports_both_bounds():
+    short, long_ = " ".join(["كلمة"] * 10), " ".join(["كلمة"] * 90)
+    assert "first_paragraph_words" in _first_paragraph_problem(f"### فرعي\n\n{short}")
+    assert "الحد الأدنى 40" in _first_paragraph_problem(short)
+    assert "الحد الأقصى 55" in _first_paragraph_problem(long_)
+    assert _first_paragraph_problem(long_, low=None, high=100) is None
+
+
+def test_first_paragraph_words_fails_when_the_section_has_no_paragraph():
+    assert "لا توجد فقرة" in _first_paragraph_problem("- نقطة\n- نقطة")

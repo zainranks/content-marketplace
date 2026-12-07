@@ -14,9 +14,25 @@ LABELS = {
     "main_keyword_placement": "الكيوورد الأساسية في العنوان/المقدمة/H2",
     "fact_check": "صحة المعلومات",
     "over_optimization": "حشو الكيوورد",
+    "length": "الطول",
     "meta": "الميتا",
+    "standards_structure": "هيكل معايير الكتابة",
+    "standards_style": "أسلوب معايير الكتابة",
+    "standards_judgment": "حكم المراجِع على المعايير",
 }
 SCORE_DIGITS = 4
+COUNT_CHECKS = frozenset({"length"})  # their score is a count (words), not a share
+PERCENT = 100
+PERCENT_DECIMALS = 1
+
+
+def score_text(check_id: str, value: float | None) -> str:
+    """A score or threshold as people read it: 2.5%, 85%, or a plain count."""
+    if value is None:
+        return "-"
+    if check_id in COUNT_CHECKS:
+        return str(int(value))
+    return f"{round(value * PERCENT, PERCENT_DECIMALS):g}%"
 
 
 def make_result(check_id: str, status: str, *, score: float | None = None, threshold: float | None = None,

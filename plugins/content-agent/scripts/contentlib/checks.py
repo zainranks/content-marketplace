@@ -114,12 +114,27 @@ def _has_snippet_paragraph(draft: Draft, keyword: str) -> bool:
     return any(_is_snippet_paragraph(b, keyword) for b in [*intro, *first_under_heading])
 
 
+def _intro_without_take_away(draft: Draft) -> list[Block]:
+    """The intro's blocks minus a bold label and the list right under it: a summary, not the snippet."""
+    blocks = list(mdparse.parse_blocks(draft.intro))
+    for i, block in enumerate(blocks[:-1]):
+        if block.kind == "paragraph" and mdparse.is_bold_label(block.text) and blocks[i + 1].kind == "list":
+            return blocks[:i] + blocks[i + 2:]
+    return blocks
+
+
 def _has_snippet_list(draft: Draft) -> bool:
-    candidates = list(mdparse.parse_blocks(draft.intro))
+    candidates = _intro_without_take_away(draft)
     for group in _heading_groups(draft):
         lead = group[:2] if group and group[0].kind == "paragraph" else group[:1]
         candidates += lead
-    return any(b.kind in ("list", "ordered_list") and _list_items(b) >= LIST_MIN_ITEMS for b in candidates)
+    return any(_is_snippet_list(b) for b in candidates)
+
+
+def _is_snippet_list(block: Block) -> bool:
+    if block.kind in ("list", "ordered_list"):
+        return _list_items(block) >= LIST_MIN_ITEMS
+    return block.kind == "paragraph" and mdparse.longest_manual_run(block.text) >= LIST_MIN_ITEMS
 
 
 def featured_snippet(draft: Draft, brief: dict) -> dict:
@@ -142,7 +157,19 @@ def featured_snippet(draft: Draft, brief: dict) -> dict:
 
 # ------------------------------------------------------------------ internal_links
 
-def internal_links(draft: Draft, brief: dict) -> dict:
+def _links_off(draft: Draft) -> dict:
+    found = [f"{anchor or '-'} -> page:{page_id}" for anchor, page_id in draft.internal_links]
+    if not found:
+        return make_result("internal_links", PASS, score=1.0, threshold=1.0,
+                           details=["اللينكات الداخلية مقفولة لهذا النيتش (internal links are off for this niche)"])
+    return make_result("internal_links", FAIL, score=0.0, threshold=1.0,
+                       details=["internal_links: false في niche.md، فالدرافت ما يحتويش لينكات داخلية"],
+                       missing=[f"احذف اللينك الداخلي: {line}" for line in found])
+
+
+def internal_links(draft: Draft, brief: dict, enabled: bool = True) -> dict:
+    if not enabled:
+        return _links_off(draft)
     required = brief.get("internal_links") or []
     present = {page_id for _, page_id in draft.internal_links}
     missing = [item for item in required if item["target"] not in present]
@@ -189,12 +216,22 @@ def over_optimization(draft: Draft, brief: dict, thresholds: Thresholds) -> dict
     keyword = str(brief.get("main_keyword") or "")
     total = textutils.word_count(draft.plain_text)
     occurrences = count_phrase(keyword, draft.plain_text)
-    density = occurrences * textutils.word_count(keyword) / total if total else 0.0
+    density = occurrences / total if total else 0.0  # each occurrence counts once, whatever the keyword's length
     limit = thresholds.keyword_density_max
     ok = density <= limit
     missing = [] if ok else [f"كثافة الكيوورد {density:.1%} أعلى من الحد {limit:.1%}: قلّل تكرار «{keyword}»"]
     return make_result("over_optimization", PASS if ok else FAIL, score=density, threshold=limit,
                        details=[f"{occurrences} تكرار في {total} كلمة"], missing=missing)
+
+
+def length_check(draft: Draft, brief: dict) -> dict:
+    """The body's word count against the brief's target_length: a warning, never a failure (the target guides)."""
+    words = textutils.word_count(draft.plain_text)
+    target = brief.get("target_length") or {}
+    low, high = target.get("min_words"), target.get("max_words")
+    outside = bool(target) and not low <= words <= high
+    missing = [f"الطول {words} كلمة، والبريف طالب من {low} لـ {high}"] if outside else []
+    return make_result("length", WARN if outside else PASS, score=words, details=[f"{words} كلمة"], missing=missing)
 
 
 # ------------------------------------------------------------------ meta, fact check, placeholders

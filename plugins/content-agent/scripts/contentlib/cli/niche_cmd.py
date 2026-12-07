@@ -5,6 +5,7 @@ import argparse
 from dataclasses import asdict
 from pathlib import Path
 
+from contentlib import writing_standards as ws
 from contentlib.cli.common import emit, emit_json, niche_from_args, split_csv_arg
 from contentlib.errors import UserFixableError
 from contentlib.niche import NICHE_FILE, NichePaths, load_niche
@@ -18,10 +19,35 @@ NICHE_SUBFOLDERS = (
 )
 KEYWORD_INPUT_FIELDS = ["keyword", "type", "notes"]
 NICHE_GITIGNORE = "*.tmp\n.DS_Store\n"
+SEO_ACUITY_SOURCES_NOTE = (
+    "\nمحتوى العميل الأصلي (الخدمات، المنهجية، البراهين، الأسئلة اللي بيجاوبها) في فولدر `sources/`. "
+    "هو المصدر الأساسي لكل مقال، والبحث على الويب بيكمّله بس. أضف هنا أي مصدر معتمد تاني.\n"
+)
+SEO_ACUITY_CTA_NOTE = (
+    "\nاكتب هنا الـ CTA الافتراضي للعميل (نص الزر أو كوده بالظبط). لو البريف ما حدّدش زر، "
+    "الكاتب بيحط `[CTA button placeholder]`.\n"
+)
 
 
 def _yaml_list(values: list[str]) -> str:
     return "[" + ", ".join(values) + "]"
+
+
+def _standards_replacements(profile: str, internal_links: str | None) -> dict[str, str]:
+    """The template's `writing_standards`, `internal_links` and the per-profile body notes."""
+    if internal_links is None:
+        links_line = "# internal_links: true"
+        if profile == ws.SEO_ACUITY:
+            links_line = "internal_links: false"
+    else:
+        links_line = f"internal_links: {internal_links}"
+    seo_acuity = profile == ws.SEO_ACUITY
+    return {
+        "{{writing_standards}}": profile,
+        "{{internal_links_line}}": links_line,
+        "{{sources_note}}": SEO_ACUITY_SOURCES_NOTE if seo_acuity else "",
+        "{{cta_note}}": SEO_ACUITY_CTA_NOTE if seo_acuity else "",
+    }
 
 
 def _init(args: argparse.Namespace) -> int:
@@ -31,6 +57,7 @@ def _init(args: argparse.Namespace) -> int:
         raise UserFixableError(f"{paths.niche_file} already exists; edit it instead of running init again")
     supported = split_csv_arg(args.supported_types) or ["blog_post", "hub"]
     replacements = {
+        **_standards_replacements(args.writing_standards, args.internal_links),
         "{{name}}": args.name,
         "{{domain}}": host_of(args.domain),
         "{{language_code}}": args.language,
@@ -66,12 +93,16 @@ def _check(args: argparse.Namespace) -> int:
         "thresholds": asdict(niche.thresholds),
         "empty_sections": [name for name, body in niche.sections.items() if not body.strip()],
         "fact_check_configured": bool(niche.fact_check),
+        "writing_standards": niche.writing_standards,
+        "internal_links": niche.internal_links,
     }
     if args.json:
         emit_json(summary)
         return 0
     emit(f"niche.md is valid: {niche.name} ({niche.domain}, {niche.language_code}/{niche.location_code})")
     emit(f"Supported types: {', '.join(niche.supported_types)}")
+    emit(f"Writing standards: {niche.writing_standards}")
+    emit(f"Internal links: {'on' if niche.internal_links else 'off'}")
     emit(f"Competitors: {', '.join(niche.competitors) or 'none yet'}")
     if summary["empty_sections"]:
         emit(f"Sections still empty: {', '.join(summary['empty_sections'])}")
@@ -90,6 +121,10 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     init.add_argument("--location", required=True, type=int, help="DataForSEO location code, e.g. 2818")
     init.add_argument("--supported-types", help="comma-separated content types the site can build")
     init.add_argument("--competitors", help="comma-separated competitor domains")
+    init.add_argument("--writing-standards", choices=ws.PROFILES, default=ws.DEFAULT,
+                      help="writing standards profile (default: default)")
+    init.add_argument("--internal-links", choices=("true", "false"),
+                      help="internal links in articles (default: false under seo-acuity, true otherwise)")
     init.set_defaults(handler=_init)
 
     check = actions.add_parser("check", help="validate niche.md and show the loaded configuration")

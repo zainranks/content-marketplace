@@ -323,7 +323,9 @@ def _link_row(page: dict) -> dict:
             "url": page.get("url")}
 
 
-def _links(data: dict, page: dict) -> dict:
+def _links(data: dict, page: dict, enabled: bool = True) -> dict:
+    if not enabled:
+        return {"links_to": [], "linked_from": [], "enabled": False}
     by_id = {p["id"]: p for _, _, p in mapio.iter_pages(data)}
     return {"links_to": [_link_row(by_id[t]) for t in page["links_to"] if t in by_id],
             "linked_from": [_link_row(p) for p in by_id.values() if page["id"] in p["links_to"]]}
@@ -386,7 +388,7 @@ def _assemble(niche: Niche, map_data: dict, page: dict, spec: FormatSpec, record
         "terms": term_candidates(pages, page["main_keyword"]),
         "questions": question_candidates(record["paa"], record["related"], pages),
         "snippet_target": snippet_target(record["classification"]["featured_snippet"], spec.snippet_target),
-        "links": _links(map_data, page), "niche_sections": dict(niche.sections),
+        "links": _links(map_data, page, niche.internal_links), "niche_sections": dict(niche.sections),
         "warnings": list(dict.fromkeys(warnings)),
     }
 

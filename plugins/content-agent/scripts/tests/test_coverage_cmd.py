@@ -4,7 +4,7 @@ from covkit import FADL_KEYWORD, HUB_KEYWORD, SERVICE_RESULTS, TAFSIR_KEYWORD, w
 from support import FakeDfs, blog_results, make_niche, make_serp, run_cli, use_fake_dfs
 
 from contentlib import mapio
-from contentlib.store import read_json
+from contentlib.store import read_json, today_iso
 
 
 def serps():
@@ -27,6 +27,39 @@ def test_audit_writes_report_and_json_without_paying(tmp_path, capsys, monkeypat
     assert "## التغطية لكل Pillar" in report and "ghost" in report and "Intent Shift" in report
     audit = read_json(niche.paths.runs / "coverage" / "audit.json")
     assert audit["summary"]["broken_links"] == 1 and audit["intent_shift"]["checked"] is False
+
+
+def test_audit_says_the_link_check_is_off_when_internal_links_are_off(tmp_path, capsys):
+    niche = make_niche(tmp_path, internal_links=False)
+    write_scenario(niche)
+    code, out, _ = run_cli(capsys, niche, "coverage", "audit")
+    assert code == 0 and "Internal links: off for this niche" in out and "orphan" not in out
+
+
+def test_audit_says_when_no_page_is_due(tmp_path, capsys):
+    niche = make_niche(tmp_path)
+    write_scenario(niche)
+    data = mapio.load_map(niche.paths.topical_map)
+    for page_id in ("mulk-hub", "fadl", "tafsir"):
+        found = mapio.find_page(data, page_id)
+        data = mapio.update_page(data, page_id, {"classification": {**found["classification"],
+                                                                    "classified_at": today_iso()}})
+    mapio.save_map(niche.paths.topical_map, data)
+    code, out, _ = run_cli(capsys, niche, "coverage", "audit")
+    assert code == 0 and "no page is due" in out and "--recheck-serp" not in out
+
+
+def test_one_page_due_is_said_in_the_singular(tmp_path, capsys):
+    niche = make_niche(tmp_path)
+    write_scenario(niche)
+    data = mapio.load_map(niche.paths.topical_map)
+    for page_id in ("mulk-hub", "fadl"):
+        found = mapio.find_page(data, page_id)
+        data = mapio.update_page(data, page_id, {"classification": {**found["classification"],
+                                                                    "classified_at": today_iso()}})
+    mapio.save_map(niche.paths.topical_map, data)
+    _, out, _ = run_cli(capsys, niche, "coverage", "audit")
+    assert "1 page is due" in out
 
 
 def test_json_flag_prints_the_audit(tmp_path, capsys):

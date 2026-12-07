@@ -16,7 +16,11 @@ MAX_SHIFTS_SHOWN = 5
 
 def _shift_lines(section: dict) -> list[str]:
     if not section["checked"]:
-        return [f"Intent Shift not checked: {section['due']} pages are due for a re-check. Run `{section['command']}` "
+        due = section["due"]
+        if not due:
+            return ["Intent Shift: no page is due for a re-check (every SERP was read within the SERP cache's life)."]
+        pages = "1 page is" if due == 1 else f"{due} pages are"
+        return [f"Intent Shift not checked: {pages} due for a re-check. Run `{section['command']}` "
                 "(paid; it asks for cost approval above the request limit)."]
     lines = [f"Intent Shift (re-checked {section.get('checked_at', '?')}): {len(section['shifted'])} page(s) "
              f"changed type, {len(section['unsettled'])} unsettled, {len(section['errors'])} error(s), "
@@ -39,6 +43,13 @@ def _next_step(audit: dict, waiting: list[dict]) -> str:
     return "Next: build the missing pages by priority (`content-agent map next`)."
 
 
+def _links_line(summary: dict, enabled: bool) -> str:
+    if not enabled:
+        return "Internal links: off for this niche, so they are not audited."
+    return (f"Internal links: {summary['broken_links']} broken, {summary['missing_links']} missing, "
+            f"{summary['waiting_links']} waiting, {summary['orphans']} orphan page(s).")
+
+
 def _audit(args: argparse.Namespace) -> int:
     niche = niche_from_args(args)
     fetcher = common.make_fetcher(niche) if args.recheck_serp else None
@@ -49,8 +60,7 @@ def _audit(args: argparse.Namespace) -> int:
     summary = audit["summary"]
     emit(f"{summary['pages']} pages: {round(summary['written_share'] * 100)}% written, "
          f"{round(summary['published_share'] * 100)}% published, {summary['missing_pages']} missing.")
-    emit(f"Internal links: {summary['broken_links']} broken, {summary['missing_links']} missing, "
-         f"{summary['waiting_links']} waiting, {summary['orphans']} orphan page(s). "
+    emit(f"{_links_line(summary, audit['links'].get('enabled', True))} "
          f"Stale classifications: {summary['stale_classifications']}.")
     for line in _shift_lines(audit["intent_shift"]):
         emit(line)

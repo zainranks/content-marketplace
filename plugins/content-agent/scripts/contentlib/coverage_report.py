@@ -36,6 +36,9 @@ def _missing(audit: dict) -> list[str]:
 
 def _links(audit: dict) -> list[str]:
     links = audit["links"]
+    if links.get("enabled") is False:
+        return ["## اللينكات الداخلية", "", "اللينكات الداخلية مقفولة في النيش ده (internal_links: false): "
+                "فحص الـ Orphans والينكات الناقصة مقفول.", ""]
     lines = ["## اللينكات الداخلية", "", f"- مقالات اتفحصت: {links['drafts_checked']}",
              f"- مكسورة (الهدف مش في الخريطة): {len(links['broken'])}",
              f"- ناقصة (الخريطة مخططة لها لينك والدرافت مفيهوش): {len(links['missing'])}",
@@ -118,14 +121,21 @@ def _intent(audit: dict) -> list[str]:
     return lines
 
 
+def _links_summary(audit: dict) -> str:
+    if audit["links"].get("enabled") is False:
+        return "اللينكات الداخلية: مقفولة في النيش ده، مش بتتفحص"
+    summary = audit["summary"]
+    return (f"لينكات مكسورة: {summary['broken_links']} · ناقصة: {summary['missing_links']} · "
+            f"مستنية: {summary['waiting_links']} · Orphans: {summary['orphans']}")
+
+
 def render_report(audit: dict) -> str:
     summary = audit["summary"]
     head = [
         f"# Coverage Audit — {audit['niche']}", "", f"التاريخ: {audit['generated_at']}", "",
         f"- الصفحات: {summary['pages']} · مكتوب: {percent(summary['written_share'])} · "
         f"منشور: {percent(summary['published_share'])}",
-        f"- ناقص: {summary['missing_pages']} · لينكات مكسورة: {summary['broken_links']} · "
-        f"ناقصة: {summary['missing_links']} · مستنية: {summary['waiting_links']} · Orphans: {summary['orphans']}",
+        f"- ناقص: {summary['missing_pages']} · {_links_summary(audit)}",
         f"- تصنيفات قديمة: {summary['stale_classifications']} · Intent Shift: {summary['intent_shifts']}", "",
     ]
     return "\n".join([*head, *_coverage(audit), *_missing(audit), *_links(audit), *_stale(audit), *_intent(audit)])

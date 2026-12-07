@@ -9,17 +9,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from contentlib import taxonomy
+from contentlib import writing_standards as ws
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
 from contentlib.store import split_front_matter
 
-PLUGIN_FORMATS = Path(__file__).resolve().parents[2] / "skills" / "write-content" / "references" / "formats"
+PLUGIN_ROOT = Path(__file__).resolve().parents[2]
+PLUGIN_FORMATS = PLUGIN_ROOT / "skills" / "write-content" / "references" / "formats"
 PLACEMENTS = ("intro", "body")
 SNIPPET_TARGETS = ("paragraph", "list", "table", "none")
 VALUE_CHECKS = ("max_words", "min_words", "min_numbered_items", "min_subheadings", "min_h2",
                 "min_items_same_structure")
 FLAG_CHECKS = ("has_table", "has_list", "has_ordered_list", "has_cta")
-RANGE_CHECKS = ("intro_words",)
+RANGE_CHECKS = ("intro_words", "first_paragraph_words")
+PROFILE_FORMATS_DIRNAME = {ws.SEO_ACUITY: "seo-acuity"}
 CHECK_TYPES = VALUE_CHECKS + FLAG_CHECKS + RANGE_CHECKS
 
 
@@ -60,19 +63,35 @@ def format_id_for(classification: dict) -> str:
 def _candidates(niche: Niche, format_id: str) -> list[Path]:
     hyphen = format_id.replace("_", "-")
     names = [f"{format_id}.md"] + ([f"{hyphen}.md"] if hyphen != format_id else [])
-    return [niche.paths.formats / name for name in names] + [PLUGIN_FORMATS / f"{hyphen}.md"]
+    profile_dir = PROFILE_FORMATS_DIRNAME.get(niche.writing_standards)
+    profile = [PLUGIN_FORMATS / profile_dir / f"{hyphen}.md"] if profile_dir else []
+    return [niche.paths.formats / name for name in names] + profile + [PLUGIN_FORMATS / f"{hyphen}.md"]
 
 
-def load_format(niche: Niche, format_id: str) -> FormatSpec:
-    for path in _candidates(niche, format_id):
+def template_path(niche: Niche, format_id: str) -> Path:
+    """The template file a format reads: the niche's own, the writing profile's, then the plugin's."""
+    candidates = _candidates(niche, format_id)
+    for path in candidates:
         if path.exists():
-            return _parse(path)
-    niche_path, plugin_path = _candidates(niche, format_id)[0], _candidates(niche, format_id)[-1]
+            return path
+    niche_path, plugin_path = candidates[0], candidates[-1]
     raise UserFixableError(
         f"No format template for '{format_id}'. Looked in {niche_path} and {plugin_path}. "
         f"To add one, copy the plugin's guide.md (skills/write-content/references/formats/guide.md) "
         f"to {niche_path} and edit its sections."
     )
+
+
+def template_label(niche: Niche, format_id: str) -> str:
+    """The template's path as the brief shows it: relative to the niche, or to the plugin."""
+    path = template_path(niche, format_id)
+    if path.is_relative_to(niche.root):
+        return path.relative_to(niche.root).as_posix()
+    return "plugin: " + path.relative_to(PLUGIN_ROOT).as_posix()
+
+
+def load_format(niche: Niche, format_id: str) -> FormatSpec:
+    return _parse(template_path(niche, format_id))
 
 
 def _parse(path: Path) -> FormatSpec:

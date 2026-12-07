@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from contentlib import taxonomy as tx
+from contentlib import writing_standards as ws
 from contentlib.config import DEFAULT_DEVICE, Thresholds
 from contentlib.errors import UserFixableError
 from contentlib.store import split_front_matter
@@ -161,6 +162,8 @@ class Niche:
     fact_check: dict
     body: str
     sections: dict[str, str]
+    writing_standards: str = ws.DEFAULT
+    internal_links: bool = True
 
     @property
     def root(self) -> Path:
@@ -227,7 +230,20 @@ def load_niche(root: Path) -> Niche:
         fact_check=meta.get("fact_check") or {},
         body=body,
         sections=_sections(body),
+        **_writing_settings(meta),
     )
+
+
+def _writing_settings(meta: dict) -> dict:
+    """`writing_standards` (a profile of writing_standards.py) and `internal_links` (its default follows it)."""
+    profile = str(meta.get("writing_standards") or ws.DEFAULT)
+    if profile not in ws.PROFILES:
+        raise UserFixableError(f"{NICHE_FILE}: writing_standards must be one of {', '.join(ws.PROFILES)}, "
+                               f"got '{profile}'")
+    links = meta.get("internal_links", ws.internal_links_default(profile))
+    if not isinstance(links, bool):
+        raise UserFixableError(f"{NICHE_FILE}: internal_links must be true or false, got {links!r}")
+    return {"writing_standards": profile, "internal_links": links}
 
 
 def _as_list(value: object, field: str) -> list:

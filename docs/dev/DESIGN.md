@@ -374,7 +374,9 @@ Check ids and Arabic labels (the plan's table, in this order):
 `internal_links` اللينكات الداخلية · `niche_rules` قواعد النيتش ·
 `information_gain` Information Gain موجود ·
 `main_keyword_placement` الكيوورد الأساسية في العنوان/المقدمة/H2.
-Extra checks: `fact_check` صحة المعلومات · `over_optimization` حشو الكيوورد · `meta` الميتا
+Extra checks: `fact_check` صحة المعلومات · `over_optimization` حشو الكيوورد (occurrences of the whole
+keyword ÷ words of the body, so a long keyword's required placements cannot fail it alone) ·
+`length` الطول (the body's words against the brief's `target_length`, warning only) · `meta` الميتا
 (warning only).
 Check `status`: `pass | fail | warn | needs_judgment`. Verdict: `pending | pass | revise | escalate`.
 
@@ -446,7 +448,35 @@ recorded as seen by the audit. It is **open** while `reading.compare(page classi
 is still `changed` or `unsettled` (`coverage_decide.open_findings`), so it closes by itself whichever way
 a person answers: `coverage keep PAGE --by NAME` (the page stays as it is; a page the audit moved is
 published again), or a new brief with `brief reclassify` / `brief keep`. A free audit (no re-check)
-carries the last re-check's section over.
+carries the last re-check's section over. Pages are **due** for the re-check when they are written or
+published and their reading is `serp_cache_ttl_days` (30) old or more; `--recheck-serp` fetches only those.
+
+### 5.10 Writing-standards profiles (`niche.md` → `writing_standards`, `internal_links`)
+
+`writing_standards: default | seo-acuity` (default `default`) picks the rules every stage uses;
+`internal_links: true | false` defaults to `true`, and to `false` under `seo-acuity` (the standards forbid
+internal links); an explicit value wins. Both are validated in `niche.load_niche`. Every number, id and
+banned phrase lives in `contentlib/writing_standards.py` (`ws`), so brief, templates, checks and reviewer
+read one source.
+
+- **Brief** (`brief_standards.py`, `brief_plan.py`): under `seo-acuity` the fields of
+  `content-brief/references/brief-json.md` ("Under `writing_standards: seo-acuity`") are validated; the
+  render names `plugin: <ws.RULES_FILES[profile]>` and adds the plan, the conversion map and the terms. With
+  links off, a non-empty `internal_links` is a problem, the map's planned links are not asked for, `brief
+  data` gives `{"enabled": false}` and the coverage audit reports no orphans or missing links.
+- **Templates** (`formats.py`): a niche's `formats/<id>.md`, then
+  `write-content/references/formats/seo-acuity/<file>`, then the plugin default. The seo-acuity templates
+  end with `hard_cta`, `conclusion`, `faq` and an optional `sources`; the writer reads
+  `write-content/references/standards/seo-acuity.md`.
+- **Checks** (`standards_checks.py`, run by `review._run_checks` after `meta`): `standards_structure`
+  (blueprint order, closing sections, bridge paragraphs, Take Away, FAQ, hard CTA, sources rules,
+  comparison table, markdown vs manual numbering in Arabic) and `standards_style` (paragraph and FAQ
+  answer limits, banned phrases, unknown markers, long bullets, topic and audience terms used); matching
+  is on exact normalized phrases. `internal_links` FAILs any `page:` link when links are off.
+- **Judgment** (`standards_judgments.py`): `standards_judgment` stays `needs_judgment` until
+  `review finalize` reads `judgments.json` → `standards.criteria`, one entry per `ws.CRITERIA` id.
+  PRESENCE criteria need a quote to pass; VIOLATION criteria need a quote to fail; counted criteria take
+  one quote per item; every quote is verified against the draft; `pass: false` without `fix` is an error.
 
 ## 6. CLI contract (`content-agent [--niche DIR] <command>`)
 
@@ -468,7 +498,7 @@ in `spend.jsonl`. `--json` prints machine-readable output for agents.
 | `calibrate init [--count 50]` · `calibrate score` | plan §5.7 | validate |
 | `approve GATE --by NAME [--note T]` · `gates [--json]` | human approvals (`validation`, `map`, `gap`, `brief:<id>`) | core |
 | `map draft` · `map build [--allow-remove]` · `map validate` · `map show [--json] [--status S] [--pillar P]` · `map next [--json]` · `map set-status PAGE STATUS --by N [--note T] [--url U]` | plan §4-C | map |
-| `export PAGE` · `publish PAGE --url URL --by NAME` | publish-ready file; record the live URL | map |
+| `export PAGE` · `publish PAGE --url URL --by NAME [--other-domain]` | publish-ready file; record the live URL (another domain only with `--other-domain`; again on a published page corrects the URL) | map |
 | `gap estimate` · `gap fetch [--approve-cost] [--refresh] [--limit N]` | plan §4-D: competitor keywords the map lacks, validated against the map | validate |
 | `gap onpage` · `gap queue` · `gap set` · `gap groups` · `gap report` | the same review commands as `validate`, on the gap run | validate |
 | `gap place KW --pillar P --cluster C --by N --reason R` · `gap promote --by NAME [--json]` | give a new page its place; apply the approved `gap.csv` (pages enter the map as `proposed`) | validate |
@@ -538,5 +568,10 @@ or of the matcher judges the line by its words; any other failure of the guard l
 
 Limits (documented in `guard.py`): not a sandbox; a command prepared over several steps, a name built
 when the line runs, whole-folder work of other programs (`git checkout .`, `git clean`, unpacking an
-archive) and patterns beyond the bounds are not seen. The guard is Python 3.9 and standard library
-only, because it runs with the machine's own `python3`.
+archive) and patterns beyond the bounds are not seen. Only the plugin's own DataForSEO MCP server
+(`mcp__plugin_content-agent_dataforseo__*`) is matched: another DataForSEO MCP server a member installed
+can spend without the guard and outside `spend.jsonl`. Matching every DataForSEO server would also block
+that member's other projects while the plugin is enabled, so the rule stays with the instructions. That
+plugin server also reads its credentials from the environment only (the `~/.claude.json` fallback is the
+scripts'). The guard is Python 3.9 and standard library only, because it runs with the machine's own
+`python3`.

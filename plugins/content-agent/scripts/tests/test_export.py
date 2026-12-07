@@ -106,11 +106,36 @@ def test_publish_skips_pages_that_were_never_exported(niche):
     assert export.publish(niche, "fadl", "https://example.com/fadl/", by="K")["reexported"] == ["fadl"]
 
 
-def test_publish_warns_when_the_domain_differs(niche):
+def test_publish_refuses_another_domain_before_touching_the_map(niche):
     save(niche, fadl="written")
     write_draft(niche)
-    result = export.publish(niche, "fadl", "https://other.org/fadl/", by="K")
+    with pytest.raises(UserFixableError, match="other.org.*example.com.*--other-domain"):
+        export.publish(niche, "fadl", "https://other.org/fadl/", by="K")
+    assert mapio.find_page(mapio.load_map(niche.paths.topical_map), "fadl")["status"] == "written"
+
+
+def test_publish_takes_another_domain_when_the_person_says_so(niche):
+    save(niche, fadl="written")
+    write_draft(niche)
+    result = export.publish(niche, "fadl", "https://other.org/fadl/", by="K", other_domain=True)
     assert "other.org" in result["warning"] and "example.com" in result["warning"]
+    assert mapio.find_page(mapio.load_map(niche.paths.topical_map), "fadl")["url"] == "https://other.org/fadl/"
+
+
+def test_publish_again_corrects_the_url_of_a_published_page(niche):
+    save(niche, fadl="written", tafsir="written")
+    write_draft(niche)
+    write_draft(niche, "tafsir", DRAFT.replace("page_id: fadl", "page_id: tafsir").replace("page:tafsir", "page:fadl"))
+    export.export_page(niche, "tafsir")
+    export.publish(niche, "fadl", "https://example.com/fadl-typo/", by="K")
+    result = export.publish(niche, "fadl", "https://example.com/fadl/", by="Mona")
+    page_now = mapio.find_page(mapio.load_map(niche.paths.topical_map), "fadl")
+    assert page_now["status"] == "published" and page_now["url"] == "https://example.com/fadl/"
+    last = page_now["history"][-1]
+    assert (last["from"], last["to"], last["by"]) == ("published", "published", "Mona")
+    assert "fadl-typo" in last["note"]
+    assert result["reexported"] == ["fadl", "tafsir"] and result["corrected_from"] == "https://example.com/fadl-typo/"
+    assert "https://example.com/fadl/" in (niche.paths.exports / "tafsir.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("url", ["ftp://example.com/a", "example.com/a", "https:///a", "javascript:alert(1)", ""])

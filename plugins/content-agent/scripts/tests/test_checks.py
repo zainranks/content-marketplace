@@ -1,7 +1,7 @@
 import pytest
 from review_fixtures import BRIEF, DRAFT, KEYWORD, brief, filler, make_niche
 
-from contentlib import checks, factcheck, formats, mdparse, sectioncheck
+from contentlib import checkresult, checks, factcheck, formats, mdparse, sectioncheck
 from contentlib.config import Thresholds
 from contentlib.formats import CheckSpec
 
@@ -188,6 +188,30 @@ def test_all_required_links_must_appear():
     assert checks.internal_links(parsed(), brief(internal_links=[]))["status"] == "pass"
 
 
+def test_internal_links_off_passes_without_page_links_and_fails_listing_them():
+    clean = parsed(DRAFT.replace("[تفسير سورة الملك](page:tafsir-surah-al-mulk)", "تفسير سورة الملك"))
+    ok = checks.internal_links(clean, brief(internal_links=[]), enabled=False)
+    assert ok["status"] == "pass" and "internal links are off for this niche" in " ".join(ok["details"])
+    bad = checks.internal_links(parsed(), brief(internal_links=[]), enabled=False)
+    assert bad["status"] == "fail" and "page:tafsir-surah-al-mulk" in " ".join(bad["missing"])
+
+
+@pytest.mark.parametrize("label", ["**الخلاصة:**", "**Take Away**"])
+def test_the_take_away_bullets_are_not_the_snippet_list(label):
+    take_away = f"{label}\n\n- أ\n- ب\n- ج"
+    assert snippet(DRAFT.replace(f"{KEYWORD} " + filler(43), take_away), "list")["status"] == "fail"
+
+
+def test_a_list_snippet_accepts_three_consecutive_manual_numbered_lines():
+    steps = "1- أ\n2- ب\n3- ج"
+    text = DRAFT.replace("### نزول السورة\n", f"### نزول السورة\nالخطوات:\n{steps}\n\n")
+    assert snippet(text, "list")["status"] == "pass"
+    two = DRAFT.replace("### نزول السورة\n", "### نزول السورة\n1- أ\n2- ب\n\n")
+    assert snippet(two, "list")["status"] == "fail"
+    split = DRAFT.replace("### نزول السورة\n", "### نزول السورة\n1- أ\nنص\n2- ب\n3- ج\n\n")
+    assert snippet(split, "list")["status"] == "fail"
+
+
 # ------------------------------------------------------------------ main_keyword_placement
 
 def test_keyword_in_title_intro_and_h2_passes():
@@ -223,12 +247,40 @@ def test_keyword_density_below_the_limit_passes():
     assert check["score"] < 0.025
 
 
+FRONT = "---\npage_id: p\n---\n"
+LONG_KEYWORD = "أفضل تفسير لسورة الملك للمبتدئين بالصور"  # six words
+
+
+def test_density_counts_each_occurrence_once_whatever_the_keyword_length():
+    # 3 occurrences (title, intro, one H2) in ~300 words is 1%, not 3 × 6 words ÷ 300 = 6%.
+    text = (f"{FRONT}# {LONG_KEYWORD}\n\n{LONG_KEYWORD} {filler(120)}\n\n## {LONG_KEYWORD} خطوة\n\n{filler(160, 3)}\n")
+    check = checks.over_optimization(parsed(text), brief(main_keyword=LONG_KEYWORD), THRESHOLDS)
+    assert check["status"] == "pass" and check["score"] == pytest.approx(3 / 300, abs=0.002)
+    assert "3" in check["details"][0]
+
+
 def test_stuffed_draft_fails():
     stuffed = DRAFT + ("\n\n" + KEYWORD + " ") * 15
     check = checks.over_optimization(parsed(stuffed), BRIEF, THRESHOLDS)
     assert check["status"] == "fail" and check["score"] > 0.025
     assert checks.over_optimization(parsed(stuffed), BRIEF, Thresholds.from_mapping(
         {"keyword_density_max": 0.5}))["status"] == "pass"
+
+
+# ------------------------------------------------------------------ length
+
+@pytest.mark.parametrize(("words", "status"), [(100, "warn"), (300, "pass"), (900, "warn")])
+def test_length_warns_outside_the_brief_target(words, status):
+    text = f"{FRONT}# {KEYWORD}\n\n{filler(words - 3)}\n"
+    check = checks.length_check(parsed(text), brief(target_length={"min_words": 250, "max_words": 600}))
+    assert (check["id"], check["status"], check["score"]) == ("length", status, words)
+    assert bool(check["missing"]) == (status == "warn")
+    if status == "warn":
+        assert "250" in check["missing"][0] and "600" in check["missing"][0]
+
+
+def test_length_without_a_target_passes():
+    assert checks.length_check(parsed(), brief())["status"] == "pass"
 
 
 # ------------------------------------------------------------------ meta
@@ -268,3 +320,13 @@ def test_fact_check_maps_issue_severity(monkeypatch, tmp_path):
 def test_judgment_placeholders_need_the_reviewer():
     assert checks.niche_rules_placeholder()["status"] == "needs_judgment"
     assert checks.information_gain_placeholder()["status"] == "needs_judgment"
+
+
+# ------------------------------------------------------------------ how scores are shown
+
+@pytest.mark.parametrize(("check_id", "value", "shown"), [
+    ("over_optimization", 0.025, "2.5%"), ("over_optimization", 0.0261, "2.6%"), ("semantic_coverage", 0.85, "85%"),
+    ("semantic_coverage", 1.0, "100%"), ("length", 719, "719"), ("meta", None, "-"),
+])
+def test_score_text_keeps_one_decimal_and_shows_counts_as_counts(check_id, value, shown):
+    assert checkresult.score_text(check_id, value) == shown

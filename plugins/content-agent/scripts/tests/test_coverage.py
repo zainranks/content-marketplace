@@ -69,6 +69,17 @@ def test_without_recheck_the_audit_counts_pages_due_and_names_the_command(tmp_pa
     assert shift["command"] == "content-agent coverage audit --recheck-serp"
 
 
+def test_a_page_whose_serp_is_younger_than_the_cache_life_is_not_due(tmp_path):
+    niche = make_niche(tmp_path)
+    write_scenario(niche)
+    data = mapio.load_map(niche.paths.topical_map)
+    fadl = mapio.find_page(data, "fadl")
+    data = mapio.update_page(data, "fadl", {"classification": {**fadl["classification"], "classified_at": TODAY}})
+    found = coverage.build_audit(niche, data, today=TODAY)
+    assert found["intent_shift"]["due"] == 2
+    assert [p["id"] for p in coverage.recheck_candidates(data, TODAY, 30)] == ["mulk-hub", "tafsir"]
+
+
 def test_audit_is_deterministic_and_does_not_change_its_input(tmp_path):
     niche = make_niche(tmp_path)
     write_scenario(niche)

@@ -16,6 +16,8 @@ markdown body is read by the agents (writer, reviewer, fact-checker) before ever
 | `default_content_type` | no | the type a normal article is (`blog_post` by default); a keyword whose SERP wants another type is flagged `different page type` |
 | `supported_types` | no | the page types the site can build; default `[blog_post, hub]`. A keyword whose SERP wants anything else is `not a fit` |
 | `custom_types` | no | page types of this niche only (below) |
+| `writing_standards` | no | `default` (default) or `seo-acuity`: which rules the articles are written and reviewed by (below) |
+| `internal_links` | no | `true` or `false`: whether articles link to the site's other pages. Default `false` under `seo-acuity`, `true` otherwise (below) |
 | `competitors` | no | 3–5 competitor domains, needed by gap analysis. `content-agent validate competitors` lists the domains that rank most often in the stored SERPs |
 | `brand_terms` | no | brand names (yours and the competitors', every spelling): keywords holding them are left out of gap analysis |
 | `thresholds` | no | only the numbers you change (below) |
@@ -24,6 +26,37 @@ markdown body is read by the agents (writer, reviewer, fact-checker) before ever
 Built-in types: `blog_post`, `service_page`, `product_page`, `category_page`, `landing_page`, `tool`,
 `video`, `forum`, `hub`. Built-in formats of a `blog_post`: `guide`, `how_to`, `listicle`, `what_is`,
 `comparison`, `review`, `news`, `template`.
+
+### writing_standards
+
+```yaml
+writing_standards: seo-acuity   # default | seo-acuity
+```
+
+- `default`: the writer follows `skills/write-content/references/general-rules.md` and the plugin's
+  format templates. Nothing changes for an existing niche.
+- `seo-acuity`: the SEO Acuity Content Writing Standards. The brief holds a pre-write plan (search
+  intent statement, information-gain items, originality signal, topic and audience terms, the conversion
+  map, the FAQ questions); the writer follows the rules in
+  `skills/write-content/references/standards/seo-acuity.md` and the profile's own templates in
+  `skills/write-content/references/formats/seo-acuity/` (Take Away, then the format's sections, then a
+  hard CTA, a conclusion, an FAQ and optionally a Sources section); the review adds structure, style and
+  judgment checks. A niche's own `formats/<id>.md` still wins over both template sets.
+
+Under `seo-acuity` the body of niche.md says where the client's source content lives (the niche's
+`sources/` folder, the writers' primary source) and gives the client's default CTA, used when a brief
+names no button.
+
+### internal_links
+
+```yaml
+internal_links: false   # true | false
+```
+
+`false`: briefs plan no internal links, drafts must contain none (the review fails a `page:` link) and
+nothing reports pages as orphans. `true`: links are planned in the brief and placed by the writer. The
+default follows the profile: `false` under `seo-acuity`, `true` otherwise. `content-agent niche check`
+prints both settings.
 
 ### custom_types
 

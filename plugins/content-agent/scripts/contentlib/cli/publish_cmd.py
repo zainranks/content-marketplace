@@ -16,9 +16,15 @@ def _export(args: argparse.Namespace) -> int:
 
 
 def _publish(args: argparse.Namespace) -> int:
-    result = export.publish(niche_from_args(args), args.page, args.url, by=args.by)
-    emit(f"{result['page_id']} is published at {result['url']}")
+    result = export.publish(niche_from_args(args), args.page, args.url, by=args.by, other_domain=args.other_domain)
+    if result["corrected_from"]:
+        emit(f"{result['page_id']}: URL corrected from {result['corrected_from']} to {result['url']}")
+    else:
+        emit(f"{result['page_id']} is published at {result['url']}")
     emit("Re-exported: " + ", ".join(result["reexported"]))
+    others = result["reexported"][1:]
+    if others:
+        emit("These pages now link to the new URL: paste their new export over the live pages: " + ", ".join(others))
     if result["warning"]:
         warn(result["warning"])
     return 0
@@ -33,4 +39,6 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     publisher.add_argument("page", help="page id")
     publisher.add_argument("--url", required=True, help="the live address of the page")
     publisher.add_argument("--by", required=True, help="who published it")
+    publisher.add_argument("--other-domain", action="store_true",
+                           help="the URL is on another domain than the niche's, and that is right")
     publisher.set_defaults(handler=_publish)

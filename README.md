@@ -40,6 +40,8 @@ export DATAFORSEO_PASSWORD="..."
 بعدها افتح Claude Code من جديد واتأكد: `content-agent doctor --online` (بيعرض الرصيد، ببلاش).
 لو المتغيرات دي مش موجودة، السكريبتات بتاخد الحساب من إعدادات سيرفر `dataforseo` MCP في
 `~/.claude.json` على جهازك (نفس الحساب اللي الـ MCP بتاعك شغّال بيه). مفيش كريدنشيالز بتتطبع أو بتتكتب في أي حتة.
+الحساب ده بيشتغل مع السكريبتات بس: سيرفر الـ MCP بتاع البلجن (اللي الـ seo-researcher بيدوّر بيه) بياخد
+المتغيرات من البيئة بس، فلو عايزه شغّال حط المتغيرين في الشِل.
 
 ## الورك فلو
 
@@ -66,6 +68,10 @@ export DATAFORSEO_PASSWORD="..."
 ! content-agent publish <page-id> --url <الرابط> --by "اسمك"
 ```
 
+لو الرابط على دومين غير دومين النيتش، `publish` بيرفض ومش بيحفظ حاجة لحد ما تضيف `--other-domain`. ولو كتبت
+رابط غلط، شغّل `publish` تاني بالرابط الصح وهو بيصلّحه. والصفحات اللي بتلينك عليها بتتصدّر من جديد: الصق
+الإكسبورت الجديد بتاعها مكان النسخة اللي على الموقع.
+
 ولو الشِل مش لاقي `content-agent`، الحارس بيطبع نفس الأمر بالمسار الكامل — انسخه زي ما هو. ولو أمر `!`
 اترفض لأي سبب، شغّله من التيرمنال بتاعك عادي.
 
@@ -74,8 +80,10 @@ export DATAFORSEO_PASSWORD="..."
 - كيووردز جديدة حوالين الكيووردز الأساسية: `content-agent validate ideas --estimate` الأول، وبعد موافقتك
   `validate ideas` بيضيف أفكار DataForSEO Labs (Related Keywords وKeyword Suggestions) اللي حجمها كفاية لـ
   `decisions/suggestions.csv`، وانت بتكتب `new` قدام اللي عايزه.
-- كل أمر بيصرف (`validate run`، `validate ideas`، `gap fetch`، `brief data` …) ليه تقدير ببلاش قبله، وأي عملية فوق
-  **50 request** بتقف وتستنى موافقتك على التقدير.
+- الأوامر الكبيرة اللي بتصرف (`validate run`، `validate ideas`، `gap fetch`) ليها تقدير ببلاش قبلها
+  (`estimate` أو `--estimate`)، وأي عملية فوق **50 request** بتقف وتستنى موافقتك على التقدير. `brief data`
+  صفحة واحدة (سيرب واحد + قراية التوب 5) فمالوش تقدير منفصل، و`coverage audit --recheck-serp` بيعيد بس
+  الصفحات اللي سيربها عدّى عليه 30 يوم.
 - السيرب بيتخزن 30 يوم، والأحجام 90 يوم، فمفيش حاجة بتتشترى مرتين. `--refresh` بس لما تطلب داتا جديدة.
 - كل request مدفوع بيتسجل في `spend.jsonl` بتاع النيتش، و`content-agent status` بيعرض المجموع.
 - تجربة حقيقية: 9 كيووردز عربي (مصر) ≈ 0.28$، و5 كيووردز إنجليزي (أمريكا) ≈ 0.03$.
@@ -87,7 +95,9 @@ export DATAFORSEO_PASSWORD="..."
 ومحدش بيقيّم شغله بنفسه.
 
 **حدوده:** مش sandbox. أمر متحضّر على كذا خطوة، أو اسم ملف بيتبني وقت التشغيل، أو برامج بتشتغل على فولدر
-كامل (`git checkout .`، `git clean`، فك أرشيف) — دي مش بيشوفها. التفاصيل في `docs/dev/DESIGN.md` §8.
+كامل (`git checkout .`، `git clean`، فك أرشيف) — دي مش بيشوفها. وكمان بيراقب سيرفر DataForSEO MCP بتاع
+البلجن بس: لو عندك سيرفر DataForSEO MCP تاني متسطب (زي `mcp__dataforseo__*`)، الحارس مش بيمنع حد يصرف منه،
+والصرف ده مش بيتسجل في `spend.jsonl`. التفاصيل في `docs/dev/DESIGN.md` §8.
 
 لتقليل رسايل الإذن، ممكن تسمح لأوامر البلجن في إعداداتك — الحارس بيفضل شغّال وبيرفض اللي لازم يترفض:
 
@@ -107,6 +117,28 @@ export DATAFORSEO_PASSWORD="..."
   briefs/ drafts/ reviews/ exports/
   serp-cache/ runs/ spend.jsonl   (بيكتبهم السكريبت بس)
 ```
+
+## معايير الكتابة (SEO Acuity) واللينكات الداخلية
+
+إعدادين في `niche.md` (فوق في الـ YAML):
+
+```yaml
+writing_standards: seo-acuity   # أو default (لو مش مكتوب = default)
+internal_links: false           # لو مش مكتوب: false مع seo-acuity، و true مع default
+```
+
+- `default`: القواعد العامة وقوالب الفورمات العادية، زي ما كانت.
+- `seo-acuity`: معايير SEO Acuity Content Writing Standards كاملة:
+  - **البريف** بيطلب نوع المقال والتون، و search intent statement، و 3 information gain على الأقل، و originality signal، و 10-15 topic terms و 5-10 audience terms.
+  - **البريف** كمان بيطلب السؤال اللي كل قسم بيجاوبه، وخطة التحويل: العرض، 2-3 soft CTA، الاعتراضات، عنوان الـ hard CTA وكود الزرار.
+  - **الكاتب** بيمشي على `standards/seo-acuity.md` وقوالب `formats/seo-acuity/`، اللي بتخلص بـ hard CTA ← خلاصة ← FAQ ← مصادر.
+  - **المراجعة** بتزود 3 فحوصات:
+    - `standards_structure`: الترتيب والأقسام.
+    - `standards_style`: طول الفقرات، الكلمات الممنوعة، المصطلحات.
+    - `standards_judgment`: 16 معيار بيحكم عليهم المراجِع باقتباس من الدرافت، والسكريبت بيتأكد إن الاقتباس موجود فعلًا.
+- `internal_links: false`: الدرافت ممنوع يبقى فيه لينك داخلي، والبريف مش بيطلب لينكات، و `coverage audit` مش بيعدّ لينكات ناقصة ولا صفحات يتيمة.
+
+`content-agent niche init --writing-standards seo-acuity` بيكتبهم لك، و `niche check` بيوريهم.
 
 ## ملاحظات من أول تشغيل حقيقي
 

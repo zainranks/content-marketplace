@@ -28,6 +28,51 @@ Read `reviews/<page-id>.review.json` first. Its `needs_judgment` lists what the 
    or machine-sounding phrasing. These become warnings.
 5. **Facts** — a claim you know to be wrong or that needs a source the draft does not give.
 
+## Standards judgment (only when `review.json` has a `standards_judgment` check)
+
+The niche follows the SEO Acuity writing standards. Also read the brief's `search_intent_statement`,
+`information_gain_items`, `originality_signal`, `tone` and `conversion.*` (`offer`, `soft_cta_spots`,
+`objections`, `hard_cta_heading`, `cta_button`), and judge **every** criterion below, one entry each.
+
+PRESENCE criteria: `pass: true` needs a quote that shows it; `pass: false` needs only `fix`.
+VIOLATION criteria: `pass: false` needs a quote of the offending text and `fix`; `pass: true` needs nothing.
+
+| id | kind | what it means |
+|----|------|---------------|
+| `intent_match` | violation | the article answers the brief's `search_intent_statement` and nothing off-topic (§2) |
+| `entity_definitions` | presence | key concepts are defined in one "[X] is [Y]" sentence, early (§5.1) |
+| `chunk_self_sufficiency` | violation | a paragraph that cannot be understood alone, or repeats robotically (§5.2) |
+| `one_question_per_section` | violation | a section that answers more than one question (§5.4) |
+| `signpost_headings` | violation | a heading that does not explain itself, lacks the topic term, or is a metaphor (§4) |
+| `answer_first` | violation | a question heading not answered by the first sentence below it (§5.5) |
+| `expert_detail` | presence | every major section has an expert-level, non-generic detail (§5, Depth) |
+| `practitioner_detail` | presence | a common mistake, decision criterion or implementation note (§5, Depth) |
+| `originality_signal` | presence | the brief's `originality_signal` appears in the article (§2) |
+| `information_gain_items` | presence, counted | every `information_gain_items` entry of the brief is in the article: one quote each |
+| `soft_ctas` | presence, counted | 2-3 benefit-led soft mentions of `conversion.offer` in the body, not counting the hard CTA block: at least 2 quotes (§7) |
+| `objections_defused` | presence, counted | every `conversion.objections` entry is answered in the body or FAQ, wherever its `answered_in` suggested: one quote each (§7) |
+| `hard_cta_heading` | violation | the hard CTA heading is not a command verb naming the value (§7) |
+| `single_tone` | violation | a shift from the brief's `tone`, or a second language (§1.3, §8) |
+| `no_fake_proof` | violation | invented urgency, scarcity, reviews, testimonials or numbers (§1.1) |
+| `no_hype` | violation | hype, filler or figurative language, such as رحلة or عالم as metaphors (§9) |
+
+The § numbers point to the plugin's rules file, `skills/write-content/references/standards/seo-acuity.md`;
+read it before judging. Its §10 is the writer's checklist.
+Counted criteria take `evidence` as a list: one distinct exact quote per item, each in the draft;
+a quote the scripts cannot find does not count.
+Add the block to the same file:
+
+```json
+"standards": {"criteria": [
+  {"id": "entity_definitions", "pass": true, "evidence": "exact quote from the draft"},
+  {"id": "soft_ctas", "pass": true, "evidence": ["exact quote 1", "exact quote 2"]},
+  {"id": "one_question_per_section", "pass": false, "evidence": "exact quote", "fix": "what to change"}
+]}
+```
+
+Every id must appear exactly once; a missing id keeps the check open, and a `pass: false` without
+`fix` is refused.
+
 ## Evidence
 
 Every judgment that says something is present or wrong carries `evidence`: an exact quote copied

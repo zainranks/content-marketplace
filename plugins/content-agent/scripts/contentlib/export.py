@@ -78,9 +78,27 @@ def _check_url(url: str) -> str:
 
 def _domain_warning(niche: Niche, url: str) -> str | None:
     live, expected = registered_domain(host_of(url)), registered_domain(niche.domain)
-    if live == expected:
+    if not expected or live == expected:
         return None
-    return f"The URL's domain ({live}) differs from the niche domain ({expected}). Check it is the right site."
+    return f"The URL's domain ({live}) differs from the niche domain ({expected})."
+
+
+def _check_domain(niche: Niche, url: str, other_domain: bool) -> str | None:
+    """The domain warning, or a refusal when the person did not say the other domain is right."""
+    warning = _domain_warning(niche, url)
+    if warning and not other_domain:
+        raise UserFixableError(f"{warning} Nothing was saved. If that site is right, run it again with --other-domain.")
+    return warning
+
+
+def _record_url(data: dict, page_id: str, url: str, by: str) -> tuple[dict, str | None]:
+    """The map with the page published at `url`; a page already published gets its URL corrected."""
+    page = _page_or_fail(data, page_id)
+    if page["status"] != "published":
+        return mapio.set_status(data, page_id, "published", by=by, url=url), None
+    old_url = page.get("url")
+    noted = mapio.add_note(data, page_id, by=by, note=f"url corrected from {old_url}")
+    return mapio.update_page(noted, page_id, {"url": url}), old_url
 
 
 def _dependants(niche: Niche, data: dict, page_id: str) -> list[str]:
@@ -96,16 +114,21 @@ def _dependants(niche: Niche, data: dict, page_id: str) -> list[str]:
     return sorted(found)
 
 
-def publish(niche: Niche, page_id: str, url: str, by: str) -> dict:
-    """Record the live URL (status published), then re-export this page and every exported page linking to it."""
+def publish(niche: Niche, page_id: str, url: str, by: str, other_domain: bool = False) -> dict:
+    """Record the live URL (status published), then re-export this page and every exported page linking to it.
+
+    Publishing a page that is already published corrects its URL. A URL on another domain than the
+    niche's is refused unless `other_domain` says the person checked it.
+    """
     live_url = _check_url(url)
+    warning = _check_domain(niche, live_url, other_domain)
     data = mapio.load_map(niche.paths.topical_map)
     _page_or_fail(data, page_id)
     _read_draft(niche, page_id)
-    published = mapio.set_status(data, page_id, "published", by=by, url=live_url)
+    published, corrected_from = _record_url(data, page_id, live_url, by)
     mapio.save_map(niche.paths.topical_map, published, known_types=niche.known_types)
     reexported = [page_id, *_dependants(niche, published, page_id)]
     for exported_id in reexported:
         export_page(niche, exported_id)
     return {"page_id": page_id, "url": live_url, "reexported": reexported,
-            "warning": _domain_warning(niche, live_url)}
+            "warning": warning, "corrected_from": corrected_from}

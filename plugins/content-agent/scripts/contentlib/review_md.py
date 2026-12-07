@@ -1,23 +1,17 @@
 """Render `reviews/<id>.review.md`: the Arabic report the writer and the editor read."""
 from __future__ import annotations
 
-from contentlib.checkresult import FAIL, NEEDS_JUDGMENT, PASS, WARN
+from contentlib.checkresult import FAIL, NEEDS_JUDGMENT, PASS, WARN, score_text
 
 STATUS_AR = {PASS: "نجح", FAIL: "فشل", WARN: "تحذير", NEEDS_JUDGMENT: "يحتاج حكم المراجِع"}
 VERDICT_AR = {"pending": "قيد المراجعة", "pass": "نجح", "revise": "يحتاج تعديل", "escalate": "يحوَّل لإنسان"}
-PERCENT = 100
-
-
-def _percent(value: float | None) -> str:
-    return "-" if value is None else f"{value * PERCENT:.1f}%"
-
 
 def _table(checks: list[dict]) -> list[str]:
     lines = ["| الفحص | النتيجة | الدرجة | الحد |", "| --- | --- | --- | --- |"]
     for check in checks:
         lines.append(
             f"| {check['label']} | {STATUS_AR.get(check['status'], check['status'])} | "
-            f"{_percent(check['score'])} | {_percent(check['threshold'])} |"
+            f"{score_text(check['id'], check['score'])} | {score_text(check['id'], check['threshold'])} |"
         )
     return lines
 

@@ -67,7 +67,7 @@ def _stale_live(niche: Niche, data: dict | None, today: str, open_ids: tuple[str
     """Published / written pages whose SERP reading is too old, apart from those a person must answer first."""
     if data is None:
         return 0
-    live = {page["id"] for page in coverage.recheck_candidates(data)} - set(open_ids)
+    live = {page["id"] for page in coverage.recheck_candidates(data, today, min_age_days=0)} - set(open_ids)
     return sum(1 for stale in coverage.stale_classifications(niche, data, today) if stale["id"] in live)
 
 

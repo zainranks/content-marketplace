@@ -1,7 +1,7 @@
 import pytest
 from support import FakeDfs, make_niche
 
-from contentlib import ideas, validate_report
+from contentlib import costs, ideas, validate_report
 from contentlib.errors import ApprovalRequired, UserFixableError
 from contentlib.fetcher import Fetcher
 from contentlib.store import read_csv, write_csv
@@ -41,6 +41,12 @@ def test_each_new_seed_costs_two_requests(tmp_path):
     niche, fetcher, _ = setup(tmp_path, seed_rows("a", "b", "c"))
     plan = ideas.estimate(niche, fetcher, ideas.seeds(niche), per_seed=40)
     assert plan.requests == 6 and plan.usd > 0
+
+
+def test_the_estimate_says_how_many_seeds_are_already_cached():
+    plan = costs.estimate_ideas(3, 40, total_seeds=4)
+    assert plan.detail == "3 of 4 seed keyword(s) not in the cache yet, up to 40 ideas from each source"
+    assert costs.estimate_ideas(2, 40).detail.startswith("2 seed keyword(s) not in the cache yet")
 
 
 def test_a_run_above_the_request_limit_waits_for_the_person(tmp_path):

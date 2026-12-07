@@ -7,23 +7,17 @@ from __future__ import annotations
 import argparse
 
 from contentlib import review
-from contentlib.checkresult import FAIL, NEEDS_JUDGMENT
+from contentlib.checkresult import FAIL, NEEDS_JUDGMENT, score_text
 from contentlib.cli.common import emit, emit_json, niche_from_args
 from contentlib.niche import Niche
-
-PERCENT = 100
-
-
-def _percent(value: float | None) -> str:
-    return "-" if value is None else f"{value * PERCENT:.0f}%"
 
 
 def _print_review(result: dict, niche: Niche) -> None:
     limit = niche.thresholds.max_review_rounds
     emit(f"Review of {result['page_id']}: round {result['round']} of {limit}, verdict: {result['verdict']}")
     for check in result["checks"]:
-        emit(f"  {check['id']:<24} {check['status']:<15} score {_percent(check['score']):>5} "
-             f"threshold {_percent(check['threshold']):>5}")
+        emit(f"  {check['id']:<24} {check['status']:<15} score {score_text(check['id'], check['score']):>5} "
+             f"threshold {score_text(check['id'], check['threshold']):>5}")
     open_checks = [c for c in result["checks"] if c["status"] in (FAIL, NEEDS_JUDGMENT)]
     for check in open_checks:
         for item in check["missing"] or check["details"]:
@@ -73,7 +67,8 @@ def _score(args: argparse.Namespace) -> int:
         emit_json(report)
         return 0
     emit(f"Semantic coverage of {args.page}: {report['covered']}/{report['total']} "
-         f"({_percent(report['score'])}, threshold {_percent(report['threshold'])}): {report['status']}")
+         f"({score_text('semantic_coverage', report['score'])}, "
+         f"threshold {score_text('semantic_coverage', report['threshold'])}): {report['status']}")
     for item in report["missing"]:
         emit(f"  - missing {item}")
     for item in report["needs_judgment"]:
