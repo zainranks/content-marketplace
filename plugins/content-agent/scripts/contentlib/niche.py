@@ -126,6 +126,9 @@ class NichePaths:
     def brief_data(self, page_id: str) -> Path:
         return self.briefs / f"{checked_page_id(page_id)}.data.json"
 
+    def fanout_json(self, page_id: str) -> Path:
+        return self.briefs / f"{checked_page_id(page_id)}.fanout.json"
+
     def draft(self, page_id: str) -> Path:
         return self.drafts / f"{checked_page_id(page_id)}.md"
 

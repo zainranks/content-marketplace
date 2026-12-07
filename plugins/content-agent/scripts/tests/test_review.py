@@ -522,3 +522,41 @@ def test_a_strict_format_does_not_get_the_answer_first_check(niche):
     ids = [c["id"] for c in review.run_review(niche, PAGE_ID)["checks"]]
     assert "answer_first" not in ids
     assert not {"lead_density", "sentence_length", "fact_density", "structure"} & set(ids)
+
+
+# ------------------------------------------------------------------ fan-out
+
+FANOUT = [
+    {"id": f"fo{n}", "type": "temporal", "query": f"سؤال {n}", "terms": [term]}
+    for n, term in enumerate(["قبل النوم", "عذاب القبر", "نزول السورة", "غائب أول", "غائب ثان"], start=1)
+]
+
+
+def fanout_brief(*extra: dict) -> dict:
+    found = brief()
+    found["must_cover"] = {**found["must_cover"], "fanout": [*FANOUT, *extra]}
+    return found
+
+
+def test_without_fanout_in_the_brief_no_fanout_check_is_emitted(niche):
+    assert all(c["id"] != "fanout_coverage" for c in review.run_review(niche, PAGE_ID)["checks"])
+
+
+def test_fanout_coverage_fails_below_threshold_and_ids_need_judgment(niche):
+    setup_page(niche, brief_data=fanout_brief())
+    result = review.run_review(niche, PAGE_ID)
+    fan = check_of(result, "fanout_coverage")
+    assert fan["status"] == "fail" and fan["score"] == 0.6 and len(fan["missing"]) == 2
+    assert {"id": "fo4", "kind": "fanout", "label": "سؤال 4"} in result["needs_judgment"]
+    assert check_of(result, "semantic_coverage")["status"] == "pass"  # fan-out is outside the ratio
+
+
+def test_a_verified_judgment_covers_fanout_items_on_finalize(niche):
+    setup_page(niche, brief_data=fanout_brief())
+    review.run_review(niche, PAGE_ID)
+    judge(niche, items=[{"id": "fo4", "covered": True, "evidence": QUOTE}])
+    result = review.finalize_review(niche, PAGE_ID)
+    fan = check_of(result, "fanout_coverage")
+    assert fan["score"] == 0.8 and fan["status"] == "pass"
+    assert "fo4" in result["judgments"]["accepted"]
+    assert check_of(result, "semantic_coverage")["status"] == "pass"

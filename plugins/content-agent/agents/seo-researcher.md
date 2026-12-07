@@ -20,8 +20,8 @@ If the niche folder or the task is missing, return at once and say what you need
 
 - Run the command line plainly: `content-agent --niche "<folder>" <command> ...`. If the shell
   does not find `content-agent`, your caller gives you the full path of the launcher; use it.
-- Read results with `--json`. Read files with Read, Grep, Glob, `cat` or `jq`. You write no file:
-  every change goes through a command.
+- Read results with `--json`. Read files with Read, Grep, Glob, `cat` or `jq`. You write no file
+  except `briefs/<page-id>.fanout.json` (see below): every other change goes through a command.
 - Never add `--approve-cost` unless your caller quotes the person's yes to that estimate. Without
   it, a run above the limit stops with exit code 3: return the estimate to your caller.
 - Never run `approve`, `publish`, `map set-status`, `brief reclassify`, `brief keep` or
@@ -52,7 +52,14 @@ If the niche folder or the task is missing, return at once and say what you need
 2. If `classification_check.needs_human` is true, stop: the SERP of the page changed type or format.
    Return what changed (`previous`, `current`) and the two commands the person chooses between:
    `brief reclassify <page-id> --by "<name>"` or `brief keep <page-id> --by "<name>"`.
-3. Otherwise return a summary of `briefs/<page-id>.data.json`: the format and its sections, the
+3. Otherwise write `briefs/<page-id>.fanout.json` (with a shell heredoc, `cat > ... <<'EOF'`; you have no
+   Write tool): the sub-queries an AI answer (ChatGPT, AI Overviews)
+   would expand the main keyword into, `{"main_keyword": "<keyword>", "items": [{"type": "<type>", "query": "<query>"}]}`,
+   one item per type where it makes sense, 8 at most, in the page's language. Types: `reformulation`,
+   `entity-expansion`, `comparative`, `temporal`, `intent-shifted`, `attribute`, `local` (only when the
+   niche has a location angle), `follow-up`. Do not repeat a PAA question from data.json. The brief then
+   lists every query under `must_cover.fanout`.
+4. Return a summary of `briefs/<page-id>.data.json`: the format and its sections, the
    suggested length, the shared headings (with page counts), the frequent terms, the questions, the
    snippet target, the links the map plans, and every warning.
 

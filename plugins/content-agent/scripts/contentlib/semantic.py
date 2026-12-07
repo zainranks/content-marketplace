@@ -1,6 +1,6 @@
 """Semantic coverage of the brief's Must Cover list and the selected PAA questions.
 
-The script only trusts an exact phrase match. Sub-topics and questions it could not match are
+The script only trusts an exact phrase match. Sub-topics, questions and fan-out queries it could not match are
 handed to the reviewer (`needs_judgment`), who may confirm a paraphrase with a quote; `finalize`
 passes those confirmed ids back in as `accepted`. Entities are script-only.
 """
@@ -14,13 +14,14 @@ from contentlib.config import Thresholds
 from contentlib.mdparse import Draft
 
 PAA_THRESHOLD = 1.0
-JUDGEABLE_KINDS = ("subtopic", "question")
+FANOUT = "fanout"
+JUDGEABLE_KINDS = ("subtopic", "question", FANOUT)
 
 
 @dataclass(frozen=True)
 class Item:
     id: str
-    kind: str  # subtopic | entity | question
+    kind: str  # subtopic | entity | question | fanout (counted by fanout.coverage_check only)
     label: str
     terms: tuple[str, ...]
 
@@ -31,7 +32,14 @@ def must_cover_items(brief: dict) -> list[Item]:
     items += [_term_item(raw, "entity") for raw in cover.get("entities") or []]
     items += [Item(str(raw["id"]), "question", str(raw["text"]), (str(raw["text"]),))
               for raw in cover.get("questions") or []]
+    items += [_term_item({**raw, "label": raw.get("query")}, FANOUT) for raw in cover.get("fanout") or []
+              if not raw.get("skipped")]
     return items
+
+
+def scored_items(brief: dict) -> list[Item]:
+    """The items of the semantic coverage ratio: fan-out queries have their own check."""
+    return [item for item in must_cover_items(brief) if item.kind != FANOUT]
 
 
 def _term_item(raw: dict, kind: str) -> Item:
@@ -53,12 +61,12 @@ def is_covered(item: Item, draft: Draft, accepted: frozenset[str]) -> bool:
 def semantic_coverage(draft: Draft, brief: dict, thresholds: Thresholds,
                       accepted: frozenset[str] = frozenset()) -> tuple[dict, list[dict]]:
     """The coverage check plus the sub-topics and questions that still need a reviewer's judgment."""
-    items = must_cover_items(brief)
+    items = scored_items(brief)
     covered = [item for item in items if is_covered(item, draft, accepted)]
     missing = [item for item in items if item not in covered]
     pending = [
         {"id": item.id, "kind": item.kind, "label": item.label}
-        for item in items
+        for item in must_cover_items(brief)
         if item.kind in JUDGEABLE_KINDS and not matched_by_script(item, draft) and item.id not in accepted
     ]
     score = ratio(len(covered), len(items))
@@ -86,7 +94,7 @@ def coverage_report(draft: Draft, brief: dict, thresholds: Thresholds,
                     accepted: frozenset[str] = frozenset()) -> dict:
     """Coverage numbers for the `review score` command (no gate, no files written)."""
     check, pending = semantic_coverage(draft, brief, thresholds, accepted)
-    total = len(must_cover_items(brief))
+    total = len(scored_items(brief))
     return {
         "page_id": brief.get("page_id"),
         "score": check["score"],

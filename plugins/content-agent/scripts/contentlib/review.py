@@ -16,6 +16,7 @@ from contentlib import (
     answer_first,
     brief_standards,
     checks,
+    fanout,
     gates,
     judgments,
     mapio,
@@ -51,6 +52,10 @@ STANDARDS_CHECK = standards_judgments.CHECK_ID
 
 def _has_standards(review: dict) -> bool:
     return any(check["id"] == STANDARDS_CHECK for check in review["checks"])
+
+
+def _has_fanout(review: dict) -> bool:
+    return any(check["id"] == "fanout_coverage" for check in review["checks"])
 
 
 FACTCHECK_TEMPLATE = (
@@ -171,6 +176,8 @@ def _run_checks(niche: Niche, draft: Draft, markdown: str, brief: dict, spec: Fo
     if not spec.strict:
         results.append(answer_first.check(draft, brief))
         results += aio_checks.run(draft, niche.language_code, niche.thresholds)
+        if fanout.has_items(brief):
+            results.append(fanout.coverage_check(draft, brief, frozenset(), niche.thresholds))
     if ws.is_seo_acuity(niche):
         results += standards_checks.run(niche, draft, brief)
     return results
@@ -268,8 +275,9 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
     coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds, found.accepted)
     base_fact = next(c for c in review["checks"] if c["id"] == "fact_check")
     standards = [standards_judgments.build_check(data, draft, brief)] if _has_standards(review) else []
+    fan = [fanout.coverage_check(draft, brief, found.accepted, niche.thresholds)] if _has_fanout(review) else []
     updated = _replace(
-        review["checks"], coverage, semantic.paa_questions(draft, brief, found.accepted),
+        review["checks"], coverage, semantic.paa_questions(draft, brief, found.accepted), *fan,
         judgments.niche_rules_check(found), judgments.information_gain_check(found),
         judgments.merged_fact_check(base_fact, found, draft), *standards,
     )

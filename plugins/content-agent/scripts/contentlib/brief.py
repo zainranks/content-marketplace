@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from contentlib import brief_recheck, brief_render, brief_standards, mapio, store
+from contentlib import brief_recheck, brief_render, brief_standards, fanout, mapio, store
 from contentlib import writing_standards as ws
 from contentlib.config import META_DESCRIPTION_MAX_CHARS, META_TITLE_MAX_CHARS
 from contentlib.errors import UserFixableError
@@ -152,7 +152,46 @@ def _cover_item_problems(kind: str, items: list, seen: set[str]) -> list[str]:
     return problems
 
 
-def _must_cover_problems(brief: dict) -> list[str]:
+def _fanout_entry_problems(number: int, raw: object, seen: set[str]) -> list[str]:
+    if not isinstance(raw, dict):
+        return [f"must_cover fanout {number} must be an object."]
+    item_id = _text(raw, "id")
+    name = f"'{item_id}'" if item_id else str(number)
+    problems = []
+    if not item_id:
+        problems.append(f"must_cover fanout {number} has no id.")
+    elif item_id in seen:
+        problems.append(f"duplicate id '{item_id}' in must_cover: every id must be unique.")
+    seen.add(item_id)
+    if raw.get("type") not in fanout.FANOUT_TYPES:
+        problems.append(f"fanout {name}: type must be one of {', '.join(fanout.FANOUT_TYPES)}.")
+    if not _text(raw, "query"):
+        problems.append(f"fanout {name} has no query.")
+    if "skipped" in raw and not _text(raw, "skipped"):
+        problems.append(f"fanout {name}: skipped must say why (a short reason), or remove it.")
+    elif not _text(raw, "skipped") and not [t for t in _items(raw.get("terms")) if isinstance(t, str) and t.strip()]:
+        problems.append(f"fanout {name} needs a non-empty terms list: the review matches by terms "
+                        "(or set \"skipped\": \"reason\" to leave it out).")
+    return problems
+
+
+def _fanout_problems(niche: Niche, page_id: str, cover: dict, seen: set[str]) -> list[str]:
+    entries = cover.get("fanout")
+    if "fanout" in cover and not isinstance(entries, list):
+        return ["must_cover.fanout must be a list."]
+    problems = [p for n, raw in enumerate(_items(entries), start=1) for p in _fanout_entry_problems(n, raw, seen)]
+    try:
+        planned = fanout.load(niche, page_id)
+    except UserFixableError as exc:
+        return [*problems, str(exc)]
+    have = {normalize_text(_text(e, "query")) for e in _items(entries) if isinstance(e, dict)}
+    return [*problems, *[
+        f"fanout query '{item['query']}' ({item['type']}) from briefs/{page_id}.fanout.json has no entry in "
+        "must_cover.fanout: add {id, type, query, terms}, or \"skipped\": \"reason\"."
+        for item in planned if normalize_text(item["query"]) not in have]]
+
+
+def _must_cover_problems(brief: dict, niche: Niche, page_id: str) -> list[str]:
     cover = brief.get("must_cover")
     if not isinstance(cover, dict):
         return ["must_cover is missing: add subtopics, entities and questions."]
@@ -161,6 +200,7 @@ def _must_cover_problems(brief: dict) -> list[str]:
         if key in cover and not isinstance(cover[key], list):
             problems.append(f"must_cover.{key} must be a list.")
         problems += _cover_item_problems(kind, _items(cover.get(key)), seen)
+    problems += _fanout_problems(niche, page_id, cover, seen)
     if not _items(cover.get("subtopics")):
         problems.append("must_cover has no sub-topic: add at least one (from the competitors' shared headings).")
     return problems
@@ -256,7 +296,7 @@ def check(niche: Niche, page_id: str) -> dict:
     format_problems, spec = _format_problems(found, page, niche)
     data = _read_data(niche, page_id)
     problems = [*_basic_problems(found, page, page_id), *_classification_problems(found, page), *format_problems,
-                *_scalar_problems(found), *_outline_problems(found, spec), *_must_cover_problems(found),
+                *_scalar_problems(found), *_outline_problems(found, spec), *_must_cover_problems(found, niche, page_id),
                 *_link_problems(found, page, mapio.page_ids(map_data), niche.internal_links),
                 *_standards_problems(niche, found, spec),
                 *brief_recheck.warnings_for((data or {}).get("classification_check") or {}, page_id)]

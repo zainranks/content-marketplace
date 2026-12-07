@@ -170,3 +170,57 @@ def test_malformed_parts_never_crash_the_check(niche):
                internal_links=[5], target_length=None, classification="x", secondary_keywords="a")
     result = check(niche, doc)
     assert result["ok"] is False and len(result["problems"]) >= 4
+
+
+# ------------------------------------------------------------------ fan-out
+
+FANOUT_ENTRY = {"id": "fo1", "type": "temporal", "query": "سورة الملك في رمضان", "terms": ["في رمضان"]}
+
+
+def with_fanout(*entries: dict) -> dict:
+    doc = copy.deepcopy(valid_brief())
+    doc["must_cover"]["fanout"] = list(entries)
+    return doc
+
+
+def write_fanout(niche, *queries: str) -> None:
+    write_json(niche.paths.fanout_json(PAGE_ID),
+               {"main_keyword": "x", "items": [{"type": "temporal", "query": q} for q in queries]})
+
+
+def test_a_brief_with_a_valid_fanout_entry_passes(niche):
+    write_fanout(niche, FANOUT_ENTRY["query"])
+    assert check(niche, with_fanout(FANOUT_ENTRY))["problems"] == []
+
+
+def test_a_fanout_query_missing_from_the_brief_is_an_error(niche):
+    write_fanout(niche, FANOUT_ENTRY["query"], "سورة الملك للأطفال")
+    problems = check(niche, with_fanout(FANOUT_ENTRY))["problems"]
+    assert len(problems) == 1 and has(problems, "سورة الملك للأطفال", "must_cover.fanout")
+
+
+def test_a_skipped_entry_counts_as_present_but_needs_a_reason(niche):
+    write_fanout(niche, FANOUT_ENTRY["query"])
+    skipped = {"id": "fo1", "type": "local", "query": FANOUT_ENTRY["query"], "skipped": "no location angle"}
+    assert check(niche, with_fanout(skipped))["problems"] == []
+    assert has(check(niche, with_fanout({**skipped, "skipped": " "}))["problems"], "skipped must say why")
+
+
+def test_fanout_entry_shape_problems_name_the_field(niche):
+    doc = with_fanout({"id": "fo1", "type": "weird", "query": "", "terms": []}, {"id": "st1", "type": "local",
+                      "query": "q", "terms": ["q"]}, "x")
+    problems = check(niche, doc)["problems"]
+    assert has(problems, "fanout 'fo1'", "type") and has(problems, "no query") and has(problems, "terms")
+    assert has(problems, "duplicate id 'st1'") and has(problems, "fanout 3 must be an object")
+
+
+def test_fanout_must_be_a_list_and_a_bad_fanout_file_is_a_problem(niche):
+    doc = copy.deepcopy(valid_brief())
+    doc["must_cover"]["fanout"] = {"a": 1}
+    assert has(check(niche, doc)["problems"], "must_cover.fanout must be a list")
+    write_json(niche.paths.fanout_json(PAGE_ID), {"items": [{"type": "nope", "query": "q"}]})
+    assert has(check(niche, valid_brief())["problems"], "fanout.json", "type")
+
+
+def test_an_old_brief_without_fanout_still_passes(niche):
+    assert check(niche, valid_brief())["problems"] == []

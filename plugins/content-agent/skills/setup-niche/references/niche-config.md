@@ -80,6 +80,7 @@ to `supported_types` when the site builds it.
 |-----|---------|---------|
 | `min_search_volume` | 10 | below it a keyword is `drop (no volume)` |
 | `semantic_coverage` | 0.85 | share of Must Cover items a draft must cover |
+| `fanout_coverage` | 0.8 | share of the brief's fan-out queries a draft must cover (non-strict formats; skipped queries do not count) |
 | `min_shared_urls` | 4 | top-10 URLs two keywords must share to become one page |
 | `type_dominance_share` | 0.60 | weighted share that makes one page type clear |
 | `two_type_mixed_share` | 0.80 | share of the top two types that makes a SERP `mixed_two` rather than `mixed` |

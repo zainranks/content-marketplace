@@ -24,7 +24,7 @@ Build it from three inputs, never from memory:
 | `audience` | string | who reads this page | niche.md `## الجمهور`, sharpened by the interview |
 | `information_gain` | string | at least 6 words: what this page gives that the ranking pages do not | the interview |
 | `outline` | list | items `{"level": 2 or 3, "text": "...", "section": "<section id>", "notes": "..."}`; every required body section of the format has an item; at least the format's minimum H2 count | data.json `format.sections`, `common_headings` |
-| `must_cover` | object | `subtopics`, `entities`, `questions` (below); ids unique across all three; at least one subtopic | data.json `common_headings`, `terms`, `questions` |
+| `must_cover` | object | `subtopics`, `entities`, `questions`, `fanout` (below); ids unique across all of them; at least one subtopic | data.json `common_headings`, `terms`, `questions` |
 | `internal_links` | list | (when the niche has internal links on) items `{"target": "<page-id>", "anchor_hint": "..."}`; every page of the map's `links_to` is there; targets are map pages; never the page itself | data.json `links.links_to` |
 
 `must_cover` items:
@@ -38,6 +38,15 @@ Build it from three inputs, never from memory:
 ```
 
 `terms` are the exact words the review looks for in the draft: put the word and its common spellings.
+
+`must_cover.fanout` (optional): the sub-queries an AI answer expands the main keyword into. When
+`briefs/<page-id>.fanout.json` exists (the seo-researcher writes it after `brief data`), every query in
+it must have an entry here, or `brief check` fails. Each entry is
+`{"id": "fo1", "type": "<reformulation | entity-expansion | comparative | temporal | intent-shifted | attribute | local | follow-up>", "query": "...", "terms": ["..."]}`.
+An entry may carry `"skipped": "reason"` (for example a `local` query for a niche with no location angle):
+it is then left out of the check. The review judges these entries like sub-topics (same `items` array in
+judgments.json) and the `fanout_coverage` check (formats that are not strict only) needs the share covered
+to reach the `fanout_coverage` threshold; they do not count in `semantic_coverage`.
 The review counts a subtopic or an entity as covered when one of its terms appears; a subtopic or a
 question can also be accepted by the reviewer with a quote from the draft. Entities are counted by
 the script only, so their terms must be the words a good article really uses.

@@ -66,6 +66,14 @@ def _cover(items: list[dict], with_terms: bool) -> str:
     return _bullets(lines)
 
 
+def _fanout(items: list[dict]) -> str:
+    lines = []
+    for item in items:
+        skipped = f" — skipped: {_one_line(item['skipped'])}" if item.get("skipped") else ""
+        lines.append(f"`{item['id']}` [{item.get('type')}] {_one_line(item.get('query'))}{skipped}")
+    return _bullets(lines)
+
+
 def _links(brief: dict, enabled: bool = True) -> str:
     if not enabled:
         return "Internal links: off (this niche has internal_links: false). لا لينكات داخلية في المقال."
@@ -133,7 +141,7 @@ def _values(brief: dict, data: dict | None, context: dict, digest: str) -> dict[
         "audience": _one_line(brief.get("audience")), "information_gain": _one_line(brief.get("information_gain")),
         "cta": _cta(brief, context), "outline": _outline(brief),
         "subtopics": _cover(cover.get("subtopics") or [], True), "entities": _cover(cover.get("entities") or [], True),
-        "questions": _cover(cover.get("questions") or [], False),
+        "questions": _cover(cover.get("questions") or [], False), "fanout": _fanout(cover.get("fanout") or []),
         "internal_links": _links(brief, context.get("internal_links", True)),
         "sources": _bullets([_one_line(s) for s in brief.get("sources") or []]),
         "forbidden": _bullets([_one_line(s) for s in brief.get("forbidden") or []]),

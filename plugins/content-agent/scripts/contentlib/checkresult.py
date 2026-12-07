@@ -16,6 +16,7 @@ LABELS = {
     "over_optimization": "حشو الكيوورد",
     "length": "الطول",
     "meta": "الميتا",
+    "fanout_coverage": "تغطية أسئلة الـ Fan-out",
     "answer_first": "الإجابة أولًا في المقدمة",
     "lead_density": "بداية كل H2 بإجابة قصيرة",
     "sentence_length": "طول الجمل",

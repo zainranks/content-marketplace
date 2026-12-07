@@ -34,7 +34,7 @@ MAX_APPROVAL_REQUESTS = 50  # plan §9: above this many requests a person approv
 REQUEST_LIMIT_FIELD = "approval_request_threshold"
 
 _SHARE_FIELDS = (
-    "semantic_coverage", "type_dominance_share", "two_type_mixed_share",
+    "semantic_coverage", "fanout_coverage", "type_dominance_share", "two_type_mixed_share",
     "format_dominance_share", "max_unknown_share", "keyword_density_max", "lead_density_min",
 )
 _FLOAT_FIELDS = ("fact_density_min",)  # decimals that may exceed 1 (facts per 100 words)
@@ -44,6 +44,7 @@ _FLOAT_FIELDS = ("fact_density_min",)  # decimals that may exceed 1 (facts per 1
 class Thresholds:
     min_search_volume: int = 10
     semantic_coverage: float = 0.85
+    fanout_coverage: float = 0.8
     min_shared_urls: int = 4
     type_dominance_share: float = 0.60
     two_type_mixed_share: float = 0.80

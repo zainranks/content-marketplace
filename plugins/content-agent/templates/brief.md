@@ -27,6 +27,9 @@
 ### أسئلة PAA المختارة
 {{questions}}
 
+### أسئلة الـ Fan-out
+{{fanout}}
+
 ## لينكات داخلية مطلوبة
 {{internal_links}}
 
