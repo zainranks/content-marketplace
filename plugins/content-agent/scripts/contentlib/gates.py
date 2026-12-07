@@ -10,12 +10,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 from contentlib.errors import GateNotApproved, UserFixableError
-from contentlib.niche import Niche, NichePaths
+from contentlib.niche import Niche, NichePaths, checked_page_id
 from contentlib.store import content_digest, now_iso, read_json, write_json
 
 FILE_GATES = ("validation", "map", "gap")
 BRIEF_PREFIX = "brief:"
 TEMPLATE_PREFIX = "template:"
+INTERVIEW_PREFIX = "interview:"
+ALL_PENDING = "all-pending"  # `interview:all-pending` is a request to approve several pages, never a gate
+ANSWERS_SUFFIX = ".answers.json"
 # files besides the decision file that a gate's follow-up reads: an approval records their digests so a
 # script that builds on the approval can tell the inputs changed afterwards (`inputs_changed`)
 VALIDATION_INPUTS = {"imports/mastersheet.json": lambda paths: paths.import_json,
@@ -44,8 +47,13 @@ def gate_file(paths: NichePaths, gate: str) -> Path:
         return paths.brief_json(gate[len(BRIEF_PREFIX):])
     if gate.startswith(TEMPLATE_PREFIX) and gate[len(TEMPLATE_PREFIX):]:
         return paths.template(gate[len(TEMPLATE_PREFIX):])
+    if gate == f"{INTERVIEW_PREFIX}{ALL_PENDING}":
+        raise UserFixableError(f"'{gate}' is not one gate: it approves every page with pending answers, one by one")
+    if gate.startswith(INTERVIEW_PREFIX) and gate[len(INTERVIEW_PREFIX):]:
+        return paths.answers(gate[len(INTERVIEW_PREFIX):])
     raise UserFixableError(
-        f"Unknown gate '{gate}'. Use one of: {', '.join(FILE_GATES)}, brief:<page-id> or template:<name>"
+        f"Unknown gate '{gate}'. Use one of: {', '.join(FILE_GATES)}, brief:<page-id>, interview:<page-id> "
+        f"(or interview:{ALL_PENDING}) or template:<name>"
     )
 
 
@@ -120,6 +128,20 @@ def all_approvals(paths: NichePaths) -> dict:
     """Current state of every gate: the valid record, or None."""
     state: dict[str, dict | None] = {gate: approval(paths, gate) for gate in FILE_GATES}
     for gate in _records(paths):
-        if gate.startswith((BRIEF_PREFIX, TEMPLATE_PREFIX)):
+        if gate.startswith((BRIEF_PREFIX, TEMPLATE_PREFIX, INTERVIEW_PREFIX)):
             state[gate] = approval(paths, gate)
     return state
+
+
+def pending_interviews(paths: NichePaths) -> list[str]:
+    """Page ids that have an answers file and no valid `interview:` approval, sorted."""
+    found = (name[:-len(ANSWERS_SUFFIX)] for name in sorted(p.name for p in paths.briefs.glob(f"*{ANSWERS_SUFFIX}")))
+    return [page for page in found if _is_page_id(page) and approval(paths, f"{INTERVIEW_PREFIX}{page}") is None]
+
+
+def _is_page_id(name: str) -> bool:
+    try:
+        checked_page_id(name)
+    except UserFixableError:
+        return False
+    return name != ALL_PENDING

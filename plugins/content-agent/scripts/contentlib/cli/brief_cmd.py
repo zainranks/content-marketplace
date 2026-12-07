@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 
-from contentlib import brief, brief_recheck, briefdata, gates, mapio, questions, reading, store
+from contentlib import brief, brief_recheck, briefdata, gates, interview, mapio, questions, reading, store
 from contentlib import taxonomy as tx
 from contentlib.cli import common
 from contentlib.cli.common import emit, emit_json, niche_from_args, warn
@@ -127,6 +127,17 @@ def _render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _finalize(args: argparse.Namespace) -> int:
+    result = interview.finalize(niche_from_args(args), args.page)
+    if args.json:
+        emit_json(result)
+        return 0
+    emit(f"Brief '{args.page}' approved automatically: it matches the answers {result['interview_by']} approved.")
+    emit(f"Rendered {result['brief_md']}; the page is briefed. Next: `content-agent review run {args.page}` "
+         "once the draft is written.")
+    return 0
+
+
 def register(subparsers: argparse._SubParsersAction) -> None:
     group = subparsers.add_parser("brief", help="research, check and render a page brief")
     commands = group.add_subparsers(dest="brief_command", metavar="<action>")
@@ -163,3 +174,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     ask.add_argument("pages", nargs="+", metavar="page", help="page ids from the topical map; `brief data` done")
     ask.add_argument("--json", action="store_true")
     ask.set_defaults(handler=_questions)
+
+    finalize = commands.add_parser("finalize", help="check the brief against the approved interview answers and "
+                                                    "approve it")
+    finalize.add_argument("page")
+    finalize.add_argument("--json", action="store_true")
+    finalize.set_defaults(handler=_finalize)

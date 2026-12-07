@@ -89,3 +89,29 @@ def test_a_validation_approval_without_import_files_has_no_inputs(paths):
     records.parent.mkdir(parents=True)
     records.write_text("{}", encoding="utf-8")
     assert gates.inputs_changed(paths, "validation") == ["runs/validation/records.json"]
+
+
+def test_interview_gate_is_tied_to_the_answers_file(paths):
+    paths.briefs.mkdir()
+    paths.answers("fadl-surah-al-mulk").write_text('{"answers": {}}', encoding="utf-8")
+    gates.approve(paths, "interview:fadl-surah-al-mulk", by="Khaled")
+    assert gates.approval(paths, "interview:fadl-surah-al-mulk") is not None
+    paths.answers("fadl-surah-al-mulk").write_text('{"answers": {"angle": "x"}}', encoding="utf-8")
+    assert gates.approval(paths, "interview:fadl-surah-al-mulk") is None
+    assert "interview:fadl-surah-al-mulk" in gates.all_approvals(paths)
+
+
+def test_all_pending_is_not_a_gate_file(paths):
+    with pytest.raises(UserFixableError, match="all-pending"):
+        gates.gate_file(paths, "interview:all-pending")
+
+
+def test_pending_interviews_are_the_answer_files_without_a_valid_approval(paths):
+    paths.briefs.mkdir()
+    for page in ("b-page", "a-page", "c-page"):
+        paths.answers(page).write_text("{}", encoding="utf-8")
+    paths.brief_json("d-page").write_text("{}", encoding="utf-8")  # a brief alone is not an interview
+    gates.approve(paths, "interview:a-page", by="K")
+    gates.approve(paths, "interview:c-page", by="K")
+    paths.answers("c-page").write_text('{"changed": true}', encoding="utf-8")
+    assert gates.pending_interviews(paths) == ["b-page", "c-page"]

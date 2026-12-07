@@ -7,29 +7,35 @@ from __future__ import annotations
 
 import argparse
 
-from contentlib import gates, mapio
+from contentlib import gates, interview
 from contentlib.cli.common import emit, emit_json, niche_from_args
-from contentlib.niche import Niche
 
-STATUSES_READY_FOR_BRIEF = ("planned", "needs_rewrite")
+gates.register_precheck(interview.GATE, interview.precheck)
+ALL_PENDING_GATE = f"{gates.INTERVIEW_PREFIX}{gates.ALL_PENDING}"
 
 
-def _mark_briefed(niche: Niche, gate: str, by: str) -> None:
-    page_id = gate[len(gates.BRIEF_PREFIX):]
-    data = mapio.load_map(niche.paths.topical_map)
-    page = mapio.find_page(data, page_id)
-    if page is not None and page["status"] in STATUSES_READY_FOR_BRIEF:
-        briefed = mapio.set_status(data, page_id, "briefed", by=by, note="brief approved")
-        mapio.save_map(niche.paths.topical_map, briefed)
+def _approve_all_pending(args: argparse.Namespace) -> int:
+    approved = interview.approve_all_pending(niche_from_args(args), args.by, args.note or "")
+    if not approved:
+        emit("No pending interview answers: every page with an answers file is already approved.")
+        return 0
+    emit(f"Approved the answers of {len(approved)} page(s) by {args.by.strip()}: {', '.join(approved)}")
+    return 0
 
 
 def _approve(args: argparse.Namespace) -> int:
+    if args.gate == ALL_PENDING_GATE:
+        return _approve_all_pending(args)
     niche = niche_from_args(args)
     gates.gate_file(niche.paths, args.gate)
     gates.run_precheck(niche, args.gate)
-    record = gates.approve(niche.paths, args.gate, by=args.by, note=args.note or "")
-    if args.gate.startswith(gates.BRIEF_PREFIX) and niche.paths.topical_map.exists():
-        _mark_briefed(niche, args.gate, record["by"])
+    if args.gate.startswith(gates.INTERVIEW_PREFIX):
+        record = interview.approve_interview(niche, args.gate[len(gates.INTERVIEW_PREFIX):], args.by,
+                                             args.note or "")
+    else:
+        record = gates.approve(niche.paths, args.gate, by=args.by, note=args.note or "")
+    if args.gate.startswith(gates.BRIEF_PREFIX):
+        interview.mark_briefed(niche, args.gate[len(gates.BRIEF_PREFIX):], record["by"])
     emit(f"Approved '{args.gate}' by {record['by']} at {record['at']} ({record['file']})")
     return 0
 
@@ -46,7 +52,8 @@ def _gates(args: argparse.Namespace) -> int:
 
 def register(subparsers: argparse._SubParsersAction) -> None:
     approve = subparsers.add_parser("approve", help="record a human approval for a gate")
-    approve.add_argument("gate", help="validation | map | gap | brief:<page-id> | template:<name>")
+    approve.add_argument("gate", help="validation | map | gap | brief:<page-id> | interview:<page-id> | "
+                         "interview:all-pending | template:<name>")
     approve.add_argument("--by", required=True, help="name of the person approving")
     approve.add_argument("--note", help="optional note")
     approve.set_defaults(handler=_approve)

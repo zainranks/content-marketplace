@@ -151,6 +151,9 @@ class NichePaths:
     def brief_data(self, page_id: str) -> Path:
         return self.briefs / f"{checked_page_id(page_id)}.data.json"
 
+    def answers(self, page_id: str) -> Path:
+        return self.briefs / f"{checked_page_id(page_id)}.answers.json"
+
     def brief_current(self, page_id: str) -> Path:
         return self.briefs / f"{checked_page_id(page_id)}.current.md"
 

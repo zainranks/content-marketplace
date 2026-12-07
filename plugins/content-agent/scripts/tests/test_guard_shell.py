@@ -532,3 +532,27 @@ def test_map_from_import_is_allowed_for_the_agent_but_the_map_approval_stays_hum
         assert bash(command, site, agent=WRITER) == ("allow", "")
     kind, reason = bash("content-agent approve map --by Khaled", site)
     assert kind == "deny" and "person" in reason
+
+
+# ------------------------------------------------------------------ the interview round
+
+@pytest.mark.parametrize("command", [
+    "content-agent approve interview:fadl --by Khaled",
+    "content-agent approve interview:all-pending --by Khaled",
+    "content-agent --niche quran approve interview:all-pending --by Khaled",
+])
+@pytest.mark.parametrize("agent", [None, WRITER, RESEARCHER, "general-purpose"])
+def test_approving_an_interview_is_denied_to_the_model_and_every_agent(site, command, agent):
+    kind, reason = bash(command, site, agent=agent)
+    assert kind == "deny" and "person" in reason
+
+
+@pytest.mark.parametrize("agent", [None, WRITER, "general-purpose"])
+def test_brief_finalize_is_allowed(site, agent):
+    assert bash("content-agent brief finalize fadl --json", site, agent=agent) == ("allow", "")
+    assert bash("content-agent --niche quran brief finalize fadl", site, agent=agent) == ("allow", "")
+
+
+@pytest.mark.parametrize("agent", [None, "general-purpose"])
+def test_the_answers_file_can_be_written(site, agent):
+    assert write("quran/briefs/fadl.answers.json", site, agent=agent) == ("allow", "")
