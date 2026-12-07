@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from contentlib import costs, decisions, group, onpage
+from contentlib import candidates, costs, decisions, group, onpage
 from contentlib import taxonomy as tx
 from contentlib.classify import EVIDENCE_STRONG, ResultClass, classify_result
 from contentlib.decide import CLEAR, MIXED, MIXED_TWO, NO_SERP, UNCERTAIN, decide
@@ -41,6 +41,7 @@ class InputKeyword:
     keyword: str
     input_type: str
     notes: str = ""
+    page_ref: str = ""
 
 
 def _key(keyword: str) -> str:
@@ -64,7 +65,8 @@ def read_inputs(niche: Niche) -> list[InputKeyword]:
         if input_type not in INPUT_TYPES:
             raise UserFixableError(
                 f"{path.name} line {number}: type '{input_type}' is not valid. Use main or secondary.")
-        found.setdefault(_key(keyword), InputKeyword(keyword, input_type, (row.get("notes") or "").strip()))
+        found.setdefault(_key(keyword), InputKeyword(
+            keyword, input_type, (row.get("notes") or "").strip(), (row.get("page_ref") or "").strip()))
     if not found:
         raise UserFixableError(f"{path.name} has no keywords yet.")
     return list(found.values())
@@ -102,7 +104,7 @@ def build_record(niche: Niche, item: InputKeyword, metrics: dict, entry: dict | 
     verdict, classes = _verdict(niche, snapshot, labelled, lookup, fetched)
     return {
         "keyword": item.keyword, "input_type": item.input_type, "notes": item.notes,
-        "search_volume": metrics.get("search_volume"),
+        "page_ref": item.page_ref, "search_volume": metrics.get("search_volume"),
         "keyword_difficulty": metrics.get("keyword_difficulty"),
         "dfs_intent": metrics.get("intent"), "volume_source": metrics.get("source", "none"),
         "classification": verdict,
@@ -273,17 +275,68 @@ def save_state(niche: Niche, target: Target, state: dict) -> dict:
     return state
 
 
+def _wants_candidates(item: InputKeyword) -> bool:
+    """Imported main keywords (they have a page_ref) are checked for a better phrase; typed ones are not."""
+    return item.input_type == "main" and bool(item.page_ref)
+
+
+def _candidate_load(niche: Niche, fetcher: Fetcher, items: list[InputKeyword], refresh: bool) -> tuple[int, int]:
+    """Extra (SERPs, volume keywords) candidates may need. Rows whose own SERP is cached are counted exactly;
+    for the others the upper bound CANDIDATES_PER_KEYWORD is used, as their candidates are not known yet."""
+    serps = volumes = 0
+    for item in (i for i in items if _wants_candidates(i)):
+        entry = None if refresh else fetcher.serp_entry(item.keyword)
+        if entry is None:
+            serps += candidates.CANDIDATES_PER_KEYWORD
+            volumes += candidates.CANDIDATES_PER_KEYWORD
+            continue
+        phrases = candidates.propose(build_record(niche, item, {}, entry, None))
+        serps += len(fetcher.missing_serps(phrases))
+        volumes += len(fetcher.missing_overview(phrases))
+    return serps, volumes
+
+
+def _estimate(niche: Niche, fetcher: Fetcher, items: list[InputKeyword], refresh: bool) -> costs.CostPlan:
+    serps, volumes = _candidate_load(niche, fetcher, items, refresh)
+    return fetcher.estimate([item.keyword for item in items], refresh, serps, volumes)
+
+
+def _with_candidates(niche: Niche, fetcher: Fetcher, items: list[InputKeyword], records: list[dict]) -> list[dict]:
+    """Second pass: buy (or read from the cache) the SERPs and volumes of the phrases proposed for imported
+    main keywords and record whether one of them should replace the sheet keyword."""
+    proposed = {r["keyword"]: candidates.propose(r) for item, r in zip(items, records, strict=True)
+                if _wants_candidates(item) and not r["fetch_error"]}
+    phrases = list(dict.fromkeys(p for found in proposed.values() for p in found))
+    metrics = fetcher.fetch_overview(phrases) if phrases else {}
+    entries, errors = fetcher.fetch_serps(phrases) if phrases else ({}, {})
+    fetcher.warnings.extend(f"candidate {p}: {why}" for p, why in errors.items())
+    built = {p: build_record(niche, InputKeyword(p, "candidate"), metrics.get(p, {}), entries[p], None)
+             for p in phrases if p in entries}
+    min_shared = niche.thresholds.min_shared_urls
+    out = []
+    for record in records:
+        if record["keyword"] not in proposed:
+            out.append(record)
+            continue
+        checked = [candidates.decide(record, built[p], min_shared, group.VOLUME_TIE_RATIO)
+                   for p in proposed[record["keyword"]] if p in built]
+        out.append({**record, "main_keyword_candidate": candidates.best_replacement(checked),
+                    "main_keyword_candidates_checked": checked})
+    return out
+
+
 def run(niche: Niche, fetcher: Fetcher, approve_cost: bool = False, refresh: bool = False,
         limit: int | None = None, target: Target = VALIDATION) -> dict:
     """Validate the keywords and write the state, the decision file and the reports."""
     items = read_inputs(niche)[:limit]
     keywords = [item.keyword for item in items]
-    plan = fetcher.estimate(keywords, refresh)
+    plan = _estimate(niche, fetcher, items, refresh)
     costs.ensure_approved(plan, approve_cost, niche.thresholds.approval_request_threshold)
     metrics = fetcher.fetch_overview(keywords, refresh)
     entries, errors = fetcher.fetch_serps(keywords, refresh)
     records = [build_record(niche, item, metrics.get(item.keyword, {}), entries.get(item.keyword),
                             errors.get(item.keyword), fetcher.page_signals) for item in items]
+    records = _with_candidates(niche, fetcher, items, records)
     state = {
         "generated_at": now_iso(), "gate": target.gate, "location_code": niche.location_code,
         "language_code": niche.language_code, "device": niche.device,
@@ -297,8 +350,8 @@ def run(niche: Niche, fetcher: Fetcher, approve_cost: bool = False, refresh: boo
 def estimate(niche: Niche, fetcher: Fetcher, refresh: bool = False,
              limit: int | None = None) -> tuple[int, costs.CostPlan]:
     """How many keywords a run would cover and what it would request (nothing is spent)."""
-    keywords = [item.keyword for item in read_inputs(niche)[:limit]]
-    return len(keywords), fetcher.estimate(keywords, refresh)
+    items = read_inputs(niche)[:limit]
+    return len(items), _estimate(niche, fetcher, items, refresh)
 
 
 def classify_keyword(niche: Niche, fetcher: Fetcher, keyword: str, refresh: bool = False) -> dict:

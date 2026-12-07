@@ -284,6 +284,9 @@ class Fetcher:
         return entry["result"]
 
     # ---- Cost
-    def estimate(self, keywords: list[str], refresh: bool = False) -> costs.CostPlan:
-        return costs.estimate_validation(len(self.missing_serps(keywords, refresh)),
-                                         len(self.missing_overview(keywords, refresh)))
+    def estimate(self, keywords: list[str], refresh: bool = False, candidate_serps: int = 0,
+                 candidate_volumes: int = 0) -> costs.CostPlan:
+        """`candidate_*` count the extra SERPs and volumes of main-keyword candidates (see validate)."""
+        return costs.estimate_validation(len(self.missing_serps(keywords, refresh)) + candidate_serps,
+                                         len(self.missing_overview(keywords, refresh)) + candidate_volumes,
+                                         candidate_serps)

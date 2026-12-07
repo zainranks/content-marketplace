@@ -30,9 +30,10 @@ class CostPlan:
     detail: str
 
 
-def estimate_validation(new_serps: int, new_overview_keywords: int) -> CostPlan:
+def estimate_validation(new_serps: int, new_overview_keywords: int, candidate_serps: int = 0) -> CostPlan:
     """SERPs not in the cache, plus volume/difficulty for keywords not in the cache
-    (one Google Ads fallback request per 1000 keywords is assumed, as the worst case)."""
+    (one Google Ads fallback request per 1000 keywords is assumed, as the worst case).
+    `candidate_serps` are the main-keyword candidate SERPs already counted in `new_serps`."""
     overview_requests = ceil(new_overview_keywords / OVERVIEW_BATCH)
     ads_requests = ceil(new_overview_keywords / ADS_VOLUME_BATCH)
     usd = (
@@ -42,7 +43,9 @@ def estimate_validation(new_serps: int, new_overview_keywords: int) -> CostPlan:
         + ads_requests * ADS_VOLUME_REQUEST_USD
     )
     detail = f"{new_serps} SERPs, {new_overview_keywords} keywords for volume and difficulty"
-    return CostPlan(new_serps + overview_requests + ads_requests, round(usd, 4), detail)
+    if candidate_serps:
+        detail += f" (including {candidate_serps} SERPs for main-keyword candidates)"
+    return CostPlan(new_serps +overview_requests + ads_requests, round(usd, 4), detail)
 
 
 def estimate_serps(new_serps: int) -> CostPlan:

@@ -2,7 +2,7 @@ import json
 
 from support import FADL, SLEEP, blog_results, make_serp, plan_setup, run_cli, use_fake_dfs, weak_example
 
-from contentlib import calibrate
+from contentlib import calibrate, validate
 from contentlib.store import read_csv, write_csv, write_json
 
 
@@ -176,3 +176,73 @@ def test_the_validation_gate_stays_closed_while_a_decision_is_open(tmp_path, cap
     write_csv(path, decided, list(decided[0]))
     code, out, _ = run_cli(capsys, niche, "approve", "validation", "--by", "Zain")
     assert code == 0 and "Approved" in out
+
+
+# ---- Main-keyword candidates (spec §6.2)
+SHEET_KW = "coffee machine for beginners"
+SHEET_ALT = "espresso machine for beginners"
+SHEET_OTHER = "best espresso machine"
+SHEET_TITLES = ["Best espresso machine for beginners"] * 6 + ["Coffee machine for beginners"] * 2 + ["Top picks"] * 2
+SHEET_SITES = [(f"https://site{n}.com/post", title) for n, title in enumerate(SHEET_TITLES, start=1)]
+SHEET_RELATED = {"type": "related_searches", "rank_absolute": 30, "items": [SHEET_ALT]}
+
+
+def candidate_setup(tmp_path, alt_volume=900, rows=None):
+    rows = rows or [{"keyword": SHEET_KW, "type": "main", "notes": "", "page_ref": "Blog!2"}]
+    other = [(f"https://other{n}.com/x", "Unrelated") for n in range(10)]
+    serps = {SHEET_KW: make_serp(SHEET_KW, SHEET_SITES, [SHEET_RELATED]),
+             SHEET_ALT: make_serp(SHEET_ALT, SHEET_SITES), SHEET_OTHER: make_serp(SHEET_OTHER, other)}
+    volumes = {SHEET_KW: 300, SHEET_ALT: alt_volume, SHEET_OTHER: 50}
+    overview = {k: {"search_volume": v, "keyword_difficulty": 5, "intent": None} for k, v in volumes.items()}
+    niche, fake, fetcher = plan_setup(tmp_path, rows, serps, overview)
+    write_csv(niche.paths.keywords_input, rows, ["keyword", "type", "notes", "page_ref"])
+    return niche, fake, fetcher
+
+
+def test_estimate_adds_two_serps_only_for_imported_main_rows(tmp_path):
+    rows = [{"keyword": SHEET_KW, "type": "main", "notes": "", "page_ref": "Blog!2"},
+            {"keyword": "secondary one", "type": "secondary", "notes": "", "page_ref": "Blog!2"},
+            {"keyword": "typed by hand", "type": "main", "notes": "", "page_ref": ""}]
+    niche, fake, fetcher = candidate_setup(tmp_path, rows=rows)
+    count, plan = validate.estimate(niche, fetcher)
+    assert count == 3 and "5 SERPs" in plan.detail and "2 SERPs for main-keyword candidates" in plan.detail
+    assert plan.requests == 5 + 1 + 1  # SERPs, one overview batch, one possible Google Ads batch
+    assert fake.calls == []
+
+    hand_only = [{"keyword": "typed by hand", "type": "main", "notes": "", "page_ref": ""}]
+    niche, _, fetcher = candidate_setup(tmp_path / "hand", rows=hand_only)
+    assert "candidate" not in validate.estimate(niche, fetcher)[1].detail
+
+
+def test_a_better_phrase_replaces_the_sheet_keyword(tmp_path):
+    niche, fake, fetcher = candidate_setup(tmp_path)
+    record = by_keyword(validate.run(niche, fetcher))[SHEET_KW]
+    found = record["main_keyword_candidate"]
+    assert found["candidate"] == SHEET_ALT and found["replace"] is True and found["shared_urls"] == 10
+    assert fake.count("serp") == 3  # the keyword and its two candidates
+
+
+def test_the_sheet_keyword_stays_when_the_candidate_is_weaker(tmp_path):
+    niche, _, fetcher = candidate_setup(tmp_path, alt_volume=100)
+    record = by_keyword(validate.run(niche, fetcher))[SHEET_KW]
+    assert record["main_keyword_candidate"] is None
+    assert {d["candidate"] for d in record["main_keyword_candidates_checked"]} == {SHEET_ALT, SHEET_OTHER}
+
+
+def test_hand_made_rows_get_no_candidates(tmp_path):
+    rows = [{"keyword": SHEET_KW, "type": "main", "notes": "", "page_ref": ""}]
+    niche, fake, fetcher = candidate_setup(tmp_path, rows=rows)
+    record = by_keyword(validate.run(niche, fetcher))[SHEET_KW]
+    assert "main_keyword_candidate" not in record and fake.count("serp") == 1
+
+
+def test_cached_candidate_serps_are_not_bought_again(tmp_path):
+    niche, fake, fetcher = candidate_setup(tmp_path)
+    validate.run(niche, fetcher)
+    validate.run(niche, fetcher, refresh=True)
+    assert fake.count("serp") == 3 + 1  # only the keyword itself was refreshed
+    assert validate.estimate(niche, fetcher)[1].requests == 0
+
+
+def by_keyword(state):
+    return {record["keyword"]: record for record in state["records"]}
