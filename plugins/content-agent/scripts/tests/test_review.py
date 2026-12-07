@@ -560,3 +560,11 @@ def test_a_verified_judgment_covers_fanout_items_on_finalize(niche):
     assert fan["score"] == 0.8 and fan["status"] == "pass"
     assert "fo4" in result["judgments"]["accepted"]
     assert check_of(result, "semantic_coverage")["status"] == "pass"
+
+
+def test_a_strict_format_emits_no_fanout_check_and_lists_no_fanout_ids(niche):
+    setup_page(niche, brief_data=fanout_brief())
+    _strict_format(niche, True)
+    result = review.run_review(niche, PAGE_ID)
+    assert "fanout_coverage" not in [c["id"] for c in result["checks"]]
+    assert not [p for p in result["needs_judgment"] if p["kind"] == "fanout"]

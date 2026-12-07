@@ -40,7 +40,7 @@ Build it from three inputs, never from memory:
 `terms` are the exact words the review looks for in the draft: put the word and its common spellings.
 
 `must_cover.fanout` (optional): the sub-queries an AI answer expands the main keyword into. When
-`briefs/<page-id>.fanout.json` exists (the seo-researcher writes it after `brief data`), every query in
+`briefs/<page-id>.fanout.json` exists (the seo-researcher returns its content after `brief data`; the main session saves it verbatim), every query in
 it must have an entry here, or `brief check` fails. Each entry is
 `{"id": "fo1", "type": "<reformulation | entity-expansion | comparative | temporal | intent-shifted | attribute | local | follow-up>", "query": "...", "terms": ["..."]}`.
 An entry may carry `"skipped": "reason"` (for example a `local` query for a niche with no location angle):

@@ -71,14 +71,15 @@ audiences, a sensitive point). Record every question and answer for the brief's 
 
 ## 4. Write the brief
 
-Write `briefs/<page-id>.brief.json` (you may write this file; never the `.data.json` or the `.md`):
+If the researcher returned a fan-out `json` block, first save it verbatim to `briefs/<page-id>.fanout.json`.
+Then write `briefs/<page-id>.brief.json` (you may write these two files; never the `.data.json` or the `.md`):
 
 - `main_keyword`, `classification`, `format_id`, `featured_snippet_target` exactly as data.json says;
 - `outline`: one item per heading, tagged with the format section it belongs to, covering every
   required section and the format's minimum number of H2; use the shared headings of the competitors
   where they serve the reader, in your own words;
 - `must_cover`: subtopics from the shared headings, entities from the frequent terms, the useful
-  questions; give every item the `terms` a good article would really use;
+  questions, and `fanout` (one entry per query of the fan-out file); give every item the `terms` a good article would really use;
 - `internal_links`: every page of `links.links_to`, each with an anchor idea; when the niche has
   `internal_links: false`, leave it out (data.json then has no links to suggest);
 - `target_length` from `length.suggested`; the interview's answers in their fields and in `answers`.

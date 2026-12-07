@@ -54,6 +54,11 @@ def _has_standards(review: dict) -> bool:
     return any(check["id"] == STANDARDS_CHECK for check in review["checks"])
 
 
+def _without_fanout(pending: list[dict], spec: FormatSpec) -> list[dict]:
+    """Strict formats have no fan-out check, so their fan-out ids need no judgment."""
+    return [p for p in pending if not (spec.strict and p["kind"] == semantic.FANOUT)]
+
+
 def _has_fanout(review: dict) -> bool:
     return any(check["id"] == "fanout_coverage" for check in review["checks"])
 
@@ -129,6 +134,7 @@ def run_review(niche: Niche, page_id: str) -> dict:
     previous = read_json(review_json_path(niche, page_id), default={}) or {}
     history = list(previous.get("history", []))
     coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds)
+    pending = _without_fanout(pending, spec)
     result = {
         "page_id": page_id,
         "round": failed_rounds(history) + 1,
@@ -273,6 +279,8 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
     draft, brief = mdparse.parse_draft(markdown), _read_brief(niche, page_id)
     found = judgments.verify(data, draft, brief, fact_issues)
     coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds, found.accepted)
+    pending = _without_fanout(pending, load_format(niche, brief.get("format_id") or format_id_for(
+        _map_page(niche, page_id)["classification"])))
     base_fact = next(c for c in review["checks"] if c["id"] == "fact_check")
     standards = [standards_judgments.build_check(data, draft, brief)] if _has_standards(review) else []
     fan = [fanout.coverage_check(draft, brief, found.accepted, niche.thresholds)] if _has_fanout(review) else []
