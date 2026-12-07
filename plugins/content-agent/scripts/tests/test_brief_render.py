@@ -152,7 +152,9 @@ def test_a_niche_template_is_shown_relative_to_the_niche(niche):
 def test_snippet_facts_are_rendered_and_skipped_when_empty(niche):
     snippet = {"owner": "mawdoo3.com", "shape": "list", "text": "x", "ai_overview": True}
     text = brief_render._evidence({"serp": {"snippet": snippet}})
-    assert "mawdoo3.com" in text and "list" in text and "AI Overview" in text
+    assert "الـ Featured Snippet عند mawdoo3.com (list) · يظهر AI Overview في النتائج" in text
+    unowned = {**snippet, "owner": None, "ai_overview": False}
+    assert "الـ Featured Snippet (list)" in brief_render._evidence({"serp": {"snippet": unowned}})
     empty = {"owner": None, "shape": None, "text": None, "ai_overview": False}
     length = {"pages": 1, "median": 1, "min": 1, "max": 1}
     skipped = brief_render._evidence({"serp": {"snippet": empty}, "length": length})

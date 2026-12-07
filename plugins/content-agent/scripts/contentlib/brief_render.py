@@ -92,8 +92,10 @@ def _serp_rows(rows: list[dict]) -> str:
 def _snippet_line(data: dict) -> str:
     snippet = (data.get("serp") or {}).get("snippet") or {}
     parts = []
-    if snippet.get("owner") or snippet.get("shape"):
-        parts.append(f"الـ Featured Snippet: {snippet.get('owner') or EMPTY} ({snippet.get('shape') or EMPTY})")
+    owner, shape = snippet.get("owner"), snippet.get("shape")
+    if owner or shape:
+        by = f" عند {owner}" if owner else ""
+        parts.append(f"الـ Featured Snippet{by} ({shape or EMPTY})")
     if snippet.get("ai_overview"):
         parts.append("يظهر AI Overview في النتائج")
     return " · ".join(parts)

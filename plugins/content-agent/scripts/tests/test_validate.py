@@ -258,3 +258,16 @@ def test_a_refreshed_run_retries_the_volumes_that_were_unknown(tmp_path):
     fake.ads = {FADL: 5400}
     validate.run(niche, fetcher, approve_cost=True, refresh=True)
     assert by_keyword(validate.load_state(niche))[FADL]["search_volume"] == 5400
+
+
+def test_the_snippet_owner_and_text_go_from_the_serp_through_the_record_to_the_brief_data(tmp_path):
+    from contentlib import briefdata
+    niche, _, _ = setup(tmp_path)
+    snippet = {"type": "featured_snippet", "rank_absolute": 1, "url": "https://www.mawdoo3.com/a",
+               "domain": "www.mawdoo3.com", "title": "t", "description": "سورة الملك تشفع لصاحبها"}
+    entry = {"result": make_serp(FADL, blog_results("site"), [snippet, {"type": "ai_overview"}]),
+             "fetched_at": "2026-12-01T00:00:00+00:00"}
+    record = validate.build_record(niche, validate.InputKeyword(FADL, "gap"), {}, entry, None)
+    facts = briefdata._serp_section(record)["snippet"]
+    assert facts == {"owner": "mawdoo3.com", "shape": "paragraph", "text": "سورة الملك تشفع لصاحبها",
+                     "ai_overview": True}
