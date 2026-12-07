@@ -157,7 +157,8 @@ def test_publish_follows_the_status_rules(niche):
 def test_export_of_a_rewrite_says_which_live_page_it_updates(niche):
     save(niche, fadl="written")
     data = mapio.load_map(niche.paths.topical_map)
-    live = {"existing_url": "https://example.com/old-fadl/", "url": "https://example.com/old-fadl/"}
+    live = {"existing_url": "https://example.com/old-fadl/", "url": "https://example.com/old-fadl/",
+            "history": [{"at": "2026-12-01", "from": "planned", "to": "needs_rewrite", "by": "x"}]}
     mapio.save_map(niche.paths.topical_map, mapio.update_page(data, "fadl", live), known_types=niche.known_types)
     write_draft(niche)
     text = export.export_page(niche, "fadl")[0].read_text(encoding="utf-8")

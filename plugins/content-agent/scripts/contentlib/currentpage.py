@@ -14,8 +14,9 @@ _NO_FRONT_MATTER = "---\ntitle: current\n---\n"  # mdparse reads drafts, which a
 
 
 def is_rewrite(page: dict) -> bool:
-    """A page that exists live: it is marked for a rewrite, or it has an existing URL."""
-    return page.get("status") == mapbuild.REWRITE_STATUS or bool(page.get("existing_url"))
+    """A live page to rewrite: it is `needs_rewrite`, or it was (its history shows it) and has moved on."""
+    return page.get("status") == mapbuild.REWRITE_STATUS or any(
+        isinstance(entry, dict) and entry.get("to") == mapbuild.REWRITE_STATUS for entry in page.get("history") or [])
 
 
 def live_url(page: dict) -> str | None:

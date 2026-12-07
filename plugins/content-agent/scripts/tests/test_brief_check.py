@@ -3,7 +3,7 @@ import copy
 import pytest
 from briefkit import HUB_ID, PAGE_ID, TAFSIR_ID, brief_with, setup, valid_brief, write_brief
 
-from contentlib import brief
+from contentlib import brief, mapio
 from contentlib.store import write_json, write_text
 
 
@@ -257,6 +257,24 @@ def test_a_rewrite_action_must_be_one_of_the_three(tmp_path):
 def test_a_page_that_is_not_a_rewrite_does_not_need_actions(niche):
     assert check(niche, valid_brief())["ok"]
     assert "current_page" not in check(niche)
+
+
+def test_a_planned_page_with_an_existing_url_needs_no_actions(tmp_path):
+    niche = setup(tmp_path)[0]
+    data = mapio.load_map(niche.paths.topical_map)
+    mapio.save_map(niche.paths.topical_map, mapio.update_page(data, PAGE_ID, {"existing_url": "https://e.com/x"}),
+                   known_types=niche.known_types)
+    result = check(niche, valid_brief())
+    assert result["ok"] and "current_page" not in result
+
+
+def test_a_briefed_page_that_was_a_rewrite_still_needs_actions(tmp_path):
+    niche = setup(tmp_path, status="briefed")[0]
+    history = [{"at": "2026-12-01", "from": "planned", "to": "needs_rewrite", "by": "x"}]
+    data = mapio.load_map(niche.paths.topical_map)
+    mapio.save_map(niche.paths.topical_map, mapio.update_page(data, PAGE_ID, {"history": history}),
+                   known_types=niche.known_types)
+    assert has(check(niche, valid_brief())["problems"], "outline item 1", "action")
 
 
 def test_the_check_lists_the_must_cover_items_the_live_page_lacks(tmp_path):

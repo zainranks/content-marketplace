@@ -14,7 +14,8 @@ import guard_globs
 
 FILES = (
     "topical-map.json", "spend.jsonl", "keywords-input.csv", "decisions/approvals.json", "decisions/map.csv",
-    "runs/validation/state.json", "serp-cache/serp/abc.json", "briefs/fadl.data.json", "briefs/fadl.brief.json",
+    "runs/validation/state.json", "serp-cache/serp/abc.json", "briefs/fadl.data.json",
+    "briefs/fadl.current.md", "briefs/fadl.brief.json",
     "briefs/fadl.md", "drafts/fadl.md", "reviews/fadl.review.json", "reviews/fadl.review.md",
     "reviews/fadl.judgments.json", "reviews/fadl.factcheck.json", "exports/fadl.md",
 )
@@ -57,6 +58,7 @@ def refused(command, site, agent=None):
     "rm quran/reviews/fadl.*",
     "rm quran/decisions/*",
     "rm quran/briefs/*.data.*",
+    "rm quran/briefs/*.current.*",
     "rm -rf quran/*",
     "rm q*/*.json",
     "rm ./**/*.review.json",

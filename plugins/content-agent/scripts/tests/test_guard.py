@@ -340,9 +340,18 @@ LIBRARY_LINE ="cd plugins/content-agent/scripts && python3 -c \"from contentlib 
     "p = niche.load_niche('quran').paths; open(p.judgments('x'), 'w').write('{}')",
     "p = niche.load_niche('quran').paths; open(p.spend, 'a').write('')",
     "import shutil; shutil.rmtree(niche.load_niche('quran').paths.serp_cache)",
+    "p = niche.load_niche('quran').paths; open(p.brief_current('fadl'), 'w').write('x')",
 ])
-def test_code_cannot_reach_them_through_the_library_either(site, code):
-    assert bash(LIBRARY_LINE.format(code), site)[0] == "deny"
+@pytest.mark.parametrize("agent", [None, RESEARCHER])
+def test_code_cannot_reach_them_through_the_library_either(site, code, agent):
+    assert bash(LIBRARY_LINE.format(code), site, agent=agent)[0] == "deny"
+
+
+@pytest.mark.parametrize("command", ["echo x > quran/briefs/*.current.md", "rm quran/briefs/*.current.md",
+                                     "cp /tmp/x quran/briefs/fadl.current.md"])
+@pytest.mark.parametrize("agent", [None, RESEARCHER])
+def test_the_live_page_text_cannot_be_written_by_a_glob_or_a_copy(site, command, agent):
+    assert bash(command, site, agent=agent)[0] == "deny"
 
 
 def test_code_that_skips_the_cost_question_asks_the_person(site):

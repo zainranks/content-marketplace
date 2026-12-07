@@ -222,6 +222,29 @@ def test_current_page_measures_the_live_page_against_the_competitors(tmp_path, m
     assert fake.count("page") == 11  # ten competitors and the live page
 
 
+def _set_page(niche, changes):
+    data = mapio.load_map(niche.paths.topical_map)
+    mapio.save_map(niche.paths.topical_map, mapio.update_page(data, PAGE_ID, changes), known_types=niche.known_types)
+
+
+def test_a_gap_promoted_planned_page_with_an_existing_url_is_not_a_rewrite(tmp_path, monkeypatch):
+    niche, fake, fetcher = _live_setup(tmp_path, monkeypatch, status="planned")
+    row = mapio.find_page(mapio.load_map(niche.paths.topical_map), PAGE_ID)
+    base_niche, _, base_fetcher = setup(tmp_path / "base", monkeypatch)
+    base_row = mapio.find_page(mapio.load_map(base_niche.paths.topical_map), PAGE_ID)
+    assert (briefdata._plan(niche, fetcher, row, False)[0].requests
+            == briefdata._plan(base_niche, base_fetcher, base_row, False)[0].requests)
+    data = briefdata.run(niche, fetcher, PAGE_ID, approve_cost=True)
+    assert "current_page" not in data and fake.count("page") == 10
+
+
+def test_a_page_that_went_through_needs_rewrite_is_still_a_rewrite_once_briefed(tmp_path, monkeypatch):
+    niche, fake, fetcher = _live_setup(tmp_path, monkeypatch, status="briefed")
+    _set_page(niche, {"history": [{"at": "2026-12-01", "from": "planned", "to": "needs_rewrite", "by": "x"},
+                                  {"at": "2026-12-02", "from": "needs_rewrite", "to": "briefed", "by": "x"}]})
+    assert "current_page" in briefdata.run(niche, fetcher, PAGE_ID, approve_cost=True)
+
+
 def test_current_page_answer_first_is_false_when_the_intro_does_not_answer(tmp_path, monkeypatch):
     item = parsed([(1, "عنوان"), (2, "قسم")], "كلمات قليلة")
     niche, _, fetcher = _live_setup(tmp_path, monkeypatch, item=item)

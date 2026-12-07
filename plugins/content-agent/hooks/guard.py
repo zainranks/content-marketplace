@@ -101,15 +101,16 @@ ROLE_SCOPE = {
 FRAGMENTS = (  # names that mean a protected file wherever they stand in a path or in a line of code
     "topical-map.json", "approvals.json", "spend.jsonl", "serp-cache", ".data.json", ".review.json", ".review.md",
     ".judgments.json", ".factcheck.json",
+    ".current.md",
 )
 LIBRARY_PATHS = (  # the library's names for those files (`paths.approvals`, `paths.judgments(page)`)
-    "approvals", "topical_map", "spend", "serp_cache", "runs", "brief_data", "review_json", "review_md", "judgments",
-    "factcheck",
+    "approvals", "topical_map", "spend", "serp_cache", "runs", "brief_data", "brief_current", "review_json",
+    "review_md", "judgments", "factcheck",
 )
 LIBRARY_COST = "approve_cost"  # the library's form of --approve-cost
 OWNED_SAMPLES = (  # one name of each kind of protected file or folder, for judging a pattern by its name
-    "topical-map.json", "approvals.json", "spend.jsonl", "page.data.json", "page.review.json", "page.review.md",
-    "page.judgments.json", "page.factcheck.json", "decisions", "runs", "serp-cache",
+    "topical-map.json", "approvals.json", "spend.jsonl", "page.data.json", "page.current.md", "page.review.json",
+    "page.review.md", "page.judgments.json", "page.factcheck.json", "decisions", "runs", "serp-cache",
 )
 LONGEST_PATH = 4096  # a longer word, or one with a line break in it, is a text and not a path
 MAX_FILLED = 16  # the forms one word may take once the variables of the line are filled in
