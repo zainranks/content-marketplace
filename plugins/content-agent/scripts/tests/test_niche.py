@@ -143,3 +143,14 @@ def test_known_types_include_the_niche_custom_types(tmp_path):
     assert "text_page" in niche.known_types
     assert "blog_post" in niche.known_types
     assert "podcast" not in niche.known_types
+
+
+def test_aio_thresholds_parse_as_decimals():
+    t = Thresholds.from_mapping({"lead_density_min": 0.5, "fact_density_min": 1.5})
+    assert (t.lead_density_min, t.fact_density_min) == (0.5, 1.5)
+
+
+@pytest.mark.parametrize("overrides", [{"fact_density_min": -1}, {"lead_density_min": 1.5}])
+def test_aio_thresholds_reject_impossible_values(overrides):
+    with pytest.raises(UserFixableError, match="Threshold"):
+        Thresholds.from_mapping(overrides)

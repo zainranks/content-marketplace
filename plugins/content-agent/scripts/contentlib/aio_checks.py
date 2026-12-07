@@ -109,7 +109,7 @@ def fact_density(draft: Draft, language_code: str, thresholds: Thresholds) -> di
 
 def structure(draft: Draft) -> dict:
     found = mdparse.has_unordered_list(draft.body) or mdparse.has_table(draft.body)
-    details = [] if found else ["ما فيش قائمة نقطية ولا جدول: أضف واحدًا منهم لسهولة الاقتباس"]
+    details = [] if found else ["لا توجد قائمة نقطية ولا جدول، أضف واحدًا منهما لتسهيل الاقتباس"]
     return make_result("structure", PASS if found else WARN, score=1.0 if found else 0.0,
                        threshold=1.0, details=details)
 

@@ -35,8 +35,9 @@ REQUEST_LIMIT_FIELD = "approval_request_threshold"
 
 _SHARE_FIELDS = (
     "semantic_coverage", "type_dominance_share", "two_type_mixed_share",
-    "format_dominance_share", "max_unknown_share", "keyword_density_max",
+    "format_dominance_share", "max_unknown_share", "keyword_density_max", "lead_density_min",
 )
+_FLOAT_FIELDS = ("fact_density_min",)  # decimals that may exceed 1 (facts per 100 words)
 
 
 @dataclass(frozen=True)
@@ -92,8 +93,9 @@ class Thresholds:
 
 def _cast_threshold(name: str, raw: object) -> int | float:
     is_share = name in _SHARE_FIELDS
+    is_float = is_share or name in _FLOAT_FIELDS
     try:
-        value = float(raw) if is_share else int(raw)  # type: ignore[arg-type]
+        value = float(raw) if is_float else int(raw)  # type: ignore[arg-type]
     except (TypeError, ValueError) as exc:
         raise UserFixableError(f"Threshold {name} must be a number, got {raw!r}") from exc
     if is_share and not 0 < value <= 1:

@@ -87,7 +87,7 @@ def test_sentence_length_splits_on_arabic_marks():
 
 def test_sentence_length_lists_at_most_five_truncated_sentences():
     details = by_id(results_for(sentences(60, 8)), "sentence_length")["details"]
-    assert len(details) <= 5 + 1 and all(len(d) < 200 for d in details[-5:])
+    assert len(details) == 1 + 5 and all(len(d) < 200 for d in details)
 
 
 def test_fact_density_warns_below_threshold():
