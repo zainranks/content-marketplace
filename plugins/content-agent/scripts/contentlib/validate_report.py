@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from contentlib import decisions, gates
+from contentlib import decisions, gates, validate_review
 from contentlib.niche import Niche
 from contentlib.store import read_csv, read_json, write_csv, write_text
 from contentlib.textutils import normalize_text
@@ -21,6 +21,8 @@ HUMAN_COLUMNS = ("final_type", "final_format", "final_angle", "reviewer_notes")
 LIST_SEPARATOR = "; "
 MAX_SOURCES_LISTED = 5
 EMPTY = "—"
+EXCEPTIONS_TITLE = "## استثناءات تحتاج قرارك"
+NO_EXCEPTIONS = "مفيش استثناءات: كل الصفحات متوافقة مع الشيت، والقرارات متعبّية باقتراح السكريبت."
 EXISTING_PAGE_LABEL = " (صفحة موجودة في الخريطة)"
 ALLOWED_DECISIONS = ("`keep` · `merge → <keyword>` · `separate page` · `different page type` · `not a fit` · "
                      "`drop (no volume)` · `drop (wrong intent)`")
@@ -75,18 +77,20 @@ def _shares(shares: dict[str, float]) -> str:
 
 
 # ---- decisions/<gate>.csv
-def default_decision(suggestion: str) -> str:
+def default_decision(suggestion: str, needs_review: bool = False) -> str:
     """What `decision` is prefilled with: the suggestion, except where a human has to choose."""
-    return "" if suggestion == decisions.MIXED_SUGGESTION else suggestion
+    return "" if needs_review or suggestion == decisions.MIXED_SUGGESTION else suggestion
 
 
-def _carried(previous: dict | None, suggestion: str) -> dict:
+def _carried(previous: dict | None, suggestion: str, needs_review: bool = False) -> dict:
     """The human's cells from the previous file; their decision only if they had changed it."""
+    fresh = default_decision(suggestion, needs_review)
     if previous is None:
-        return {"decision": default_decision(suggestion), **{column: "" for column in HUMAN_COLUMNS}}
+        return {"decision": fresh, **{column: "" for column in HUMAN_COLUMNS}}
     old_decision = (previous.get("decision") or "").strip()
-    edited = old_decision != default_decision((previous.get("suggested_decision") or "").strip())
-    return {"decision": old_decision if edited else default_decision(suggestion),
+    was_review = (previous.get("needs_review") or "").strip() == validate_review.YES
+    edited = old_decision != default_decision((previous.get("suggested_decision") or "").strip(), was_review)
+    return {"decision": old_decision if edited else fresh,
             **{column: (previous.get(column) or "").strip() for column in HUMAN_COLUMNS}}
 
 
@@ -100,11 +104,17 @@ def _extra_cells(record: dict, previous: dict | None, target: Target) -> dict:
     return cells
 
 
-def decision_rows(records: list[dict], previous_rows: list[dict], target: Target = VALIDATION) -> list[dict]:
-    """One row per keyword. A re-run refreshes the script's columns and keeps what a human wrote."""
+def decision_rows(records: list[dict], previous_rows: list[dict], target: Target = VALIDATION,
+                  import_pages: dict[str, dict] | None = None) -> list[dict]:
+    """One row per keyword. A re-run refreshes the script's columns and keeps what a human wrote.
+
+    With `import_pages` (an imported mastersheet) the rows a person must decide are marked
+    `needs_review` and keep a blank `decision`; every other row is prefilled with the suggestion.
+    """
     previous = {normalize_text(row.get("keyword", "")): row for row in previous_rows}
+    cells = validate_review.review_cells(records, import_pages)
     rows = []
-    for record in records:
+    for record, review in zip(records, cells, strict=True):
         found = record["classification"]
         old = previous.get(normalize_text(record["keyword"]))
         rows.append({
@@ -116,8 +126,9 @@ def decision_rows(records: list[dict], previous_rows: list[dict], target: Target
             "confidence": _text(found["confidence"]), "status": found["status"],
             "group": record["group"], "shared_urls_with_head": _text(record["shared_urls_with_head"]),
             "flags": LIST_SEPARATOR.join(record["flags"]),
+            "needs_review": review["needs_review"], "review_reason": review["review_reason"],
             "suggested_decision": record["suggested_decision"],
-            **_carried(old, record["suggested_decision"]),
+            **_carried(old, record["suggested_decision"], review["needs_review"] == validate_review.YES),
             **_extra_cells(record, old, target),
         })
     return rows
@@ -267,6 +278,16 @@ def _groups(records: list[dict], existing_pages: set[str]) -> list[str]:
     return [*lines, ""]
 
 
+def _exceptions(records: list[dict], pages: dict[str, dict] | None) -> list[str]:
+    """First section of an imported run's report: only the pages where the SERP disagrees with the sheet."""
+    if pages is None:
+        return []
+    rows = validate_review.exceptions(records, validate_review.review_cells(records, pages))
+    if not rows:
+        return [EXCEPTIONS_TITLE, "", NO_EXCEPTIONS, ""]
+    return [EXCEPTIONS_TITLE, "", *_table(["الكلمة", "page_ref", "الأسباب", "الاقتراح"], rows), ""]
+
+
 def _problems(state: dict) -> list[str]:
     lines = [f"- `{keyword}`: {message}" for keyword, message in (state.get("errors") or {}).items()]
     lines += [f"- {warning}" for warning in state.get("warnings") or []]
@@ -296,9 +317,12 @@ def _next_steps(target: Target, suggestions: int) -> list[str]:
 def render_report(niche: Niche, state: dict, target: Target, suggestions: int = 0) -> str:
     records = state["records"]
     existing_pages = {anchor["keyword"] for anchor in state.get("anchors") or []}
-    parts = [*_header(niche, state, target), *_summary(records), *_attention(records, target),
-             *_groups(records, existing_pages), *_keywords(records, target.extra_columns), *_problems(state),
-             *_next_steps(target, suggestions)]
+    pages = validate_review.import_pages(niche) if target.gate == "validation" else None
+    parts = [
+        *_header(niche, state, target), *_exceptions(records, pages), *_summary(records),
+        *_attention(records, target), *_groups(records, existing_pages),
+        *_keywords(records, target.extra_columns), *_problems(state), *_next_steps(target, suggestions),
+    ]
     return "\n".join(parts)
 
 
@@ -346,7 +370,8 @@ def write_outputs(niche: Niche, state: dict, target: Target) -> None:
     records = state["records"]
     path = gates.gate_file(niche.paths, target.gate)
     columns = [*decisions.VALIDATION_COLUMNS, *target.extra_columns]
-    write_csv(path, decision_rows(records, read_csv(path), target), columns)
+    pages = validate_review.import_pages(niche) if target.gate == "validation" else None
+    write_csv(path, decision_rows(records, read_csv(path), target, pages), columns)
     suggestions = _write_suggestions(niche, records) if target.suggestions else 0
     write_text(niche.paths.reports / target.report, render_report(niche, state, target, suggestions))
     write_text(niche.paths.reports / target.classification_report, render_classification(niche, state))

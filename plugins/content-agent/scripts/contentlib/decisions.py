@@ -18,8 +18,8 @@ from contentlib.textutils import normalize_text
 VALIDATION_COLUMNS = [
     "keyword", "input_type", "search_volume", "keyword_difficulty", "intent", "content_type",
     "content_format", "content_angle", "confidence", "status", "group", "shared_urls_with_head",
-    "flags", "suggested_decision", "decision", "final_type", "final_format", "final_angle",
-    "reviewer_notes",
+    "flags", "needs_review", "review_reason", "suggested_decision", "decision", "final_type", "final_format",
+    "final_angle", "reviewer_notes",
 ]
 GAP_EXTRA_COLUMNS = ["competitors", "best_rank", "pillar_id", "cluster_id"]
 
@@ -32,6 +32,18 @@ DROP_WRONG_INTENT = "drop (wrong intent)"
 STATUSES_NEEDING_HUMAN_TYPE = ("mixed", "mixed_two", "uncertain", "no_serp")
 CLEAR_STATUS = "clear"
 INPUT_SOURCES = {"main": "input", "secondary": "input"}
+
+REVIEW_KEYWORD_CHANGED = "main_keyword_changed"
+REVIEW_ROLE_MISMATCH = "role_vs_serp"
+REVIEW_MERGE = "shares_serp_with"
+REVIEW_MIXED = "mixed_serp"
+REVIEW_ROLE_UNKNOWN = "role_unknown"
+REVIEW_SEPARATOR = "; "
+MIXED_STATUSES = ("mixed", "mixed_two")
+ROLE_INTENTS = {
+    "money": ("commercial", "transactional"),
+    "informational": ("informational",),
+}
 
 _FIXED_TOKENS = {
     "keep": KEEP, "separate page": SEPARATE, "different page type": DIFFERENT_TYPE,
@@ -82,6 +94,32 @@ def format_decision(decision: Decision) -> str:
     if decision.kind == DROP:
         return f"drop ({decision.reason})" if decision.reason else "drop"
     return _LABELS[decision.kind]
+
+
+def review_reasons(row: dict, import_page: dict | None) -> list[str]:
+    """Why a person has to decide this row of an imported mastersheet (spec §6.2); [] = a quick look is enough.
+
+    Only the main row of an imported page can have reasons. `row` carries the record's `intent`, `status`,
+    `suggested_decision`, `main_keyword_candidate` and `shared_with` (the other imported pages whose
+    main keyword shares this SERP, as "keyword (page_ref)"). Reasons with a detail read `id:detail`.
+    """
+    if import_page is None or row.get("input_type") != "main":
+        return []
+    reasons = []
+    candidate = row.get("main_keyword_candidate")
+    if candidate:
+        reasons.append(f"{REVIEW_KEYWORD_CHANGED}:{candidate.get('candidate', '')}")
+    role = import_page.get("page_role")
+    intent = (row.get("intent") or "").strip()
+    if role is None:
+        reasons.append(REVIEW_ROLE_UNKNOWN)
+    elif intent and role in ROLE_INTENTS and intent not in ROLE_INTENTS[role]:
+        reasons.append(f"{REVIEW_ROLE_MISMATCH}:{role}/{intent}")
+    for other in row.get("shared_with") or []:
+        reasons.append(f"{REVIEW_MERGE}:{other}")
+    if row.get("suggested_decision") == MIXED_SUGGESTION or (row.get("status") or "") in MIXED_STATUSES:
+        reasons.append(REVIEW_MIXED)
+    return reasons
 
 
 def _parsed(rows: list[dict]) -> tuple[list[Decision | None], list[str]]:

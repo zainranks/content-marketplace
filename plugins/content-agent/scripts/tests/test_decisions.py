@@ -210,3 +210,41 @@ def test_precheck_blocks_approval_of_an_unfinished_file(tmp_path):
     with pytest.raises(UserFixableError, match="empty"):
         decisions.precheck(niche, "validation")
     decisions.precheck(make_niche(tmp_path, [row("a", "keep")]), "validation")
+
+
+# ---- Exceptions only (spec §6.2)
+def review_row(**cells):
+    return {"input_type": "main", "intent": "informational", "status": "clear", "suggested_decision": "keep",
+            "main_keyword_candidate": None, "shared_with": [], **cells}
+
+
+PAGE = {"page_ref": "Blog!2", "page_role": "informational"}
+
+
+def test_a_clean_imported_row_has_no_review_reasons():
+    assert decisions.review_reasons(review_row(), PAGE) == []
+    assert decisions.review_reasons(review_row(), None) == []
+
+
+@pytest.mark.parametrize(("cells", "page", "expected"), [
+    ({"main_keyword_candidate": {"candidate": "better"}}, PAGE, ["main_keyword_changed:better"]),
+    ({"intent": "commercial"}, PAGE, ["role_vs_serp:informational/commercial"]),
+    ({"intent": "informational"}, {"page_role": "money"}, ["role_vs_serp:money/informational"]),
+    ({"intent": "transactional"}, {"page_role": "money"}, []),
+    ({}, {"page_role": None}, ["role_unknown"]),
+    ({"shared_with": ["other (Blog!3)"]}, PAGE, ["shares_serp_with:other (Blog!3)"]),
+    ({"status": "mixed"}, PAGE, ["mixed_serp"]),
+    ({"suggested_decision": decisions.MIXED_SUGGESTION}, PAGE, ["mixed_serp"]),
+    ({"input_type": "secondary", "status": "mixed"}, PAGE, []),
+])
+def test_each_review_reason_triggers_alone(cells, page, expected):
+    assert decisions.review_reasons(review_row(**cells), page) == expected
+
+
+def test_the_approved_plan_accepts_prefilled_decisions(tmp_path):
+    rows = [row("فضل سورة الملك", "keep", needs_review="no", review_reason=""),
+            row("تفسير سورة الملك", "separate page", needs_review="yes", review_reason="role_unknown",
+                suggested_decision="separate page")]
+    niche = make_niche(tmp_path, rows)
+    gates.approve(niche.paths, "validation", by="Khaled")
+    assert [p["main_keyword"] for p in decisions.approved_pages(niche)] == ["فضل سورة الملك", "تفسير سورة الملك"]

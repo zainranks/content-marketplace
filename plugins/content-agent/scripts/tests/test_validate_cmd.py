@@ -246,3 +246,94 @@ def test_cached_candidate_serps_are_not_bought_again(tmp_path):
 
 def by_keyword(state):
     return {record["keyword"]: record for record in state["records"]}
+
+
+# ---- Exceptions only (spec §6.2)
+def import_page(role="informational", ref="Blog!2", keyword=SHEET_KW):
+    return {"page_ref": ref, "tab": "Blog", "row": 2, "main_keyword": keyword, "secondary": [], "cluster": None,
+            "pillar": None, "page_role": role, "url": None, "url_kind": None, "client_doc": None,
+            "references": [], "notes": None}
+
+
+def write_import(niche, *pages):
+    write_json(niche.paths.import_json, {"source": "sheet.xlsx", "imported_at": "2026-12-07", "pages": list(pages)})
+
+
+def decision_row(niche, keyword=SHEET_KW):
+    return {r["keyword"]: r for r in read_csv(niche.paths.decisions / "validation.csv")}[keyword]
+
+
+def test_a_clean_imported_row_needs_no_review_and_is_prefilled(tmp_path):
+    niche, _, fetcher = candidate_setup(tmp_path, alt_volume=100)
+    write_import(niche, import_page(role="money"))
+    validate.run(niche, fetcher)
+    cells = decision_row(niche)
+    assert cells["needs_review"] == "no" and cells["review_reason"] == ""
+    assert cells["decision"] == cells["suggested_decision"] != ""
+    assert "مفيش استثناءات" in (niche.paths.reports / "validation.md").read_text(encoding="utf-8")
+
+
+def test_a_better_main_keyword_makes_the_row_an_exception_listed_first_in_the_report(tmp_path):
+    niche, _, fetcher = candidate_setup(tmp_path)
+    write_import(niche, import_page(role="money"))
+    validate.run(niche, fetcher)
+    cells = decision_row(niche)
+    assert cells["needs_review"] == "yes" and cells["review_reason"] == f"main_keyword_changed:{SHEET_ALT}"
+    assert cells["decision"] == ""
+    report = (niche.paths.reports / "validation.md").read_text(encoding="utf-8")
+    assert report.index("استثناءات") < report.index("ملخص القرارات")
+    assert "Blog!2" in report.split("ملخص القرارات")[0]
+
+
+def test_an_unknown_role_and_a_role_that_the_serp_contradicts_are_exceptions(tmp_path):
+    niche, _, fetcher = candidate_setup(tmp_path, alt_volume=100)
+    write_import(niche, import_page(role=None))
+    validate.run(niche, fetcher)
+    assert decision_row(niche)["review_reason"] == "role_unknown"
+    write_import(niche, import_page(role="informational"))
+    validate.run(niche, fetcher)
+    assert decision_row(niche)["review_reason"] == "role_vs_serp:informational/commercial"
+
+
+def test_secondary_rows_follow_their_page_and_hand_made_rows_are_prefilled(tmp_path):
+    rows = [{"keyword": SHEET_KW, "type": "main", "notes": "", "page_ref": "Blog!2"},
+            {"keyword": SHEET_ALT, "type": "secondary", "notes": "", "page_ref": "Blog!2"},
+            {"keyword": SHEET_OTHER, "type": "main", "notes": "", "page_ref": ""}]
+    niche, _, fetcher = candidate_setup(tmp_path, rows=rows)
+    write_import(niche, import_page(role=None))
+    validate.run(niche, fetcher)
+    secondary = decision_row(niche, SHEET_ALT)
+    assert secondary["needs_review"] == "yes" and secondary["decision"] == ""
+    assert secondary["review_reason"] == f"page_needs_review:{SHEET_KW}"
+    hand = decision_row(niche, SHEET_OTHER)
+    assert hand["needs_review"] == "no" and hand["review_reason"] == ""
+
+
+def test_two_imported_pages_on_one_serp_name_each_other(tmp_path):
+    rows = [{"keyword": SHEET_KW, "type": "main", "notes": "", "page_ref": "Blog!2"},
+            {"keyword": SHEET_ALT, "type": "main", "notes": "", "page_ref": "Blog!3"}]
+    niche, _, fetcher = candidate_setup(tmp_path, alt_volume=100, rows=rows)
+    write_import(niche, import_page(role="money"), import_page(role="money", ref="Blog!3", keyword=SHEET_ALT))
+    validate.run(niche, fetcher)
+    reason = decision_row(niche)["review_reason"]
+    assert f"shares_serp_with:{SHEET_ALT} (Blog!3)" in reason
+
+
+def test_without_an_import_file_nothing_is_marked(tmp_path):
+    niche, _, fetcher = candidate_setup(tmp_path)
+    validate.run(niche, fetcher)
+    cells = decision_row(niche)
+    assert cells["needs_review"] == "" and cells["review_reason"] == "" and cells["decision"] != ""
+    assert "استثناءات" not in (niche.paths.reports / "validation.md").read_text(encoding="utf-8")
+
+
+def test_a_persons_decision_survives_a_rerun_of_an_exception_row(tmp_path):
+    niche, _, fetcher = candidate_setup(tmp_path)
+    write_import(niche, import_page())
+    validate.run(niche, fetcher)
+    path = niche.paths.decisions / "validation.csv"
+    rows = read_csv(path)
+    rows[0]["decision"] = "separate page"
+    write_csv(path, rows, list(rows[0]))
+    validate.run(niche, fetcher)
+    assert decision_row(niche)["decision"] == "separate page"
