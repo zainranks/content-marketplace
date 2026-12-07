@@ -25,9 +25,12 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/working-rules.md` once per session and fo
 
 ## Allowed stops
 
-1. The questions message (step 3).
-2. A cost above the request limit: show the estimate, wait for the person's yes.
-3. An error you cannot fix: show it with the fix it names, and say which pages are done.
+1. The one questions message (step 3).
+2. The person's own approval lines, which you ask for and never run: `approve interview:all-pending`
+   once per batch (step 4), and `approve template:<name>` or the gate `content-agent gates --json`
+   names (map, validation) only when that approval is not given yet.
+3. A cost above the request limit: show the estimate, wait for the person's yes.
+4. An error you cannot fix: show it with the fix it names, and say which pages are done.
 
 Nothing else. In particular `escalate` after the review rounds is reported in the final table; it
 does not stop the batch.
@@ -45,7 +48,7 @@ the person approves it.
 ## 2. Research every page
 
 For each page, dispatch `content-agent:seo-researcher` with the niche folder, the page id and the task
-"research for a brief" (`content-agent brief data <ids> --json`; `--approve-cost` only if the person
+"research for a brief" (`content-agent brief data <id> --json`, one page per command; `--approve-cost` only if the person
 said yes to an estimate). Dispatch the researchers for all pages in one message. Each writes no
 file itself: it returns a fan-out block, and you save it verbatim to `briefs/<id>.fanout.json`:
 

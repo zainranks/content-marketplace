@@ -151,6 +151,14 @@ def test_no_skill_or_agent_suggests_skipping_permissions():
     assert not [text for text in texts if "dangerously" in text]
 
 
+def test_the_autopilot_stop_list_names_the_approval_lines_and_brief_data_is_per_page():
+    body = (PLUGIN / "skills" / "autopilot" / "SKILL.md").read_text(encoding="utf-8")
+    stops = body.split("## Allowed stops", 1)[1].split("## 1.", 1)[0]
+    assert "approve interview:all-pending" in stops and "approve template:<name>" in stops
+    researcher = (PLUGIN / "agents" / "seo-researcher.md").read_text(encoding="utf-8")
+    assert "brief data <ids>" not in body and "pass the ids together" not in researcher
+
+
 def test_the_autopilot_asks_a_person_for_every_approval_it_needs():
     body = (PLUGIN / "skills" / "autopilot" / "SKILL.md").read_text(encoding="utf-8")
     assert '`! content-agent approve interview:all-pending --by "<name>"`' in body
