@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from contentlib import draftfmt, mapio
+from contentlib import currentpage, draftfmt, mapio
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
 from contentlib.store import read_text, split_front_matter, write_text
@@ -15,6 +15,7 @@ from contentlib.textutils import host_of, registered_domain
 EXPORTABLE_STATUSES = ("written", "published")
 WEB_SCHEMES = ("http", "https")
 _FRONT_MATTER = re.compile(r"\A(---[ \t]*\n)(.*?)(\n---[ \t]*(?:\n|\Z))(.*)\Z", re.S)
+UPDATE_LINE = "تحديث للصفحة:"
 _URL_LINE = re.compile(r"^url:.*$", re.M)
 
 
@@ -43,6 +44,15 @@ def _with_url(text: str, url: str) -> str:
     return f"{opening}{front}{closing}{body}"
 
 
+def _with_update_line(text: str, url: str) -> str:
+    """The draft with the line saying which live page it replaces, first in the body (under the front matter)."""
+    match = _FRONT_MATTER.match(text)
+    if match is None:
+        return text
+    opening, front, closing, body = match.groups()
+    return f"{opening}{front}{closing}{UPDATE_LINE} {url}\n\n{body.lstrip()}"
+
+
 def _published_urls(data: dict) -> dict[str, str]:
     return {p["id"]: p["url"] for _, _, p in mapio.iter_pages(data) if p["status"] == "published" and p.get("url")}
 
@@ -63,6 +73,8 @@ def export_page(niche: Niche, page_id: str) -> tuple[Path, list[str]]:
     resolved, unresolved = draftfmt.resolve_page_links(clean, _published_urls(data))
     if page["status"] == "published" and page.get("url"):
         resolved = _with_url(resolved, page["url"])
+    if currentpage.is_rewrite(page) and (page.get("url") or page.get("existing_url")):
+        resolved = _with_update_line(resolved, page.get("url") or page["existing_url"])
     target = niche.paths.export(page_id)
     write_text(target, resolved)
     return target, unresolved

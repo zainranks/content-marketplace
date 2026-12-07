@@ -205,7 +205,7 @@ def test_other_tools_are_none_of_its_business(site):
 OWNED_FILES = [
     "topical-map.json", "decisions/approvals.json", "spend.jsonl", "serp-cache/serp/abc.json",
     "runs/validation/records.json", "runs/applied.json", "runs/evals/key.json",
-    "briefs/fadl.data.json", "reviews/fadl.review.json", "reviews/fadl.review.md",
+    "briefs/fadl.data.json", "briefs/fadl.current.md", "reviews/fadl.review.json", "reviews/fadl.review.md",
 ]
 
 

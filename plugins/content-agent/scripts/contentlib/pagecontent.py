@@ -9,6 +9,8 @@ from contentlib.textutils import word_count
 
 TOPIC_KEYS = ("main_topic", "secondary_topic")
 CONTENT_KEYS = ("primary_content", "secondary_content")
+DEFAULT_LEVEL = 2  # a heading whose level the API did not give
+MAX_LEVEL = 6
 
 
 def _content(item: dict | None) -> dict:
@@ -48,6 +50,19 @@ def text_blocks(item: dict | None, keys: tuple[str, ...] = TOPIC_KEYS) -> list[s
 
 def words(item: dict | None) -> int:
     return sum(word_count(block) for block in text_blocks(item))
+
+
+def markdown(item: dict | None) -> str:
+    """The page as Markdown: each heading as `#`s, then its paragraphs (the shape a draft has)."""
+    parts = []
+    for topic in _topics(item):
+        text = " ".join(str(topic.get("h_title") or "").split())
+        if text:
+            parts.append("#" * min(heading_level(topic.get("level")) or DEFAULT_LEVEL, MAX_LEVEL) + " " + text)
+        for key in CONTENT_KEYS:
+            parts.extend(str(block.get("text") or "").strip() for block in topic.get(key) or []
+                         if isinstance(block, dict) and block.get("text"))
+    return "\n\n".join(part for part in parts if part) + "\n"
 
 
 def has_offers(item: dict | None) -> bool:

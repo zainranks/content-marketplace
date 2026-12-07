@@ -61,7 +61,10 @@ If the niche folder or the task is missing, return at once and say what you need
    You write no file; your caller saves the block.
 4. Also return a summary of `briefs/<page-id>.data.json`: the format and its sections, the
    suggested length, the shared headings (with page counts), the frequent terms, the questions, the
-   snippet target, the links the map plans, and every warning.
+   snippet target, the links the map plans, and every warning. For a live page to rewrite, also report
+   `current_page` (its url, words, `median_gap` against the competitors, whether its first paragraph
+   answers directly, and its headings): the command saved the page's text as
+   `briefs/<page-id>.current.md`, so you write nothing for it, and the text is research only.
 
 ### Place gap pages
 

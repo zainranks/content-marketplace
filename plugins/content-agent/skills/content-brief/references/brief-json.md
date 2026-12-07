@@ -23,7 +23,7 @@ Build it from three inputs, never from memory:
 | `target_length` | object | `{"min_words": N, "max_words": M}`, integers, 0 < N < M | data.json `length.suggested` |
 | `audience` | string | who reads this page | niche.md `## الجمهور`, sharpened by the interview |
 | `information_gain` | string | at least 6 words: what this page gives that the ranking pages do not | the interview |
-| `outline` | list | items `{"level": 2 or 3, "text": "...", "section": "<section id>", "notes": "..."}`; every required body section of the format has an item; at least the format's minimum H2 count | data.json `format.sections`, `common_headings` |
+| `outline` | list | items `{"level": 2 or 3, "text": "...", "section": "<section id>", "notes": "...", "action": "keep" or "rewrite" or "new"}`; `action` is required on every item when the page is a live one to rewrite (data.json `current_page`), otherwise leave it out; every required body section of the format has an item; at least the format's minimum H2 count | data.json `format.sections`, `common_headings` |
 | `must_cover` | object | `subtopics`, `entities`, `questions`, `fanout` (below); ids unique across all of them; at least one subtopic | data.json `common_headings`, `terms`, `questions` |
 | `internal_links` | list | (when the niche has internal links on) items `{"target": "<page-id>", "anchor_hint": "..."}`; every page of the map's `links_to` is there; targets are map pages; never the page itself | data.json `links.links_to` |
 

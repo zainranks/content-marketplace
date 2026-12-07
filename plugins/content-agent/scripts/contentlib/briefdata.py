@@ -17,7 +17,7 @@ from contentlib.fetcher import Fetcher
 from contentlib.formats import FormatSpec, format_id_for_page, has_no_template, load_format
 from contentlib.htmlscan import scan
 from contentlib.niche import Niche
-from contentlib.store import now_iso, write_json
+from contentlib.store import now_iso, write_json, write_text
 from contentlib.textutils import (
     STOPWORDS,
     content_tokens,
@@ -308,6 +308,14 @@ def read_pages(fetcher: Fetcher, chosen: list[dict],
 
 # ------------------------------------------------------------------ build
 
+def _live_page_requests(fetcher: Fetcher, page: dict) -> int:
+    """1 when the live page to rewrite is not cached yet (a cached read costs nothing), else 0."""
+    from contentlib import currentpage  # late: currentpage -> answer_first -> briefdata
+
+    url = currentpage.live_url(page)
+    return len(fetcher.missing_pages([url])) if url else 0
+
+
 def _plan(niche: Niche, fetcher: Fetcher, page: dict, serp_refresh: bool) -> tuple[costs.CostPlan, dict | None]:
     """The estimate for this run, and the classified SERP when it was already cached (free)."""
     keyword = page["main_keyword"]
@@ -319,6 +327,7 @@ def _plan(niche: Niche, fetcher: Fetcher, page: dict, serp_refresh: bool) -> tup
         record = validate.classify_keyword(niche, fetcher, keyword, False)
         urls = [r["url"] for r in select_pages(record["results"], page["classification"]["content_type"], top)]
         pages = costs.estimate_pages(len(fetcher.missing_pages(urls)))
+    pages = costs.estimate_pages(pages.requests + _live_page_requests(fetcher, page))
     plan = costs.CostPlan(serps.requests + pages.requests, round(serps.usd + pages.usd, 4),
                           f"{serps.detail}, {pages.detail}")
     return plan, record
@@ -372,6 +381,12 @@ def _page_summary(page: ReadPage) -> dict:
 def build(niche: Niche, fetcher: Fetcher, page_id: str, approve_cost: bool = False, refresh: bool = False,
           loader: Callable[[str], str | None] | None = None, today: str | None = None) -> dict:
     """Research one page, update the map's classification date when it is safe, and return data.json."""
+    return _research(niche, fetcher, page_id, approve_cost, refresh, loader, today)[0]
+
+
+def _research(niche: Niche, fetcher: Fetcher, page_id: str, approve_cost: bool, refresh: bool,
+              loader: Callable[[str], str | None] | None, today: str | None) -> tuple[dict, str | None]:
+    """data.json, and the live page's Markdown when the page is one to be rewritten (and could be read)."""
     map_data = mapio.load_map(niche.paths.topical_map)
     page = mapio.find_page(map_data, page_id)
     if page is None:
@@ -396,8 +411,26 @@ def build(niche: Niche, fetcher: Fetcher, page_id: str, approve_cost: bool = Fal
     pages, warnings = read_pages(fetcher, chosen, loader)
     if not record["results"]:
         warnings.append("the SERP returned no organic results; the analysis below is empty")
-    return _assemble(niche, map_data, page, spec, record, check, pages,
-                     [*warnings, *fetcher.warnings, *template_warnings(niche, page)])
+    data = _assemble(niche, map_data, page, spec, record, check, pages,
+                     [*warnings, *template_warnings(niche, page)])
+    live = _live_page(fetcher, page, data)
+    extra, current_text, notes = live
+    warnings = list(dict.fromkeys([*data["warnings"], *notes, *fetcher.warnings]))
+    return {**data, **extra, "warnings": warnings}, current_text
+
+
+def _live_page(fetcher: Fetcher, page: dict, data: dict) -> tuple[dict, str | None, list[str]]:
+    """({"current_page": ...} or {}, its Markdown, warnings) for a page that exists live."""
+    from contentlib import currentpage  # late: currentpage -> answer_first -> briefdata
+
+    url = currentpage.live_url(page)
+    if not url:
+        return {}, None, []
+    found = currentpage.read(fetcher, page, data["length"]["median"])
+    if found is None:
+        return {}, None, [f"could not read the live page {url}; the brief has no current_page, "
+                          "rewrite it from the page itself"]
+    return {"current_page": found[0]}, found[1], []
 
 
 def template_warnings(niche: Niche, page: dict) -> list[str]:
@@ -431,6 +464,8 @@ def _assemble(niche: Niche, map_data: dict, page: dict, spec: FormatSpec, record
 def run(niche: Niche, fetcher: Fetcher, page_id: str, approve_cost: bool = False, refresh: bool = False,
         loader: Callable[[str], str | None] | None = None, today: str | None = None) -> dict:
     """`build`, then write briefs/<id>.data.json."""
-    data = build(niche, fetcher, page_id, approve_cost, refresh, loader, today)
+    data, current_text = _research(niche, fetcher, page_id, approve_cost, refresh, loader, today)
     write_json(niche.paths.brief_data(page_id), data)
+    if current_text is not None:
+        write_text(niche.paths.brief_current(page_id), current_text)
     return data

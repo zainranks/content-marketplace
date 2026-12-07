@@ -82,11 +82,13 @@ SPEND_WHY = "the paid commands keep this log"
 CACHE_WHY = "it holds what DataForSEO answered; pass --refresh to the command to ask again"
 RUNS_WHY = "it is the state of the commands; use the command that owns it (`validate set`, `gap place`, ...)"
 DATA_WHY = "`content-agent brief data <page>` writes the research"
+CURRENT_WHY = "`content-agent brief data <page>` writes the live page's text"
 REVIEW_WHY = "`content-agent review run` and `review finalize` write it"
 OWNED = (
     ("topical-map.json", MAP_WHY), ("decisions", DECISIONS_WHY), ("decisions/approvals.json", APPROVALS_WHY),
     ("spend.jsonl", SPEND_WHY), ("serp-cache", CACHE_WHY), ("serp-cache/*", CACHE_WHY), ("runs", RUNS_WHY),
-    ("runs/*", RUNS_WHY), ("briefs/*.data.json", DATA_WHY), ("reviews/*.review.json", REVIEW_WHY),
+    ("runs/*", RUNS_WHY), ("briefs/*.data.json", DATA_WHY), ("briefs/*.current.md", CURRENT_WHY),
+    ("reviews/*.review.json", REVIEW_WHY),
     ("reviews/*.review.md", REVIEW_WHY),
 )
 RESERVED = (("reviews/*.judgments.json", "content-reviewer"), ("reviews/*.factcheck.json", "fact-checker"))

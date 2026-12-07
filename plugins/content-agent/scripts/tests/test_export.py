@@ -152,3 +152,23 @@ def test_publish_follows_the_status_rules(niche):
     write_draft(niche)
     with pytest.raises(UserFixableError, match="cannot go"):
         export.publish(niche, "fadl", "https://example.com/a/", by="K")
+
+
+def test_export_of_a_rewrite_says_which_live_page_it_updates(niche):
+    save(niche, fadl="written")
+    data = mapio.load_map(niche.paths.topical_map)
+    live = {"existing_url": "https://example.com/old-fadl/", "url": "https://example.com/old-fadl/"}
+    mapio.save_map(niche.paths.topical_map, mapio.update_page(data, "fadl", live), known_types=niche.known_types)
+    write_draft(niche)
+    text = export.export_page(niche, "fadl")[0].read_text(encoding="utf-8")
+    front, body = text.split("---\n", 2)[1:]
+    assert body.startswith("تحديث للصفحة: https://example.com/old-fadl/\n\n# فضل سورة الملك")
+    assert "تحديث" not in front
+    again = export.export_page(niche, "fadl")[0].read_text(encoding="utf-8")
+    assert again == text and again.count("تحديث للصفحة") == 1
+
+
+def test_export_of_a_new_page_has_no_update_line(niche):
+    save(niche, fadl="written")
+    write_draft(niche)
+    assert "تحديث للصفحة" not in export.export_page(niche, "fadl")[0].read_text(encoding="utf-8")

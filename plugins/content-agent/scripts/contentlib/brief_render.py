@@ -51,7 +51,9 @@ def _outline(brief: dict) -> str:
         indent = "  " * (int(item.get("level", 2)) - 2)
         section = f" `[{item['section']}]`" if item.get("section") else ""
         notes = f" — {_one_line(item['notes'])}" if item.get("notes") else ""
-        lines.append(f"{indent}- {'#' * int(item.get('level', 2))} {_one_line(item.get('text'))}{section}{notes}")
+        action = f" **[{item['action']}]**" if item.get("action") else ""
+        lines.append(f"{indent}- {'#' * int(item.get('level', 2))} {_one_line(item.get('text'))}{section}"
+                     f"{action}{notes}")
         if item.get("answers"):
             lines.append(f"{indent}  - This section answers: {_one_line(item['answers'])}")
     return "\n".join(lines) or EMPTY
@@ -101,6 +103,17 @@ def _snippet_line(data: dict) -> str:
     return " · ".join(parts)
 
 
+def _current_page_lines(current: dict | None) -> list[str]:
+    """The live page being rewritten: where it stands against the competitors."""
+    if not current:
+        return []
+    gap = current.get("median_gap")
+    size = f"{current['words']} كلمة" + (f" (الفرق عن median المنافسين: {gap:+d})" if gap is not None else "")
+    first = "الفقرة الأولى تجاوب مباشرة" if current.get("answer_first") else "الفقرة الأولى لا تجاوب مباشرة"
+    return [f"الصفحة الحالية (تحديث على نفس الرابط) {current['url']}: {size} · {first} · "
+            f"نصها في `{current['text_path']}`"]
+
+
 def _evidence(data: dict | None) -> str:
     if not data:
         return "لا توجد بيانات سيرب (شغّل `content-agent brief data` أولًا)."
@@ -111,6 +124,7 @@ def _evidence(data: dict | None) -> str:
                      f"min {length['min']} · max {length['max']}")
     if snippet_line := _snippet_line(data):
         lines.append(snippet_line)
+    lines += _current_page_lines(data.get("current_page"))
     shared = [f"{h['text']} ({h['pages']})" for h in (data.get("common_headings") or [])[:EVIDENCE_HEADINGS_LIMIT]]
     if shared:
         lines.append("عناوين مشتركة: " + " · ".join(shared))

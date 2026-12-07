@@ -159,3 +159,18 @@ def test_snippet_facts_are_rendered_and_skipped_when_empty(niche):
     length = {"pages": 1, "median": 1, "min": 1, "max": 1}
     skipped = brief_render._evidence({"serp": {"snippet": empty}, "length": length})
     assert "Featured Snippet" not in skipped and "AI Overview" not in skipped
+
+
+def test_render_marks_each_outline_action_and_describes_the_live_page(tmp_path):
+    found = setup(tmp_path, status="needs_rewrite")[0]
+    doc = brief_with(outline=[{**item, "action": "rewrite" if n else "keep"}
+                              for n, item in enumerate(valid_brief()["outline"])])
+    write_brief(found, doc)
+    current = {"url": "https://example.com/old/", "words": 300, "median_gap": 900, "answer_first": False,
+               "headings": [], "text_path": f"briefs/{PAGE_ID}.current.md"}
+    write_json(found.paths.brief_data(PAGE_ID), {"current_page": current})
+    brief.render_to_file(found, PAGE_ID)
+    text = found.paths.brief_md(PAGE_ID).read_text(encoding="utf-8")
+    assert "نزول السورة `[subtopics]` **[keep]**" in text and "**[rewrite]**" in text
+    assert "https://example.com/old/: 300 كلمة (الفرق عن median المنافسين: +900)" in text
+    assert f"`briefs/{PAGE_ID}.current.md`" in text and "لا تجاوب مباشرة" in text

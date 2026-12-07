@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from contentlib import brief_recheck, brief_render, brief_standards, fanout, mapio, store
+from contentlib import brief_recheck, brief_render, brief_standards, currentpage, fanout, mapio, store
 from contentlib import writing_standards as ws
 from contentlib.config import META_DESCRIPTION_MAX_CHARS, META_TITLE_MAX_CHARS
 from contentlib.errors import UserFixableError
@@ -91,10 +91,18 @@ def _scalar_problems(brief: dict) -> list[str]:
     return problems
 
 
-def _outline_item_problems(number: int, item: object, sections: set[str] | None, spec_id: str) -> list[str]:
+def _action_problems(number: int, item: dict) -> list[str]:
+    if item.get("action") in currentpage.ACTIONS:
+        return []
+    return [f"outline item {number}: action must be one of {', '.join(currentpage.ACTIONS)} (this page is live: "
+            "say whether the heading stays as it is, is rewritten, or is new)."]
+
+
+def _outline_item_problems(number: int, item: object, sections: set[str] | None, spec_id: str,
+                           rewrite: bool = False) -> list[str]:
     if not isinstance(item, dict):
         return [f"outline item {number} must be an object with level, text and section."]
-    problems = []
+    problems = _action_problems(number, item) if rewrite else []
     if not _text(item, "text"):
         problems.append(f"outline item {number} has no text: write the heading.")
     if item.get("level") not in OUTLINE_LEVELS or isinstance(item.get("level"), bool):
@@ -106,13 +114,13 @@ def _outline_item_problems(number: int, item: object, sections: set[str] | None,
     return problems
 
 
-def _outline_problems(brief: dict, spec: FormatSpec | None) -> list[str]:
+def _outline_problems(brief: dict, spec: FormatSpec | None, rewrite: bool = False) -> list[str]:
     outline = brief.get("outline")
     if not isinstance(outline, list) or not outline:
         return ["outline is empty: add the H2/H3 headings, each tagged with its format section."]
     sections = {s.id for s in spec.sections} if spec else None
     problems = [p for n, item in enumerate(outline, start=1)
-                for p in _outline_item_problems(n, item, sections, spec.id if spec else "")]
+                for p in _outline_item_problems(n, item, sections, spec.id if spec else "", rewrite)]
     if spec is None:
         return problems
     used = {item.get("section") for item in outline if isinstance(item, dict)}
@@ -296,13 +304,24 @@ def check(niche: Niche, page_id: str) -> dict:
     format_problems, spec = _format_problems(found, page, niche)
     data = _read_data(niche, page_id)
     problems = [*_basic_problems(found, page, page_id), *_classification_problems(found, page), *format_problems,
-                *_scalar_problems(found), *_outline_problems(found, spec), *_must_cover_problems(found, niche, page_id),
+                *_scalar_problems(found), *_outline_problems(found, spec, currentpage.is_rewrite(page)),
+                *_must_cover_problems(found, niche, page_id),
                 *_link_problems(found, page, mapio.page_ids(map_data), niche.internal_links),
                 *_standards_problems(niche, found, spec),
                 *brief_recheck.warnings_for((data or {}).get("classification_check") or {}, page_id)]
     warnings = _warnings(found, page, data) + (brief_standards.warnings(found) if ws.is_seo_acuity(niche) else [])
-    return {"ok": not problems, "problems": problems, "warnings": warnings,
-            "rendered": brief_render.is_current(niche, page_id)}
+    result = {"ok": not problems, "problems": problems, "warnings": warnings,
+              "rendered": brief_render.is_current(niche, page_id)}
+    return {**result, **_current_page_report(niche, page, found)}
+
+
+def _current_page_report(niche: Niche, page: dict, brief: dict) -> dict:
+    """For a live page: which sub-topics and entities of the brief its current text lacks."""
+    if not currentpage.is_rewrite(page):
+        return {}
+    text = store.read_text(niche.paths.brief_current(page["id"]))
+    missing = currentpage.missing_must_cover(brief, text) if text else []
+    return {"current_page": {"missing_must_cover": missing}}
 
 
 # ------------------------------------------------------------------ render and the approval gate

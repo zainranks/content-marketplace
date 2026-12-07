@@ -1,5 +1,7 @@
 """Pure analysis of the pages read for a brief: length, shared headings, terms, questions."""
-from contentlib import briefdata
+from briefkit import PAGE_ID, parsed, setup
+
+from contentlib import briefdata, mapio
 from contentlib.briefdata import ReadPage
 from contentlib.textutils import normalize_text
 
@@ -185,3 +187,70 @@ def test_serp_section_snippet_is_empty_for_a_record_stored_before_the_change():
     snippet = briefdata._serp_section(serp_record(["people_also_ask"]))["snippet"]
     assert snippet == {"owner": None, "shape": None, "text": None, "ai_overview": False}
     assert briefdata._serp_section(serp_record([]))["featured_snippet"] is None
+
+
+# ---- current_page: a live page that is to be rewritten
+
+LIVE_URL = "https://example.com/old-fadl/"
+LIVE_INTRO = ("فضل سورة الملك عظيم في السنة النبوية فهي تشفع لقارئها وتنجيه من عذاب القبر كما ورد في الأحاديث "
+              "الصحيحة ولذلك يحرص المسلمون على قراءتها كل ليلة قبل النوم طلبا للأجر والحفظ")
+LIVE_ITEM = parsed([(1, "فضل سورة الملك"), (2, "نزول السورة"), (3, "سبب التسمية")], LIVE_INTRO)
+
+
+def _live_setup(tmp_path, monkeypatch, *, item=LIVE_ITEM, status="needs_rewrite"):
+    niche, fake, fetcher = setup(tmp_path, monkeypatch, status=status)
+    data = mapio.load_map(niche.paths.topical_map)
+    mapio.save_map(niche.paths.topical_map, mapio.update_page(data, PAGE_ID, {"existing_url": LIVE_URL}),
+                   known_types=niche.known_types)
+    fake.pages[LIVE_URL] = item
+    return niche, fake, fetcher
+
+
+def test_current_page_measures_the_live_page_against_the_competitors(tmp_path, monkeypatch):
+    niche, fake, fetcher = _live_setup(tmp_path, monkeypatch)
+    data = briefdata.run(niche, fetcher, PAGE_ID, approve_cost=True)
+    current = data["current_page"]
+    words = len(LIVE_INTRO.split())
+    assert current["url"] == LIVE_URL and current["words"] == words
+    assert current["median_gap"] == data["length"]["median"] - words > 0
+    assert current["answer_first"] is True
+    assert current["headings"] == [{"level": 1, "text": "فضل سورة الملك"}, {"level": 2, "text": "نزول السورة"},
+                                   {"level": 3, "text": "سبب التسمية"}]
+    assert current["text_path"] == f"briefs/{PAGE_ID}.current.md" and "missing_must_cover" not in current
+    markdown = niche.paths.brief_current(PAGE_ID).read_text(encoding="utf-8")
+    assert markdown.startswith("# فضل سورة الملك\n\n" + LIVE_INTRO) and "## نزول السورة" in markdown
+    assert fake.count("page") == 11  # ten competitors and the live page
+
+
+def test_current_page_answer_first_is_false_when_the_intro_does_not_answer(tmp_path, monkeypatch):
+    item = parsed([(1, "عنوان"), (2, "قسم")], "كلمات قليلة")
+    niche, _, fetcher = _live_setup(tmp_path, monkeypatch, item=item)
+    assert briefdata.run(niche, fetcher, PAGE_ID, approve_cost=True)["current_page"]["answer_first"] is False
+
+
+def test_a_planned_page_has_no_current_page_and_no_current_file(tmp_path, monkeypatch):
+    niche, fake, fetcher = setup(tmp_path, monkeypatch)
+    data = briefdata.run(niche, fetcher, PAGE_ID, approve_cost=True)
+    assert "current_page" not in data and not niche.paths.brief_current(PAGE_ID).exists()
+    assert fake.count("page") == 10
+
+
+def test_an_unreadable_live_page_is_a_warning_not_a_failure(tmp_path, monkeypatch):
+    niche, fake, fetcher = _live_setup(tmp_path, monkeypatch)
+    del fake.pages[LIVE_URL]
+    data = briefdata.run(niche, fetcher, PAGE_ID, approve_cost=True)
+    assert "current_page" not in data and not niche.paths.brief_current(PAGE_ID).exists()
+    assert any(LIVE_URL in warning for warning in data["warnings"])
+
+
+def test_the_cost_estimate_counts_the_live_page_until_it_is_cached(tmp_path, monkeypatch):
+    niche, _, fetcher = _live_setup(tmp_path, monkeypatch)
+    page_row = mapio.find_page(mapio.load_map(niche.paths.topical_map), PAGE_ID)
+    plan, _ = briefdata._plan(niche, fetcher, page_row, False)
+    planned_niche, _, planned_fetcher = setup(tmp_path / "other", monkeypatch)
+    base, _ = briefdata._plan(planned_niche, planned_fetcher, mapio.find_page(
+        mapio.load_map(planned_niche.paths.topical_map), PAGE_ID), False)
+    assert plan.requests == base.requests + 1 and plan.usd > base.usd
+    fetcher.fetch_page(LIVE_URL)
+    cached, _ = briefdata._plan(niche, fetcher, page_row, False)
+    assert cached.requests == base.requests

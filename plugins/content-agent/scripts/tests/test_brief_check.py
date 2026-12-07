@@ -224,3 +224,48 @@ def test_fanout_must_be_a_list_and_a_bad_fanout_file_is_a_problem(niche):
 
 def test_an_old_brief_without_fanout_still_passes(niche):
     assert check(niche, valid_brief())["problems"] == []
+
+
+# ---- a live page to be rewritten: every outline item says keep, rewrite or new
+
+def rewrite_niche(tmp_path):
+    return setup(tmp_path, status="needs_rewrite")[0]
+
+
+def with_actions(*actions):
+    brief_doc = copy.deepcopy(valid_brief())
+    for item, action in zip(brief_doc["outline"], actions, strict=False):
+        if action:
+            item["action"] = action
+    return brief_doc
+
+
+def test_a_rewrite_brief_needs_an_action_on_every_outline_item(tmp_path):
+    niche = rewrite_niche(tmp_path)
+    result = check(niche, valid_brief())
+    assert not result["ok"] and has(result["problems"], "outline item 1", "action")
+    assert len([p for p in result["problems"] if "action" in p]) == 5
+    assert check(niche, with_actions(*["keep", "rewrite", "new", "keep", "rewrite"]))["ok"]
+
+
+def test_a_rewrite_action_must_be_one_of_the_three(tmp_path):
+    niche = rewrite_niche(tmp_path)
+    result = check(niche, with_actions("delete", "keep", "keep", "keep", "keep"))
+    assert has(result["problems"], "outline item 1", "keep, rewrite, new")
+
+
+def test_a_page_that_is_not_a_rewrite_does_not_need_actions(niche):
+    assert check(niche, valid_brief())["ok"]
+    assert "current_page" not in check(niche)
+
+
+def test_the_check_lists_the_must_cover_items_the_live_page_lacks(tmp_path):
+    niche = rewrite_niche(tmp_path)
+    write_text(niche.paths.brief_current(PAGE_ID), "# عنوان\n\nنزول السورة مذكور هنا فقط\n")
+    result = check(niche, with_actions(*["keep"] * 5))
+    assert result["current_page"]["missing_must_cover"] == [{"id": "en1", "label": "عذاب القبر"}]
+
+
+def test_without_the_live_page_text_nothing_is_reported_missing(tmp_path):
+    niche = rewrite_niche(tmp_path)
+    assert check(niche, with_actions(*["keep"] * 5))["current_page"]["missing_must_cover"] == []
