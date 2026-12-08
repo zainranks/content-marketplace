@@ -296,16 +296,26 @@ def _long_bullets(draft: Draft) -> list[str]:
     return problems
 
 
-def _allowed_marker(marker: str) -> bool:
+def _cta_code(brief: dict) -> str:
+    """The inner text of the brief's bracketed CTA button code (`[cta-courses]`), lowercased; '' if none."""
+    conversion = brief.get("conversion") if isinstance(brief.get("conversion"), dict) else {}
+    match = _BRACKET.fullmatch(str(conversion.get("cta_button") or "").strip())
+    return match.group(1).strip().lower() if match else ""
+
+
+def _allowed_marker(marker: str, cta_code: str) -> bool:
     value = marker.strip().lower()
-    return value.startswith(ws.MARKER_PREFIXES) or value in _LOWER_MARKERS
+    return value.startswith(ws.MARKER_PREFIXES) or value in _LOWER_MARKERS or (bool(cta_code) and value == cta_code)
 
 
-def _unknown_markers(draft: Draft) -> list[str]:
+def _unknown_markers(draft: Draft, brief: dict) -> list[str]:
+    cta_code = _cta_code(brief)
     texts = [_COMMENT.sub("", b.text) for b in _blocks(draft) if b.kind != "code"]
     found = [m for text in texts for m in _BRACKET.findall(text)]
-    return [f"علامة غير مسموحة [{m}]: المسموح image: وinfographic: وcustomer review screenshot "
-            "وCTA button placeholder وproduct/service" for m in found if not _allowed_marker(m)]
+    allowed = "image: وinfographic: وcustomer review screenshot وCTA button placeholder وproduct/service"
+    if cta_code:
+        allowed += f" وزر الـ CTA في البريف [{cta_code}]"
+    return [f"علامة غير مسموحة [{m}]: المسموح {allowed}" for m in found if not _allowed_marker(m, cta_code)]
 
 
 def _terms_use(draft: Draft, brief: dict) -> list[str]:
@@ -321,7 +331,7 @@ def _terms_use(draft: Draft, brief: dict) -> list[str]:
 
 def standards_style(niche: Niche, draft: Draft, brief: dict) -> dict:
     fatal = [_banned_phrases(draft), _long_paragraphs(draft), _markdown_numbering(draft, niche)]
-    soft = [_long_bullets(draft), _long_steps(draft), _unknown_markers(draft), _terms_use(draft, brief)]
+    soft = [_long_bullets(draft), _long_steps(draft), _unknown_markers(draft, brief), _terms_use(draft, brief)]
     return _finish("standards_style", fatal, soft)
 
 

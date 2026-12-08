@@ -326,6 +326,39 @@ def test_links_and_images_are_not_markers(niche):
     assert style(niche, text)["status"] == "pass"
 
 
+def cta_brief(button: str | None) -> dict:
+    conversion = {"offer": "خدمة", **({"cta_button": button} if button else {})}
+    return {**brief(), "conversion": conversion}
+
+
+def style_with_marker(niche, marker: str, button: str | None, extra: str = "") -> dict:
+    text = swap(BUTTON, f"{marker} {BUTTON}") if marker else COMPLIANT
+    text = text.replace("[image: marketing visual]", f"[image: marketing visual]{extra}", 1)
+    return standards_checks.standards_style(niche, draft_of(text), cta_brief(button))
+
+
+def test_the_briefs_bracketed_cta_code_is_not_an_unknown_marker(niche):
+    check = style_with_marker(niche, "[cta-courses]", "[cta-courses]")
+    assert "cta-courses" not in problems(check)
+
+
+def test_another_marker_is_still_refused_next_to_the_briefs_cta_code(niche):
+    check = style_with_marker(niche, "[cta-courses]", "[cta-courses]", extra="\n\n[cta-other]")
+    unknown = [m for m in check["missing"] if "علامة غير مسموحة" in m]
+    assert len(unknown) == 1 and "cta-other" in unknown[0] and "[cta-courses]" in unknown[0]
+
+
+def test_a_cta_code_is_refused_when_the_brief_has_no_button(niche):
+    check = style_with_marker(niche, "[cta-courses]", None)
+    assert "علامة غير مسموحة [cta-courses]" in problems(check)
+
+
+def test_a_markdown_link_cta_button_is_not_an_unknown_marker(niche):
+    button = "[Enrol now](https://example.org/x)"
+    check = style_with_marker(niche, button, button)
+    assert "علامة غير مسموحة" not in problems(check)
+
+
 def test_unused_terms_warn_below_the_share(niche):
     check = style(niche, topic_terms=["مصطلح غائب", "آخر غائب", *SEEDED_TERMS[:1]])
     assert check["status"] == "warn" and "مصطلح غائب" in problems(check)
