@@ -339,3 +339,22 @@ def test_a_persons_decision_survives_a_rerun_of_an_exception_row(tmp_path):
     write_csv(path, rows, list(rows[0]))
     validate.run(niche, fetcher)
     assert decision_row(niche)["decision"] == "separate page"
+
+
+def test_candidate_cost_alone_trips_the_50_request_approval_gate(tmp_path, capsys, monkeypatch):
+    """20 uncached rows cost 22 requests (20 SERPs + one overview batch + one Ads batch), under the default
+    limit of 50; as imported main rows their candidate upper bound adds 40 SERPs, so the run must stop."""
+    keywords = [f"imported keyword {n}" for n in range(20)]
+    hand = [{"keyword": k, "type": "main", "notes": "", "page_ref": ""} for k in keywords]
+    niche, fake, fetcher = candidate_setup(tmp_path / "hand", rows=hand)
+    assert niche.thresholds.approval_request_threshold == 50
+    assert validate.estimate(niche, fetcher)[1].requests == 22
+    use_fake_dfs(monkeypatch, fake)
+    assert run_cli(capsys, niche, "validate", "estimate", "--json")[0] == 0
+
+    imported = [{**row, "page_ref": f"Blog!{n}"} for n, row in enumerate(hand, start=2)]
+    niche, fake, fetcher = candidate_setup(tmp_path / "imported", rows=imported)
+    assert validate.estimate(niche, fetcher)[1].requests == 62
+    use_fake_dfs(monkeypatch, fake)
+    code, _, err = run_cli(capsys, niche, "validate", "run")
+    assert code == 3 and "62 requests" in err and "--approve-cost" in err and fake.calls == []
