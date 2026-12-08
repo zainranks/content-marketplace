@@ -12,7 +12,15 @@ from contentlib.formats import MONEY_ROLE, template_for_page
 from contentlib.niche import Niche
 
 CTA_DEFAULT_KEY = "default"
+TEMPLATE_QUESTION = "template"
 NO_TEMPLATE = "wait"
+# answers that mean "wait for a template" (spec §6.3), compared after strip + casefold
+WAIT_ANSWERS = (NO_TEMPLATE, "نستنى", "استنى", "ننتظر", "انتظر")
+WAITING_FOR_TEMPLATE = (
+    "template: الشخص اختار نستنى قالب للصفحة دي (wait)، فالبريف مايتوافقش عليه ومفيش كتابة. الحل: "
+    "content-agent template capture <url> --name <name>، واربط بداية رابط الصفحة بالقالب في page_templates "
+    "في niche.md، والشخص يوافق على القالب؛ أو اسأل الشخص تاني لو عايز service-page."
+)
 
 OUTLINE_CURRENT_PAGE, OUTLINE_SERP, OUTLINE_FORMAT = "current_page", "serp_headings", "format"
 
@@ -33,7 +41,7 @@ _TONE = ("tone", "إيه نبرة الصوت المطلوبة للصفحة دي�
 _OFFER = ("offer", "إيه العرض أو الخدمة اللي الصفحة بتبيعها بالظبط، ولمين؟")
 _PRICING = ("pricing_proof", "إيه الأسعار أو الأدلة (أرقام، عملاء، نتايج) اللي تتذكر في الصفحة؟")
 _OBJECTIONS = ("objections", "إيه اعتراضات العميل المعتادة اللي لازم الصفحة ترد عليها؟")
-_TEMPLATE = ("template", "تستخدم أنهي قالب لصفحة الخدمة دي؟")
+_TEMPLATE = (TEMPLATE_QUESTION, "تستخدم أنهي قالب لصفحة الخدمة دي؟")
 _SOURCE_CONTENT = ("source_content", "فين المحتوى اللي العميل مدّاه (ملف أو رابط) ونكتب منه الصفحة؟")
 _CTA_CODE = ("cta_code", "إيه كود الدعوة لاتخاذ إجراء (CTA) اللي يتحط في الصفحة؟")
 _CLASSIFICATION = (CLASSIFICATION_CHOICE, "نتيجة جوجل اختلفت عن نوع الصفحة في الخريطة: نمشي على اللي جوجل بيعرضه "
@@ -55,6 +63,11 @@ def require_data(data: object, page_id: str) -> dict:
     if not isinstance(data, dict):
         raise UserFixableError(f"No research for '{page_id}': run `content-agent brief data {page_id}` first.")
     return data
+
+
+def is_wait(answer: object) -> bool:
+    """True when the template answer says to wait for a template."""
+    return isinstance(answer, str) and answer.strip().casefold() in WAIT_ANSWERS
 
 
 def _needs_classification_choice(data: dict | None) -> bool:

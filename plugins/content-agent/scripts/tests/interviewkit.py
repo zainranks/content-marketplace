@@ -14,7 +14,7 @@ INFORMATIONAL_ANSWERS = {
     "sources": "صحيح الترغيب", "forbidden": "لا تذكر حديثا ضعيفا",
 }
 MONEY_ANSWERS = {
-    "template": "service-page", "offer": "دورة تحفيظ", "pricing_proof": "500 جنيه و200 طالب",
+    "template": "guide", "offer": "دورة تحفيظ", "pricing_proof": "500 جنيه و200 طالب",
     "objections": "لا وقت لدي\nالسعر", "source_content": "sources/client.md", "cta_code": "[سجل]",
 }
 

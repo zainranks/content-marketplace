@@ -163,3 +163,9 @@ def test_the_autopilot_asks_a_person_for_every_approval_it_needs():
     body = (PLUGIN / "skills" / "autopilot" / "SKILL.md").read_text(encoding="utf-8")
     assert '`! content-agent approve interview:all-pending --by "<name>"`' in body
     assert not [line for line in body.splitlines() if line.lstrip().startswith("content-agent approve")]
+
+
+def test_the_autopilot_blocks_a_money_page_whose_person_chose_to_wait_for_a_template():
+    body = (PLUGIN / "skills" / "autopilot" / "SKILL.md").read_text(encoding="utf-8")
+    research = body.split("## 2.", 1)[1].split("## 3.", 1)[0]
+    assert "`wait`" in research and "blocked" in research and "template capture" in research

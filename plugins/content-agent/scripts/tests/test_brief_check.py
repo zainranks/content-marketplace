@@ -287,3 +287,71 @@ def test_the_check_lists_the_must_cover_items_the_live_page_lacks(tmp_path):
 def test_without_the_live_page_text_nothing_is_reported_missing(tmp_path):
     niche = rewrite_niche(tmp_path)
     assert check(niche, with_actions(*["keep"] * 5))["current_page"]["missing_must_cover"] == []
+
+
+# ---- money pages: the page template and the person's template answer (final review I1, I2)
+
+COURSE_TEMPLATE = """---
+id: course-page
+label: Course
+snippet_target: none
+strict: true
+sections:
+  - {id: subtopics, label: Sub-topics, required: true, placement: body}
+  - {id: faq, label: FAQ, required: true, placement: body}
+  - {id: conclusion, label: خلاصة, required: true, placement: body}
+---
+Course page.
+"""
+
+
+def money_page(niche, url="https://example.com/other/x/"):
+    data = mapio.load_map(niche.paths.topical_map)
+    changed = mapio.update_page(data, PAGE_ID, {"page_role": "money", "planned_url": url})
+    mapio.save_map(niche.paths.topical_map, changed, known_types=niche.known_types)
+
+
+def answer_template(niche, value):
+    write_json(niche.paths.answers(PAGE_ID), {"page_id": PAGE_ID, "answers": {"template": value}})
+
+
+def test_brief_check_refuses_an_approved_page_template_edited_to_strict_false(tmp_path):
+    from contentlib import gates
+    from contentlib.errors import GateNotApproved
+
+    niche = setup(tmp_path, niche_overrides={"page_templates": {"/courses/": "course-page"}})[0]
+    money_page(niche, "https://example.com/courses/x/")
+    write_text(niche.paths.formats / "course-page.md", COURSE_TEMPLATE)
+    gates.approve(niche.paths, "template:course-page", by="K")
+    assert check(niche, brief_with(format_id="course-page"))["ok"] is True
+    path = niche.paths.formats / "course-page.md"
+    path.write_text(COURSE_TEMPLATE.replace("strict: true", "strict: false"), encoding="utf-8")
+    with pytest.raises(GateNotApproved, match="template:course-page"):
+        check(niche, brief_with(format_id="course-page"))
+
+
+def test_a_money_page_without_a_template_uses_the_format_the_person_named(niche):
+    money_page(niche)
+    answer_template(niche, "how-to")
+    result = check(niche, valid_brief())
+    assert has(result["problems"], "format_id", "how-to")
+    answer_template(niche, "guide")
+    assert check(niche, valid_brief())["ok"] is True
+
+
+def test_the_named_format_matches_whatever_its_case_or_spaces(niche):
+    money_page(niche)
+    answer_template(niche, " Guide ")
+    assert check(niche, valid_brief())["ok"] is True
+
+
+def test_a_money_page_whose_person_chose_to_wait_has_an_unresolved_template(niche):
+    money_page(niche)
+    answer_template(niche, "wait")
+    result = check(niche, valid_brief())
+    assert result["ok"] is False and has(result["problems"], "template capture")
+
+
+def test_a_money_page_without_answers_keeps_its_classified_format(niche):
+    money_page(niche)
+    assert check(niche, valid_brief())["ok"] is True

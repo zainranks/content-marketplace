@@ -350,3 +350,23 @@ def test_approval_refuses_a_free_text_tone(tmp_path, capsys):
     niche = acuity_niche(tmp_path, "Warm, respectful and clear")
     code, _, err = approve(capsys, niche)
     assert code == 2 and "'tone' must be one of" in err and gates.approval(niche.paths, GATE) is None
+
+
+# ---- a money page with no template: the person's template answer counts (final review I2)
+
+def test_finalize_refuses_a_money_page_whose_person_chose_to_wait_for_a_template(tmp_path, capsys):
+    niche, _, _ = setup(tmp_path, niche_overrides=SEO_ACUITY)
+    money(niche, {"template": "wait"})
+    assert approve(capsys, niche)[0] == 0
+    with pytest.raises(UserFixableError, match="template capture") as caught:
+        interview.finalize(niche, PAGE_ID)
+    assert "wait" in str(caught.value) and gates.approval(niche.paths, BRIEF_GATE) is None
+
+
+def test_finalize_refuses_a_brief_whose_format_is_not_the_one_the_person_named(tmp_path, capsys):
+    niche, _, _ = setup(tmp_path, niche_overrides=SEO_ACUITY)
+    money(niche, {"template": "service-page"})
+    assert approve(capsys, niche)[0] == 0
+    with pytest.raises(UserFixableError, match="service-page"):
+        interview.finalize(niche, PAGE_ID)
+    assert gates.approval(niche.paths, BRIEF_GATE) is None

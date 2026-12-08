@@ -11,14 +11,16 @@ Which brief fields are compared depends on the page, because only the questions 
   forbidden, and tone under the seo-acuity profile;
 - money pages: conversion.offer (offer), conversion.cta_button (cta_code), conversion.objections (objections),
   source_content, and tone under the seo-acuity profile; `conversion.*` is never read for an informational page.
-Answers without a brief field (template, pricing_proof, classification_choice) are not compared.
+Answers without a brief field (template, pricing_proof, classification_choice) are not compared. The template
+answer still counts for a money page that no `page_templates` prefix covers: `brief check` wants the format the
+person named, and `finalize` refuses when the person chose to wait for a template (spec §6.3).
 """
 from __future__ import annotations
 
 import json
 import re
 
-from contentlib import brief, brief_recheck, gates, mapio, questions, store
+from contentlib import brief, brief_recheck, formats, gates, mapio, questions, store
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
 from contentlib.textutils import ARABIC_MARKS
@@ -234,6 +236,15 @@ def _unchanged(niche: Niche, page_id: str, digest: str) -> None:
                                "was not approved: run `brief finalize` again.")
 
 
+def _refuse_waiting_page(niche: Niche, page_id: str) -> None:
+    """A money page with no template whose person answered "wait" is not briefed: it waits for its template."""
+    page = mapio.find_page(mapio.load_map(niche.paths.topical_map), page_id)
+    answers, _ = _read_answers(niche, page_id)
+    if page is not None and formats.has_no_template(niche, page) and questions.is_wait(
+            answers.get(questions.TEMPLATE_QUESTION)):
+        raise UserFixableError(questions.WAITING_FOR_TEMPLATE)
+
+
 def finalize(niche: Niche, page_id: str) -> dict:
     """Approve the brief automatically when the approved interview and the brief agree; refuse otherwise.
     The approval binds the exact brief file that was checked, and stops counting if the answers change."""
@@ -243,6 +254,7 @@ def finalize(niche: Niche, page_id: str) -> dict:
     if shape:
         raise UserFixableError(f"The approved answers for '{page_id}' no longer fit its questions:\n- "
                                + "\n- ".join(shape) + "\nAsk the person again and approve the new answers.")
+    _refuse_waiting_page(niche, page_id)
     digest = store.content_digest(niche.paths.brief_json(page_id)) if niche.paths.brief_json(page_id).exists() else ""
     result = brief.check(niche, page_id)
     if not result["ok"]:

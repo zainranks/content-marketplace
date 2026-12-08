@@ -58,8 +58,12 @@ If a page's classification check needs a person (the SERP wants another type or 
 its question is part of the interview (step 3), and the person's answer is applied when they approve.
 
 A money page follows the client's existing service-page sections. If no template fits, the interview
-asks which one; a new one is captured with `content-agent template capture <url> --name <name>` and
-listed with `content-agent template list`. The person approves a captured template with
+asks which one: the generic `service-page` or `wait` for a template (the suggested answer). When the
+answer names a format, the brief's `format_id` is that format. A page whose person answers `wait` is
+not briefed or written: `brief finalize` refuses it, and it goes to the final table as blocked, with
+the next step `content-agent template capture <url> --name <name>`, its URL prefix in `page_templates`
+and the person's approval. Captured templates are listed with `content-agent template list`. The
+person approves a captured template with
 `! content-agent approve template:<name> --by "<name>"`.
 
 ## 3. One interview

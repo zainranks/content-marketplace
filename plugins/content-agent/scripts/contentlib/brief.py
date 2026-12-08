@@ -8,11 +8,18 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from contentlib import brief_recheck, brief_render, brief_standards, currentpage, fanout, mapio, store
+from contentlib import brief_recheck, brief_render, brief_standards, currentpage, fanout, mapio, questions, store
 from contentlib import writing_standards as ws
 from contentlib.config import META_DESCRIPTION_MAX_CHARS, META_TITLE_MAX_CHARS
 from contentlib.errors import UserFixableError
-from contentlib.formats import SNIPPET_TARGETS, FormatSpec, format_id_for_page, load_format, template_label
+from contentlib.formats import (
+    SNIPPET_TARGETS,
+    FormatSpec,
+    format_id_for_page,
+    has_no_template,
+    load_format,
+    template_label,
+)
 from contentlib.niche import Niche
 from contentlib.textutils import normalize_text
 
@@ -68,10 +75,41 @@ def _classification_problems(brief: dict, page: dict) -> list[str]:
     return problems
 
 
+def template_answer(niche: Niche, page_id: str) -> str | None:
+    """The person's answer to the template question in briefs/<id>.answers.json, or None when there is none.
+    A broken answers file counts as none here: the interview reports it (`interview.check_shape`)."""
+    path = niche.paths.answers(page_id)
+    try:
+        found = store.read_json(path) if path.exists() else None
+    except ValueError:
+        return None
+    answers = found.get("answers") if isinstance(found, dict) else None
+    value = answers.get(questions.TEMPLATE_QUESTION) if isinstance(answers, dict) else None
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _same_format(first: object, second: str) -> bool:
+    return isinstance(first, str) and first.strip().casefold().replace("_", "-") == second.casefold().replace("_", "-")
+
+
+def _answered_format(niche: Niche, page: dict) -> tuple[str | None, list[str]]:
+    """For a money page that no `page_templates` prefix covers, the format the person named (spec §6.3);
+    a "wait" answer is a problem: the page waits for its template."""
+    answer = template_answer(niche, page["id"]) if has_no_template(niche, page) else None
+    if answer is None:
+        return None, []
+    if questions.is_wait(answer):
+        return None, [questions.WAITING_FOR_TEMPLATE]
+    return answer.casefold(), []
+
+
 def _format_problems(brief: dict, page: dict, niche: Niche) -> tuple[list[str], FormatSpec | None]:
-    expected = format_id_for_page(niche, page)
-    problems = []
-    if brief.get("format_id") != expected:
+    answered, problems = _answered_format(niche, page)
+    expected = answered or format_id_for_page(niche, page)
+    if answered and not _same_format(brief.get("format_id"), answered):
+        problems.append(f"format_id هو {brief.get('format_id')!r} لكن الشخص اختار '{answered}' في سؤال template: "
+                        f"غيّر format_id في البريف لـ '{answered}'.")
+    elif not answered and brief.get("format_id") != expected:
         problems.append(f"format_id is {brief.get('format_id')!r} but the format for this page is '{expected}'.")
     try:
         return problems, load_format(niche, expected)
