@@ -2,14 +2,16 @@
 
 Writes keywords-input.csv (one `main` row per page plus its `secondary` rows, each tagged with the
 page it came from), imports/mastersheet.json (everything the sheet knows about each page) and
-reports/import.md. The same sheet always gives the same files, so a re-import changes nothing.
+reports/import.md. The same sheet always gives the same files, so a re-import changes nothing: when the
+pages are unchanged, imports/mastersheet.json is left as it is (its first import time too), so the
+validation approval, which is bound to that file's digest, keeps counting.
 """
 from __future__ import annotations
 
 from contentlib.errors import UserFixableError
 from contentlib.mastersheet import SheetRow, read_mastersheet
 from contentlib.niche import Niche
-from contentlib.store import now_iso, read_csv, write_csv, write_json, write_text
+from contentlib.store import now_iso, read_csv, read_json, write_csv, write_json, write_text
 from contentlib.textutils import url_path
 
 CSV_COLUMNS = ["keyword", "type", "notes", "page_ref"]
@@ -89,6 +91,17 @@ def _report(per_tab: dict[str, int], notes: list[str], skipped: list[SheetRow], 
     return "\n".join(lines) + "\n"
 
 
+def _write_import(niche: Niche, source: str, pages: list[dict], now: str | None) -> None:
+    """Write imports/mastersheet.json unless it already holds exactly these pages."""
+    try:
+        before = read_json(niche.paths.import_json, default=None)
+    except ValueError:
+        before = None  # a broken file is replaced
+    if isinstance(before, dict) and before.get("pages") == pages:
+        return
+    write_json(niche.paths.import_json, {"source": source, "imported_at": now or now_iso(), "pages": pages})
+
+
 def run(niche: Niche, source: str, tabs: tuple[str, ...] = (), *, replace: bool = False,
         now: str | None = None) -> dict:
     """Import the sheet; returns the summary (counts per tab, skipped and unknown-role pages)."""
@@ -103,7 +116,7 @@ def run(niche: Niche, source: str, tabs: tuple[str, ...] = (), *, replace: bool 
         per_tab[page["tab"]] = per_tab.get(page["tab"], 0) + 1
     unknown = [p for p in pages if p["page_role"] is None]
     write_csv(niche.paths.keywords_input, _csv_rows(kept), CSV_COLUMNS)
-    write_json(niche.paths.import_json, {"source": source, "imported_at": now or now_iso(), "pages": pages})
+    _write_import(niche, source, pages, now)
     write_text(niche.paths.reports / REPORT_NAME, _report(per_tab, notes, skipped, unknown))
     return {"source": source, "pages": len(pages), "per_tab": per_tab,
             "skipped_urls": [page_ref(r) for r in skipped], "unknown_roles": [p["page_ref"] for p in unknown],

@@ -149,3 +149,18 @@ def test_cli_replace_flag(tmp_path, capsys):
     args = ["--niche", str(niche.root), "import", "mastersheet", sheet(tmp_path)]
     assert main(args) == 2
     assert main([*args, "--replace"]) == 0
+
+
+def test_an_unchanged_re_import_keeps_the_validation_approval_and_a_changed_one_voids_it(tmp_path):
+    from contentlib import gates
+    from contentlib.store import write_text
+
+    niche = niche_for(tmp_path)
+    importer.run(niche, sheet(tmp_path), now=NOW)
+    write_text(niche.paths.decisions / "validation.csv", "keyword,decision\nx,keep\n")
+    gates.approve(niche.paths, "validation", by="Sara")
+    importer.run(niche, sheet(tmp_path), now="2026-12-09T10:00:00+00:00")
+    assert gates.inputs_changed(niche.paths, "validation") == []  # what `map from-import` refuses on
+    assert read_json(niche.paths.import_json)["imported_at"] == NOW
+    importer.run(niche, sheet(tmp_path, {"Courses": COURSES[:2], "Blog": BLOG}), now="2026-12-10T10:00:00+00:00")
+    assert gates.inputs_changed(niche.paths, "validation") == ["imports/mastersheet.json"]
