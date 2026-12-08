@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from contentlib import gates, taxonomy
 from contentlib import writing_standards as ws
 from contentlib.errors import UserFixableError
-from contentlib.niche import Niche
+from contentlib.niche import Niche, checked_template_name
 from contentlib.store import split_front_matter
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
@@ -71,11 +71,20 @@ def _candidates(niche: Niche, format_id: str) -> list[Path]:
     return [niche.paths.formats / name for name in names] + profile + [PLUGIN_FORMATS / f"{hyphen}.md"]
 
 
+def _template_folders(niche: Niche) -> set[Path]:
+    profiles = (PLUGIN_FORMATS / name for name in PROFILE_FORMATS_DIRNAME.values())
+    return {folder.resolve() for folder in (niche.paths.formats, PLUGIN_FORMATS, *profiles)}
+
+
 def template_path(niche: Niche, format_id: str) -> Path:
-    """The template file a format reads: the niche's own, the writing profile's, then the plugin's."""
-    candidates = _candidates(niche, format_id)
+    """The template file a format reads: the niche's own, the writing profile's, then the plugin's. The id
+    is a plain name (a brief or an answer may carry anything), and the file found must sit in one of those
+    folders."""
+    candidates = _candidates(niche, checked_template_name(format_id))
     for path in candidates:
         if path.exists():
+            if path.resolve().parent not in _template_folders(niche):
+                raise UserFixableError(f"{path} is outside the formats folders, so it is not read as a template.")
             return path
     niche_path, plugin_path = candidates[0], candidates[-1]
     raise UserFixableError(

@@ -355,3 +355,31 @@ def test_a_money_page_whose_person_chose_to_wait_has_an_unresolved_template(nich
 def test_a_money_page_without_answers_keeps_its_classified_format(niche):
     money_page(niche)
     assert check(niche, valid_brief())["ok"] is True
+
+
+@pytest.mark.parametrize("answer", ["../../x", "/etc/passwd", "..\\\\x", "a/b"])
+def test_a_template_answer_that_is_not_a_plain_name_is_refused_and_loads_nothing(niche, monkeypatch, answer):
+    from contentlib import formats
+
+    loaded = []
+    monkeypatch.setattr(brief, "load_format", lambda *args: loaded.append(args))
+    money_page(niche)
+    answer_template(niche, answer)
+    result = check(niche, brief_with(format_id=answer))
+    assert result["ok"] is False and has(result["problems"], "template", "اسم")
+    assert loaded == []
+    with pytest.raises(Exception, match="template name"):
+        formats.template_path(niche, answer)
+
+
+@pytest.mark.parametrize("stated", ["Guide", "GUIDE", " guide"])
+def test_a_brief_format_id_that_differs_only_in_case_or_spaces_fails_the_check(niche, stated):
+    money_page(niche)
+    answer_template(niche, "guide")
+    assert has(check(niche, brief_with(format_id=stated))["problems"], "format_id")
+
+
+def test_hyphen_and_underscore_forms_are_different_format_ids(niche):
+    money_page(niche)
+    answer_template(niche, "how_to")
+    assert has(check(niche, brief_with(format_id="how-to"))["problems"], "format_id")

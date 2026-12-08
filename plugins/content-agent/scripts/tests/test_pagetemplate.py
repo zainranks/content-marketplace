@@ -2,7 +2,7 @@ import netfakes
 import pytest
 from review_fixtures import PAGE_ID, brief, make_niche, page, setup_page
 
-from contentlib import briefdata, formats, gates, pagetemplate, review
+from contentlib import briefdata, formats, gates, mapio, pagetemplate, review
 from contentlib.cli.main import main
 from contentlib.errors import GateNotApproved, UserFixableError
 from contentlib.niche import NichePaths
@@ -258,9 +258,28 @@ def test_review_run_refuses_a_page_template_edited_to_strict_false(tmp_path):
     gates.approve(niche.paths, "template:course-page", by="K")
     setup_page(niche, draft=_course_draft("about-the-course", "what-you-get", "pricing", "faq"),
                brief_data=brief(format_id="course-page"))
+    _make_money(niche)
     _loosen(niche)
     with pytest.raises(GateNotApproved, match="template:course-page"):
         review.run_review(niche, PAGE_ID)
+
+
+def _make_money(niche, url="https://example.com/courses/tajweed/"):
+    data = mapio.load_map(niche.paths.topical_map)
+    changed = mapio.update_page(data, PAGE_ID, {"page_role": "money", "planned_url": url})
+    mapio.save_map(niche.paths.topical_map, changed, known_types=niche.known_types)
+
+
+def test_review_reads_the_same_format_brief_check_wants_not_the_raw_format_id(tmp_path):
+    niche = make_niche(tmp_path, NICHE_MD_TEMPLATES)
+    _install(niche)
+    gates.approve(niche.paths, "template:course-page", by="K")
+    setup_page(niche, draft=_course_draft("about-the-course", "what-you-get", "pricing", "faq"),
+               brief_data=brief(format_id="Course-Page"))
+    _make_money(niche)
+    with pytest.raises(UserFixableError, match="Course-Page") as caught:
+        review.run_review(niche, PAGE_ID)
+    assert "'course-page'" in str(caught.value) and "brief check" in str(caught.value)
 
 
 def test_template_list_keeps_a_page_template_edited_to_strict_false(tmp_path):

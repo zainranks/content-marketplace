@@ -20,10 +20,11 @@ from contentlib.formats import (
     load_format,
     template_label,
 )
-from contentlib.niche import Niche
+from contentlib.niche import Niche, checked_template_name
 from contentlib.textutils import normalize_text
 
 INFORMATION_GAIN_MIN_WORDS = 6
+SHOWN_ANSWER_CHARS = 60
 OUTLINE_LEVELS = (2, 3)
 BRIEF_FIELDS_DOC = "its fields are listed in references/brief-json.md of the content-brief skill"
 
@@ -88,29 +89,36 @@ def template_answer(niche: Niche, page_id: str) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
-def _same_format(first: object, second: str) -> bool:
-    return isinstance(first, str) and first.strip().casefold().replace("_", "-") == second.casefold().replace("_", "-")
+def _answer_problem(answer: str) -> str:
+    return (f"template: إجابة الشخص '{answer[:SHOWN_ANSWER_CHARS]}' مش اسم قالب صالح (حروف إنجليزي صغيرة وأرقام "
+            "و - أو _ بس، زي service-page). الحل: اسأل الشخص تاني واكتب اسم القالب بالظبط في answers.json "
+            "(إجابة جديدة محتاجة موافقة جديدة).")
 
 
-def _answered_format(niche: Niche, page: dict) -> tuple[str | None, list[str]]:
-    """For a money page that no `page_templates` prefix covers, the format the person named (spec §6.3);
-    a "wait" answer is a problem: the page waits for its template."""
+def page_format(niche: Niche, page: dict) -> tuple[str | None, list[str]]:
+    """The one format id a page's brief must carry and its review reads. It is the page's own format
+    (`format_id_for_page`), except for a money page that no `page_templates` prefix covers and whose person
+    answered the template question (spec §6.3): then the format they named, as a checked name. None, with the
+    problem, when they chose to wait for a template or their answer is not a plain template name."""
     answer = template_answer(niche, page["id"]) if has_no_template(niche, page) else None
     if answer is None:
-        return None, []
+        return format_id_for_page(niche, page), []
     if questions.is_wait(answer):
         return None, [questions.WAITING_FOR_TEMPLATE]
-    return answer.casefold(), []
+    try:
+        return checked_template_name(answer.casefold()), []
+    except UserFixableError:
+        return None, [_answer_problem(answer)]
 
 
 def _format_problems(brief: dict, page: dict, niche: Niche) -> tuple[list[str], FormatSpec | None]:
-    answered, problems = _answered_format(niche, page)
-    expected = answered or format_id_for_page(niche, page)
-    if answered and not _same_format(brief.get("format_id"), answered):
-        problems.append(f"format_id هو {brief.get('format_id')!r} لكن الشخص اختار '{answered}' في سؤال template: "
-                        f"غيّر format_id في البريف لـ '{answered}'.")
-    elif not answered and brief.get("format_id") != expected:
-        problems.append(f"format_id is {brief.get('format_id')!r} but the format for this page is '{expected}'.")
+    expected, problems = page_format(niche, page)
+    if expected is None:
+        return problems, None
+    if brief.get("format_id") != expected:
+        hint = " (the person's answer to the template question)" if has_no_template(niche, page) else ""
+        problems.append(f"format_id is {brief.get('format_id')!r} but the format for this page is "
+                        f"'{expected}'{hint}: set format_id to exactly '{expected}'.")
     try:
         return problems, load_format(niche, expected)
     except UserFixableError as exc:

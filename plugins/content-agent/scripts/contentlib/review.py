@@ -27,9 +27,10 @@ from contentlib import (
     standards_judgments,
 )
 from contentlib import writing_standards as ws
+from contentlib.brief import page_format
 from contentlib.checkresult import FAIL, NEEDS_JUDGMENT, PASS
 from contentlib.errors import UserFixableError
-from contentlib.formats import FormatSpec, format_id_for_page, load_format
+from contentlib.formats import FormatSpec, load_format
 from contentlib.mdparse import Draft
 from contentlib.niche import Niche
 from contentlib.store import now_iso, read_json, write_json, write_text
@@ -117,6 +118,19 @@ def failed_rounds(history: list[dict]) -> int:
 
 # ------------------------------------------------------------------ run
 
+def _page_spec(niche: Niche, page: dict, brief: dict) -> FormatSpec:
+    """The format `brief check` wants for the page (`brief.page_format`), never a different one the brief
+    names: a brief whose format_id is not exactly that format is refused."""
+    expected, problems = page_format(niche, page)
+    if expected is None:
+        raise UserFixableError("\n".join(problems))
+    stated = brief.get("format_id")
+    if stated is not None and stated != expected:
+        raise UserFixableError(f"The brief's format_id {stated!r} is not the format of this page ('{expected}'). "
+                               "Fix: run `content-agent brief check` and correct the brief.")
+    return load_format(niche, expected)
+
+
 def run_review(niche: Niche, page_id: str) -> dict:
     """The deterministic checks. Writes the review json and md; the verdict stays `pending`."""
     gates.require(niche.paths, f"brief:{page_id}")
@@ -129,7 +143,7 @@ def run_review(niche: Niche, page_id: str) -> dict:
     markdown = _read_draft(niche, page_id)
     brief = _read_brief(niche, page_id)
     draft = mdparse.parse_draft(markdown)
-    spec = load_format(niche, brief.get("format_id") or format_id_for_page(niche, page))
+    spec = _page_spec(niche, page, brief)
     _require_standards_brief(niche, page_id, brief, spec)
     previous = read_json(review_json_path(niche, page_id), default={}) or {}
     history = list(previous.get("history", []))
@@ -281,8 +295,7 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
     draft, brief = mdparse.parse_draft(markdown), _read_brief(niche, page_id)
     found = judgments.verify(data, draft, brief, fact_issues)
     coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds, found.accepted)
-    pending = _without_fanout(pending, load_format(niche, brief.get("format_id") or format_id_for_page(
-        niche, _map_page(niche, page_id))))
+    pending = _without_fanout(pending, _page_spec(niche, _map_page(niche, page_id), brief))
     base_fact = next(c for c in review["checks"] if c["id"] == "fact_check")
     standards = [standards_judgments.build_check(data, draft, brief)] if _has_standards(review) else []
     fan = [fanout.coverage_check(draft, brief, found.accepted, niche.thresholds)] if _has_fanout(review) else []

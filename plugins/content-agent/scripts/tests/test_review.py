@@ -116,10 +116,11 @@ def test_a_page_missing_from_the_map_is_a_fixable_error(niche):
         review.run_review(niche, PAGE_ID)
 
 
-def test_run_uses_the_brief_format_id_and_reports_a_missing_template(niche):
+def test_run_refuses_a_brief_format_id_that_is_not_the_page_format(niche):
     setup_page(niche, brief_data=brief(format_id="text_page"))
-    with pytest.raises(UserFixableError, match="text_page"):
+    with pytest.raises(UserFixableError, match="text_page") as caught:
         review.run_review(niche, PAGE_ID)
+    assert "'guide'" in str(caught.value) and "brief check" in str(caught.value)
 
 
 def test_run_falls_back_to_the_map_classification_without_format_id(niche):
