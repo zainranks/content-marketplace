@@ -165,6 +165,14 @@ def test_the_autopilot_asks_a_person_for_every_approval_it_needs():
     assert not [line for line in body.splitlines() if line.lstrip().startswith("content-agent approve")]
 
 
+def test_the_autopilot_labels_a_person_only_suggestion_as_a_draft_to_replace():
+    body = (PLUGIN / "skills" / "autopilot" / "SKILL.md").read_text(encoding="utf-8")
+    interview = body.split("## 3.", 1)[1].split("## 4.", 1)[0]
+    assert "`suggestion_source` = `person`" in interview and "`suggestion_label`" in interview
+    assert "labelled as a draft" in interview and "only the client knows" in interview
+    assert "with its suggested answer" in interview  # the person's ruling: every question keeps a suggestion
+
+
 def test_the_autopilot_blocks_a_money_page_whose_person_chose_to_wait_for_a_template():
     body = (PLUGIN / "skills" / "autopilot" / "SKILL.md").read_text(encoding="utf-8")
     research = body.split("## 2.", 1)[1].split("## 3.", 1)[0]

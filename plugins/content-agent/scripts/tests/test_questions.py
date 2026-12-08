@@ -179,3 +179,16 @@ def test_cli_prints_a_readable_list_without_json(tmp_path, capsys):
 def test_unreadable_data_is_an_error():
     with pytest.raises(UserFixableError):
         questions.require_data(None, "fadl")
+
+
+def test_a_person_only_question_labels_its_suggestion_as_a_draft_to_replace(tmp_path):
+    niche, _, _ = setup(tmp_path)
+    money = questions.for_page(niche, page_of(niche, page_role="money", url=SERVICE_URL), data_with())
+    informational = questions.for_page(niche, page_of(niche), data_with())
+    for result in (money, informational):
+        for item in result["questions"]:
+            person = item["suggestion_source"] == questions.SOURCE_PERSON
+            assert (item.get("suggestion_label") == questions.DRAFT_LABEL) is person, item["id"]
+    assert {"information_gain", "offer", "pricing_proof"} <= {
+        q["id"] for r in (money, informational) for q in r["questions"] if q.get("suggestion_label")}
+    assert "مسودة" in questions.DRAFT_LABEL and "العميل" in questions.DRAFT_LABEL

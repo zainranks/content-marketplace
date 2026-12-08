@@ -116,7 +116,8 @@ def _questions(args: argparse.Namespace) -> int:
         emit(f"{result['page_id']} ({result['page_role']}{', rewrite' if result['update'] else ''}):")
         for item in result["questions"]:
             suggestion = f" [{item['suggestion_source']}: {item['prefill']}]" if item["prefill"] else ""
-            emit(f"  {item['id']}: {item['ask_ar']}{suggestion}")
+            label = f" ({item['suggestion_label']})" if item.get("suggestion_label") else ""
+            emit(f"  {item['id']}: {item['ask_ar']}{suggestion}{label}")
     return 0
 
 

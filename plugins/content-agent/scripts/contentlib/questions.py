@@ -25,6 +25,9 @@ WAITING_FOR_TEMPLATE = (
 OUTLINE_CURRENT_PAGE, OUTLINE_SERP, OUTLINE_FORMAT = "current_page", "serp_headings", "format"
 
 SOURCE_PERSON = "person"  # nothing to suggest: only the person knows
+# shown with the suggestion the model drafts for a person-only question (the person decided every question
+# carries a suggestion; this one is a draft from the facts, not the client's own knowledge)
+DRAFT_LABEL = "مسودة من الحقائق مش من العميل: استبدلها باللي العميل بس يعرفه (خبرته، عرضه، أسعاره، أرقامه الحقيقية)"
 SOURCE_SERP = "serp_check"
 SOURCE_NICHE = "niche"
 SOURCE_MAP = "map"
@@ -55,6 +58,7 @@ def _question(spec: tuple[str, str], source: str = SOURCE_PERSON, prefill: str |
               options: tuple[str, ...] | None = None) -> dict:
     """One question; `options` (only when the answer must be one of a fixed set) is shown with its choices."""
     asked = {"id": spec[0], "ask_ar": spec[1], "suggestion_source": source, "prefill": prefill}
+    asked = {**asked, "suggestion_label": DRAFT_LABEL} if source == SOURCE_PERSON else asked
     return {**asked, "options": list(options)} if options else asked
 
 

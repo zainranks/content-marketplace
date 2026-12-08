@@ -76,6 +76,13 @@ statements, then each question numbered with its suggested answer, so the person
 all" or correct single lines. A question with `options` is shown with its choices and answered with
 exactly one of them (approval refuses any other answer). Stop and wait. This is the main stop.
 
+Person-only questions (`suggestion_source` = `person`: information gain, offer, pricing and proof,
+angle, sources, forbidden, objections) still carry a suggestion, but it is a draft you composed from the
+facts, not the client's knowledge. Show it labelled as a draft, with the question's `suggestion_label`
+text (a draft from the facts that the person should replace with what only the client knows), and ask
+the person to replace it. The same holds for the brief's `originality_signal` (seo-acuity): draw it from
+the person's answers, and never present your own text for it as the client's.
+
 ## 4. Record the answers, one approval
 
 After the reply, write `briefs/<id>.answers.json` for every page:
