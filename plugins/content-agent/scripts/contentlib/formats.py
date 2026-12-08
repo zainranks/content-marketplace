@@ -5,7 +5,7 @@ The front matter is validated here, where it enters the program.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -130,10 +130,31 @@ def has_no_template(niche: Niche, page: dict) -> bool:
     return page.get("page_role") == MONEY_ROLE and template_for_page(niche, page) is None
 
 
+def is_page_template(niche: Niche, format_id: str) -> bool:
+    """True when niche.md's `page_templates` names this format for a URL prefix."""
+    return format_id in niche.page_templates.values()
+
+
+def _page_template(niche: Niche, format_id: str, path: Path, spec: FormatSpec) -> FormatSpec:
+    """A template `page_templates` names is the client's fixed section list: it must be the niche's own file,
+    it is always strict (whatever its front matter says now) and it always needs the person's approval."""
+    if path.parent != niche.paths.formats:
+        raise UserFixableError(
+            f"القالب '{format_id}' مذكور في page_templates في niche.md لكن مفيش ملف formats/{format_id}.md في "
+            f"فولدر النيتش. الحل: content-agent template capture <url> --name {format_id}، وبعدها الشخص "
+            f'يكتب: ! content-agent approve template:{format_id} --by "<name>"'
+        )
+    gates.require(niche.paths, f"{gates.TEMPLATE_PREFIX}{path.stem}")
+    return spec if spec.strict else replace(spec, strict=True)
+
+
 def load_format(niche: Niche, format_id: str) -> FormatSpec:
-    """The format's spec. A strict template of the niche must be approved by a person first."""
+    """The format's spec. A strict template of the niche, and every template `page_templates` names, must be
+    approved by a person first."""
     path = template_path(niche, format_id)
     spec = _parse(path)
+    if is_page_template(niche, format_id):
+        return _page_template(niche, format_id, path, spec)
     if spec.strict and path.parent == niche.paths.formats:
         gates.require(niche.paths, f"{gates.TEMPLATE_PREFIX}{path.stem}")
     return spec

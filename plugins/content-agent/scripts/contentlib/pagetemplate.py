@@ -139,13 +139,15 @@ def capture(html: str, name: str, margin: float = TEMPLATE_WORD_MARGIN) -> str:
 
 
 def template_names(niche: Niche) -> list[str]:
-    """Names of the strict templates in the niche's formats folder."""
+    """Names of the strict templates in the niche's formats folder, and of every file there that
+    `page_templates` names (those are strict whatever their front matter says)."""
+    named = set(niche.page_templates.values())
     found = []
     for path in sorted(niche.paths.formats.glob("*.md")) if niche.paths.formats.exists() else []:
         try:
             meta, _ = split_front_matter(path.read_text(encoding="utf-8"), path.name)
         except UserFixableError:
             continue
-        if meta.get("strict") is True:
+        if meta.get("strict") is True or path.stem in named:
             found.append(path.stem)
     return found

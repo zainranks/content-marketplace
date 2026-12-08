@@ -1,6 +1,6 @@
 import netfakes
 import pytest
-from review_fixtures import PAGE_ID, make_niche, page, setup_page
+from review_fixtures import PAGE_ID, brief, make_niche, page, setup_page
 
 from contentlib import briefdata, formats, gates, pagetemplate, review
 from contentlib.cli.main import main
@@ -216,3 +216,55 @@ def test_template_list_shows_strict_templates_and_their_approval(tmp_path, capsy
     gates.approve(niche.paths, "template:course-page", by="K")
     main(["--niche", str(niche.root), "template", "list"])
     assert "approved by K" in capsys.readouterr().out
+
+
+# ---- a page_templates template is always strict and always needs its approval (final review I1)
+
+def _loosen(niche, name="course-page"):
+    path = niche.paths.formats / f"{name}.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("strict: true", "strict: false"), encoding="utf-8")
+
+
+def test_an_approved_page_template_edited_to_strict_false_is_refused(tmp_path):
+    niche = make_niche(tmp_path, NICHE_MD_TEMPLATES)
+    _install(niche)
+    gates.approve(niche.paths, "template:course-page", by="K")
+    _loosen(niche)
+    with pytest.raises(GateNotApproved, match="approve template:course-page"):
+        formats.load_format(niche, "course-page")
+
+
+def test_a_page_template_loads_as_strict_even_when_its_file_says_strict_false(tmp_path):
+    niche = make_niche(tmp_path, NICHE_MD_TEMPLATES)
+    _install(niche)
+    _loosen(niche)
+    with pytest.raises(GateNotApproved, match="approve template:course-page"):
+        formats.load_format(niche, "course-page")
+    gates.approve(niche.paths, "template:course-page", by="K")
+    assert formats.load_format(niche, "course-page").strict is True
+
+
+def test_a_page_template_without_a_file_in_the_niche_is_refused_with_the_capture_command(tmp_path):
+    niche = make_niche(tmp_path, NICHE_MD_TEMPLATES.replace("course-page", "guide"))
+    with pytest.raises(UserFixableError, match="template capture") as caught:
+        formats.load_format(niche, "guide")
+    assert "page_templates" in str(caught.value)
+    assert formats.load_format(niche, "how-to").strict is False  # a format no prefix names is unchanged
+
+
+def test_review_run_refuses_a_page_template_edited_to_strict_false(tmp_path):
+    niche = make_niche(tmp_path, NICHE_MD_TEMPLATES)
+    _install(niche)
+    gates.approve(niche.paths, "template:course-page", by="K")
+    setup_page(niche, draft=_course_draft("about-the-course", "what-you-get", "pricing", "faq"),
+               brief_data=brief(format_id="course-page"))
+    _loosen(niche)
+    with pytest.raises(GateNotApproved, match="template:course-page"):
+        review.run_review(niche, PAGE_ID)
+
+
+def test_template_list_keeps_a_page_template_edited_to_strict_false(tmp_path):
+    niche = make_niche(tmp_path, NICHE_MD_TEMPLATES)
+    _install(niche)
+    _loosen(niche)
+    assert pagetemplate.template_names(niche) == ["course-page"]
