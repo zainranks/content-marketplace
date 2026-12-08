@@ -7,6 +7,36 @@
 الخطة الكاملة: [`PLAN.md`](PLAN.md) · التصميم التقني: [`docs/dev/DESIGN.md`](docs/dev/DESIGN.md) ·
 فحص المعلومات: [`docs/fact-check.md`](docs/fact-check.md) · التغييرات: [`CHANGELOG.md`](CHANGELOG.md)
 
+## ابدأ من هنا: خطوة بخطوة
+
+**مرة واحدة على جهازك:**
+
+1. سطّب المتطلبات اللي تحت (Claude Code و uv و Node.js) وحط حساب DataForSEO في الشِل (قسم "الكريدنشيالز").
+2. اعمل `gh auth login` لو مش عامله (الريبو private).
+3. في Claude Code اكتب:
+
+   ```text
+   /plugin marketplace add zainranks/content-marketplace
+   /plugin install content-agent@content-marketplace
+   ```
+
+4. اقفل Claude Code وافتحه تاني، واتأكد إن كله تمام: `content-agent doctor --online`.
+
+**مع كل عميل جديد، قول لـ Claude بكلامك:**
+
+1. **جهّز العميل:** "اعمل نيتش جديد لعميل اسمه X، الدومين x.com، اللغة إنجليزي، السوق أمريكا".
+   هيسألك عن الجمهور والأسلوب والمصادر والممنوعات، ويكتب `niche.md`.
+2. **اديله الماستر شيت:** "استورد الماستر شيت ده: <لينك الجوجل شيت أو مسار الملف>".
+   الجوجل شيت لازم يكون مشارك "أي حد معاه اللينك يقدر يشوف". هيقولك التكلفة قبل ما يصرف، وبعدين يطلّع
+   تقرير التحقق، وانت توافق بسطر واحد.
+3. **شغّل الأوتوبايلوت:** "شغّل الأوتوبايلوت على أول 5 صفحات" (أو على تاب معيّن).
+   هيبعتلك **رسالة أسئلة واحدة** لكل الصفحات بإجابات مقترحة. رد بـ "اكتب" لو موافق، أو اكتب تعديلك.
+4. **وافق بسطر واحد** لما يطلب (Claude بيكتبلك السطر كامل، انت تنسخه وتبعته بـ `!` قبله).
+5. **استلم المقالات** من فولدر `exports/` جوه فولدر العميل، اقراها، وانشرها.
+
+انت بتتدخل بس في: الأسئلة، سطور الموافقة، والقراية الأخيرة. غير كده البلجن بيكمّل لوحده، وبيقف بس لو
+التكلفة هتعدّي الحد أو في مشكلة مش قادر يحلها.
+
 ## المتطلبات (على جهاز كل عضو)
 
 - Claude Code.
@@ -20,11 +50,11 @@
 الريبو ده private على GitHub، فكل عضو لازم يكون عامل `gh auth login` (أو عنده SSH key) عشان الكلون يشتغل.
 
 ```text
-/plugin marketplace add <org>/content-marketplace
+/plugin marketplace add zainranks/content-marketplace
 /plugin install content-agent@content-marketplace
 ```
 
-(`<org>` = اسم الأورجنايزيشن على GitHub.) ممكن كمان تتحط في `.claude/settings.json` بتاع البروجكت عن
+(لو الريبو اتنقل لأورجنايزيشن، غيّر `zainranks` لاسمها.) ممكن كمان تتحط في `.claude/settings.json` بتاع البروجكت عن
 طريق `extraKnownMarketplaces` و`enabledPlugins` عشان تتعرض على أي حد يفتح الفولدر —
 الشكل الدقيق في [توثيق الإعدادات](https://code.claude.com/docs/en/settings).
 
