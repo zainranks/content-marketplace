@@ -58,6 +58,7 @@ NICHE_OPTION = "--niche"
 VALUE_OPTIONS = (NICHE_OPTION,)  # the options that take a value and can come before the command
 COST_FLAG, COST_STEM = "--approve-cost", "--approve"
 RECHECK_COMMAND, RECHECK_FLAG, RECHECK_STEM = ("coverage", "audit"), "--recheck-serp", "--recheck"
+REPLACE_MAP_COMMAND, REPLACE_FLAG, REPLACE_STEM = ("map", "from-import"), "--replace", "--rep"
 RESEARCHER = "seo-researcher"
 DFS_TOOLS = "mcp__plugin_content-agent_dataforseo__"
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
@@ -147,6 +148,10 @@ MCP_WHY = (
 COST_WHY = (
     "This run is above the niche's request limit and spends DataForSEO credit (--approve-cost). Approve it only "
     "if the estimate the command printed is acceptable."
+)
+REPLACE_MAP_WHY = (
+    "`map from-import --replace` overwrites decisions/map.csv although a person edited or approved it. Allow it "
+    "only if the person chose to replace their map with the approved import."
 )
 OWNED_WHY = "{rel} is written by the scripts only: {why}."
 SHELL_WHY = ("this command could change {rel}, which only the scripts (or the agent that owns it) write. To read "
@@ -259,6 +264,8 @@ def _call_rule(args: list[str], role: str | None, command: str = "") -> tuple[st
         return _deny(PAID_WHY.format(name=" ".join(path), role=role))
     if _flagged(args, COST_FLAG, COST_STEM, loose):
         return ASK, COST_WHY
+    if path == REPLACE_MAP_COMMAND and _flagged(args, REPLACE_FLAG, REPLACE_STEM, loose):
+        return ASK, REPLACE_MAP_WHY
     return ALLOWED
 
 

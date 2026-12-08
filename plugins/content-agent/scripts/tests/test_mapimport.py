@@ -271,3 +271,53 @@ def test_an_unrecognised_keyword_cell_names_the_convention(tmp_path):
     message = str(caught.value)
     assert "Courses#2" in message and "online quran course" in message and "quran classes online" in message
     assert "keyword cell" in message and "validate run` again" not in message
+
+
+# ---- a person's map.csv edits and map approval (final review I4, ledger #23)
+
+def _edit_notes(niche, text="Sara's note"):
+    path = niche.paths.decisions / "map.csv"
+    rows = read_csv(path)
+    write_csv(path, [{**rows[0], "notes": text}, *rows[1:]], mapimport.MAP_COLUMNS)
+    return rows[0]["page_id"]
+
+
+def test_a_hand_edited_map_csv_is_not_overwritten_without_replace(tmp_path):
+    niche = build(tmp_path)
+    mapimport.run(niche)
+    edited = _edit_notes(niche)
+    with pytest.raises(UserFixableError, match="--replace") as caught:
+        mapimport.run(niche)
+    assert edited in str(caught.value)
+    assert read_csv(niche.paths.decisions / "map.csv")[0]["notes"] == "Sara's note"
+    mapimport.run(niche, replace=True)
+    assert read_csv(niche.paths.decisions / "map.csv")[0]["notes"] == ""
+
+
+def test_a_person_s_map_approval_is_never_replaced_by_an_automatic_one(tmp_path):
+    niche = build(tmp_path)
+    mapimport.run(niche)
+    gates.approve(niche.paths, "map", by="Omar")
+    mapimport.run(niche)  # nothing differs: the person's approval stays
+    assert gates.approval(niche.paths, "map")["by"] == "Omar"
+    _edit_notes(niche)
+    gates.approve(niche.paths, "map", by="Omar")
+    with pytest.raises(UserFixableError, match="--replace"):
+        mapimport.run(niche)
+    assert gates.approval(niche.paths, "map")["by"] == "Omar"
+
+
+def test_an_automatic_map_is_rebuilt_without_replace(tmp_path):
+    niche = build(tmp_path)
+    mapimport.run(niche)
+    assert mapimport.run(niche)["pages"] == 4
+    assert gates.approval(niche.paths, "map")["auto"] is True
+
+
+def test_cli_replace_overwrites_a_hand_edited_map_csv(tmp_path, capsys):
+    niche = build(tmp_path)
+    mapimport.run(niche)
+    _edit_notes(niche)
+    assert main(["--niche", str(niche.root), "map", "from-import"]) == 2
+    assert "--replace" in capsys.readouterr().err
+    assert main(["--niche", str(niche.root), "map", "from-import", "--replace"]) == 0

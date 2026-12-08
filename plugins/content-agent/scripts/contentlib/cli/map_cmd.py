@@ -53,7 +53,7 @@ def _build(args: argparse.Namespace) -> int:
 
 def _from_import(args: argparse.Namespace) -> int:
     niche = niche_from_args(args)
-    summary = mapimport.run(niche)
+    summary = mapimport.run(niche, replace=args.replace)
     if args.json:
         emit_json(summary)
         return 0
@@ -138,6 +138,8 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     build.set_defaults(handler=_build)
     imported = commands.add_parser("from-import", help="build the map from the approved imported mastersheet")
     imported.add_argument("--json", action="store_true")
+    imported.add_argument("--replace", action="store_true",
+                          help="overwrite a map.csv a person edited or approved (the person's choice)")
     imported.set_defaults(handler=_from_import)
     commands.add_parser("validate", help="check map.csv and topical-map.json").set_defaults(handler=_validate)
 

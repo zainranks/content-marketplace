@@ -67,6 +67,10 @@ pages per pillar and cluster, which are planned and which exist already (to be r
 redirects (existing URLs whose keyword now belongs to another page). Then `content-agent map show
 --json` for the totals.
 
+If it refuses because `decisions/map.csv` holds a person's edits or approval, it names the pages that
+differ. Show them to the person and stop: keeping the file and running `content-agent map build` is
+their call, and so is overwriting it with `map from-import --replace`. Never add `--replace` yourself.
+
 ## 6. Next step
 
 Tell the person the pages are in the map and the next skill is `autopilot`: it takes them from the

@@ -23,6 +23,7 @@ DEFAULT_CLUSTER = "main"
 PILLAR_FALLBACK, CLUSTER_FALLBACK = "pillar", "cluster"
 NOT_RANKED = float("inf")
 MAX_MERGE_DEPTH = 50
+SHOWN_PAGES = 10  # differing pages named in a refusal
 
 
 @dataclass(frozen=True)
@@ -218,9 +219,43 @@ def rows_from_import(niche: Niche) -> list[dict]:
     return _build(niche)[0]
 
 
-def run(niche: Niche) -> dict:
+def _cells(rows: list[dict]) -> dict[str, dict[str, str]]:
+    """page_id -> the row as map.csv holds it (every cell as text)."""
+    return {str(row.get("page_id") or ""): {col: "" if row.get(col) is None else str(row.get(col))
+                                            for col in MAP_COLUMNS} for row in rows}
+
+
+def _differing_pages(niche: Niche, rows: list[dict]) -> list[str]:
+    """The page ids whose row in the current map.csv differs from `rows` (added, removed or changed)."""
+    before, after = _cells(read_csv(map_csv_path(niche))), _cells(rows)
+    return sorted(page for page in {*before, *after} if before.get(page) != after.get(page))
+
+
+def _protect_person_map(niche: Niche, rows: list[dict], replace: bool) -> bool:
+    """False when map.csv already holds exactly `rows` under a person's approval (keep it as it is). Refuses
+    when map.csv differs from `rows` and is not the file an automatic approval covers: a person edited or
+    approved it, and only `--replace` (the person's choice) overwrites it."""
+    if not map_csv_path(niche).exists():
+        return True
+    current = gates.approval(niche.paths, "map")
+    differing = _differing_pages(niche, rows)
+    if not differing:
+        return current is None or bool(current.get("auto"))
+    if replace or (current is not None and current.get("auto")):
+        return True
+    shown = ", ".join(differing[:SHOWN_PAGES]) + (" ..." if len(differing) > SHOWN_PAGES else "")
+    raise UserFixableError(
+        f"decisions/{map_csv_path(niche).name} فيه تعديلات أو موافقة من شخص، و from-import كان هيكتب فوقها. "
+        f"الصفحات المختلفة: {shown}. الحل: سيب الملف زي ما هو وكمّل بـ `content-agent map build`، أو الشخص "
+        "بنفسه يشغّل `content-agent map from-import --replace` عشان يستبدله بالشيت المعتمد."
+    )
+
+
+def run(niche: Niche, replace: bool = False) -> dict:
     """Write decisions/map.csv from the approved import, record the automatic map approval, build and save
-    topical-map.json. Returns the summary, including redirect suggestions for merged live pages."""
+    topical-map.json. Returns the summary, including redirect suggestions for merged live pages.
+    A map.csv a person edited or approved is never overwritten without `replace`, and a person's approval of
+    the same rows is kept, never replaced by an automatic one."""
     approval = gates.approval(niche.paths, "validation")
     if approval is None:
         gates.require(niche.paths, "validation")
@@ -236,8 +271,9 @@ def run(niche: Niche) -> dict:
     if problems:
         raise UserFixableError(
             f"map: {map_csv_path(niche).name} is not ready to approve:\n  - " + "\n  - ".join(problems))
-    write_csv(map_csv_path(niche), rows, MAP_COLUMNS)
-    gates.record_auto(niche.paths, "map", f"auto (validation approved by {approval['by']})")
+    if _protect_person_map(niche, rows, replace):
+        write_csv(map_csv_path(niche), rows, MAP_COLUMNS)
+        gates.record_auto(niche.paths, "map", f"auto (validation approved by {approval['by']})")
     data = mapbuild.build_map(niche)
     mapio.save_map(niche.paths.topical_map, data, known_types=niche.known_types)
     applied.record(niche, "map_build")

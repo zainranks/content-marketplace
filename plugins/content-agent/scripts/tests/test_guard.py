@@ -550,3 +550,14 @@ def test_brief_questions_is_free_and_open_to_the_main_session_and_the_researcher
     command = "content-agent brief questions fadl other --json"
     assert bash(command, site / "quran") == ("allow", "")
     assert bash(command, site / "quran", agent=RESEARCHER) == ("allow", "")
+
+
+@pytest.mark.parametrize("command", [
+    "content-agent map from-import --replace",
+    "content-agent --niche quran map from-import --json --replace",
+    "content-agent map from-import --rep",
+])
+def test_overwriting_a_person_s_map_csv_asks_the_person(site, command):
+    kind, reason = bash(command, site)
+    assert kind == "ask" and "map.csv" in reason
+    assert bash("content-agent map from-import --json", site) == ("allow", "")
