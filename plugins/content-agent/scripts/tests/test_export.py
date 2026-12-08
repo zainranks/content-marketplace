@@ -173,3 +173,16 @@ def test_export_of_a_new_page_has_no_update_line(niche):
     save(niche, fadl="written")
     write_draft(niche)
     assert "تحديث للصفحة" not in export.export_page(niche, "fadl")[0].read_text(encoding="utf-8")
+
+
+def test_export_of_an_imported_live_page_keeps_the_update_line_after_its_brief(niche):
+    url = "https://burujacademy.com/blog/islamic-homeschool-curriculum/"
+    save(niche, fadl="written")
+    data = mapio.load_map(niche.paths.topical_map)
+    live = {"existing_url": url, "history": [
+        {"at": "2026-12-08", "from": "needs_rewrite", "to": "briefed", "by": "auto", "note": "brief approved"},
+        {"at": "2026-12-08", "from": "briefed", "to": "written", "by": "Khaled", "note": "review passed"}]}
+    mapio.save_map(niche.paths.topical_map, mapio.update_page(data, "fadl", live), known_types=niche.known_types)
+    write_draft(niche)
+    text = export.export_page(niche, "fadl")[0].read_text(encoding="utf-8")
+    assert text.split("---\n", 2)[2].startswith(f"تحديث للصفحة: {url}\n")
