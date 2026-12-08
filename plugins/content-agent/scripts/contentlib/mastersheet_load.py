@@ -6,8 +6,10 @@ parser never needs to know where the data came from.
 from __future__ import annotations
 
 import csv
+import http.client
 import io
 import re
+import urllib.error
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -26,8 +28,10 @@ XLSX_SUFFIXES = (".xlsx", ".xlsm")
 SHEET_URL = re.compile(r"https?://docs\.google\.com/spreadsheets/d/([\w-]+)")
 SHEET_EXPORT = "https://docs.google.com/spreadsheets/d/{id}/export?format=xlsx"
 NOT_SHARED = (
-    "The Google Sheet is not shared by link. Download it as .xlsx (File → Download) and pass the file path."
+    "الـ Google Sheet مش متشارك بالرابط، فمش ممكن نقراه. الحل: شاركه بـ \"Anyone with the link can view\" "
+    "وجرّب تاني، أو نزّله .xlsx (File → Download) وادّي مسار الملف."
 )
+NOT_SHARED_CODES = (401, 403)  # what Google answers for a sheet that is not shared by link
 
 
 def _text(value: object) -> str:
@@ -54,17 +58,23 @@ def _grid_from_csv(body: bytes) -> Grid:
     return [[_text(cell) for cell in row] for row in csv.reader(io.StringIO(text))]
 
 
-def _download(url: str, fetch: Fetch | None) -> bytes:
+def _download(url: str, fetch: Fetch | None, is_sheet: bool) -> bytes:
     try:
-        return (fetch or inventory.default_fetch)(url)
-    except OSError as exc:
-        raise UserFixableError(f"Could not download {url} ({exc}). Check your connection or pass a local file") from exc
+        return (fetch or inventory.fetch_bytes)(url)
+    except urllib.error.HTTPError as exc:
+        if is_sheet and exc.code in NOT_SHARED_CODES:
+            raise UserFixableError(NOT_SHARED) from exc
+        raise UserFixableError(f"مش ممكن ننزّل {url} (HTTP {exc.code}). اتأكد من الرابط، أو نزّل الشيت .xlsx "
+                               "وادّي مسار الملف.") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        raise UserFixableError(f"مش ممكن ننزّل {url} ({exc}). اتأكد من الاتصال، أو نزّل الشيت .xlsx وادّي "
+                               "مسار الملف.") from exc
 
 
 def _from_url(source: str, fetch: Fetch | None) -> dict[str, Grid]:
     sheet = SHEET_URL.match(source)
     url = SHEET_EXPORT.format(id=sheet.group(1)) if sheet else source
-    body = _download(url, fetch)
+    body = _download(url, fetch, bool(sheet))
     if body[: len(XLSX_MAGIC)] != XLSX_MAGIC:
         if sheet:
             raise UserFixableError(NOT_SHARED)

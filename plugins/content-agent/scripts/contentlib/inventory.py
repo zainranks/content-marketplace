@@ -3,6 +3,7 @@ duplicating it. Sources: the sitemap (fetch) or a crawler / WordPress export (CS
 from __future__ import annotations
 
 import csv
+import http.client
 import urllib.request
 import zlib
 from pathlib import Path
@@ -39,18 +40,24 @@ def _check_web_url(url: str) -> None:
 _open = safefetch.open_public
 
 
-def default_fetch(url: str) -> bytes:
-    """Download one document (public http/https only, timeout, size cap)."""
+def fetch_bytes(url: str) -> bytes:
+    """Download one document (public http/https only, timeout, size cap). Network and HTTP failures are
+    raised as they are (OSError, urllib.error.HTTPError, http.client.HTTPException) for the caller to explain."""
     _check_web_url(url)
     request = urllib.request.Request(url.strip(), headers={"User-Agent": USER_AGENT})
-    try:
-        with _open(request, FETCH_TIMEOUT_SECONDS) as response:
-            body = response.read(MAX_BYTES + 1)
-    except OSError as exc:
-        raise UserFixableError(f"Could not download {url} ({exc}). Check it or use `inventory import`") from exc
+    with _open(request, FETCH_TIMEOUT_SECONDS) as response:
+        body = response.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:
         raise UserFixableError(f"{url} is larger than {MAX_BYTES // (1024 * 1024)} MB; import a CSV export instead")
     return body
+
+
+def default_fetch(url: str) -> bytes:
+    """`fetch_bytes`, with failures as an error that names the sitemap's fix."""
+    try:
+        return fetch_bytes(url)
+    except (OSError, http.client.HTTPException) as exc:
+        raise UserFixableError(f"Could not download {url} ({exc}). Check it or use `inventory import`") from exc
 
 
 def _plain_xml(url: str, body: bytes) -> bytes:

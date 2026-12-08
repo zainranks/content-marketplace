@@ -134,7 +134,7 @@ def test_unshared_google_sheet_url_gives_download_instruction():
     def fetch(url):
         return b"<!DOCTYPE html><html>Sign in</html>"
 
-    with pytest.raises(UserFixableError, match=r"not shared by link.*Download it as \.xlsx"):
+    with pytest.raises(UserFixableError, match=r"مش متشارك.*\.xlsx"):
         read_mastersheet("https://docs.google.com/spreadsheets/d/SHEET_ID/edit", DOMAIN, fetch=fetch)
 
 
@@ -150,7 +150,7 @@ def test_download_errors_keep_their_own_message():
         read_mastersheet(sheet, DOMAIN, fetch=too_big)
     with pytest.raises(UserFixableError, match="timed out") as caught:
         read_mastersheet(sheet, DOMAIN, fetch=offline)
-    assert "not shared" not in str(caught.value)
+    assert "مش متشارك" not in str(caught.value)
 
 
 def test_duplicate_merge_fills_blanks_and_keeps_both_urls(tmp_path):
@@ -176,3 +176,54 @@ def test_same_header_twice_does_not_overwrite_notes(tmp_path):
 def test_missing_file_is_user_fixable(tmp_path):
     with pytest.raises(UserFixableError, match="not found"):
         read_mastersheet(str(tmp_path / "nope.xlsx"), DOMAIN)
+
+
+# ---- an unshared Google Sheet answered with HTTP 401/403 (ledger #15)
+
+SHEET = "https://docs.google.com/spreadsheets/d/SHEET_ID/edit"
+
+
+def _http_error(code):
+    import urllib.error
+
+    def fetch(url):
+        raise urllib.error.HTTPError(url, code, "Unauthorized", {}, None)
+    return fetch
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_a_401_or_403_from_a_sheet_link_says_share_it_or_download_it(code):
+    with pytest.raises(UserFixableError, match=r"مش متشارك.*\.xlsx") as caught:
+        read_mastersheet(SHEET, DOMAIN, fetch=_http_error(code))
+    assert "inventory import" not in str(caught.value)
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_the_default_download_turns_a_401_or_403_into_the_share_hint(monkeypatch, code):
+    import urllib.error
+
+    from contentlib import inventory
+
+    def refuse(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, code, "Forbidden", {}, None)
+
+    monkeypatch.setattr(inventory, "_open", refuse)
+    with pytest.raises(UserFixableError, match=r"مش متشارك.*\.xlsx") as caught:
+        read_mastersheet(SHEET, DOMAIN)
+    assert "inventory import" not in str(caught.value)
+
+
+def test_a_broken_http_answer_is_a_fixable_error_not_a_traceback():
+    import http.client
+
+    def broken(url):
+        raise http.client.IncompleteRead(b"")
+
+    with pytest.raises(UserFixableError, match="xlsx"):
+        read_mastersheet(SHEET, DOMAIN, fetch=broken)
+
+
+def test_a_404_from_a_plain_link_is_not_called_unshared():
+    with pytest.raises(UserFixableError) as caught:
+        read_mastersheet("https://example.com/sheet.xlsx", DOMAIN, fetch=_http_error(404))
+    assert "مش متشارك" not in str(caught.value)
