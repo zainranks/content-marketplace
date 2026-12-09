@@ -164,3 +164,28 @@ def test_an_unchanged_re_import_keeps_the_validation_approval_and_a_changed_one_
     assert read_json(niche.paths.import_json)["imported_at"] == NOW
     importer.run(niche, sheet(tmp_path, {"Courses": COURSES[:2], "Blog": BLOG}), now="2026-12-10T10:00:00+00:00")
     assert gates.inputs_changed(niche.paths, "validation") == ["imports/mastersheet.json"]
+
+
+# ---- an import that finds no page never replaces the previous one (code review M1)
+
+def _files(niche):
+    return (niche.paths.keywords_input.read_bytes(), niche.paths.import_json.read_bytes(),
+            (niche.paths.reports / "import.md").read_bytes())
+
+
+def test_an_import_with_no_page_keeps_the_previous_import_and_names_the_cause(tmp_path):
+    niche = niche_for(tmp_path)
+    importer.run(niche, sheet(tmp_path), now=NOW)
+    before = _files(niche)
+    wrong = write_workbook(tmp_path / "wrong.xlsx", {"Sheet1": [["Keyword idea", "Volume"], ["a", "10"]]})
+    with pytest.raises(UserFixableError, match="Sheet1") as caught:
+        importer.run(niche, wrong, now="2026-12-09T10:00:00+00:00")
+    assert "header" in str(caught.value) and "--tabs" in str(caught.value)
+    assert _files(niche) == before
+
+
+def test_cli_exits_non_zero_when_the_sheet_gives_no_page(tmp_path):
+    niche = niche_for(tmp_path)
+    wrong = write_workbook(tmp_path / "wrong.xlsx", {"Sheet1": [["Keyword idea", "Volume"], ["a", "10"]]})
+    assert main(["--niche", str(niche.root), "import", "mastersheet", wrong]) != 0
+    assert not niche.paths.import_json.exists()
