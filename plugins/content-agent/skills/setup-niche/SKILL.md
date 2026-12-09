@@ -66,6 +66,11 @@ Ask each question alone, with a suggested answer, and never ask what you can loo
 
 ## 3. Create the folder
 
+Put the folder where the person says (one folder per client, for example `~/clients/<client>`). When it
+is created, tell them to open Claude Code inside that folder every time they work on this client: the
+commands find `niche.md` from the working folder, and from any other folder they print "No niche.md
+found". If they open Claude Code elsewhere, pass the folder with `--niche "<folder>"` instead.
+
 ```
 content-agent niche init --dir <folder> --name "<name>" --domain <domain> --language <code> --location <code> --supported-types blog_post,hub --competitors a.com,b.com
 ```

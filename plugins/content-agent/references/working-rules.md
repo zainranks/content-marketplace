@@ -44,11 +44,15 @@ A review that ends in `revise` or `escalate` also exits 0: read the verdict.
 These commands record a person's decision under their name. The plugin refuses them when an agent
 runs them. Ask the person to type them, in this chat with a leading `!`, or in their own terminal:
 
-- `content-agent approve <gate> --by "<name>"` — gates: `validation`, `map`, `gap`, `brief:<page-id>`
+- `content-agent approve <gate> --by "<name>"` — gates: `validation`, `map`, `gap`, `brief:<page-id>`, `interview:<page-id>`, `interview:all-pending`, `template:<name>`
 - `content-agent publish <page-id> --url <url> --by "<name>"`
 - `content-agent map set-status <page-id> <status> --by "<name>"`
 - `content-agent brief reclassify <page-id> --by "<name>"` and `content-agent brief keep <page-id> --by "<name>"`
 - `content-agent coverage keep <page-id> --by "<name>"`
+
+The one exception is `content-agent brief finalize`: it records the brief approval automatically, and
+only while the person's `interview:` approval still holds and the brief matches the answers. Editing
+the answers cancels both.
 
 Then stop and wait. Do not record the decision any other way, and do not continue as if it were made.
 Editing a file a person approved (a decision CSV, a brief) reopens its approval: say so when you do it.
@@ -72,6 +76,7 @@ Editing a file a person approved (a decision CSV, a brief) reopens its approval:
 |------------|-------------------------------|
 | scripts only | `topical-map.json`, `decisions/approvals.json`, `spend.jsonl`, `serp-cache/`, `runs/`, `briefs/*.data.json`, `reviews/*.review.json`, `reviews/*.review.md` |
 | a person, helped by an agent | `niche.md`, `keywords-input.csv`, `decisions/*.csv`, `formats/`, `sources/` |
+| the main conversation | `briefs/<page-id>.answers.json` (the person's interview answers), `briefs/<page-id>.fanout.json` (the researcher's fan-out block, saved verbatim) |
 | the agent that writes the brief | `briefs/<page-id>.brief.json` (then `content-agent brief render` writes `briefs/<page-id>.md`) |
 | content-writer only | `drafts/<page-id>.md` |
 | content-reviewer only | `reviews/<page-id>.judgments.json` |
