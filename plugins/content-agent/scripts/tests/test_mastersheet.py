@@ -227,3 +227,80 @@ def test_a_404_from_a_plain_link_is_not_called_unshared():
     with pytest.raises(UserFixableError) as caught:
         read_mastersheet("https://example.com/sheet.xlsx", DOMAIN, fetch=_http_error(404))
     assert "مش متشارك" not in str(caught.value)
+
+
+# ---- a hyperlinked keyword cell is its displayed text (code review H1)
+
+def _linked_sheet(tmp_path, links: dict[str, str], rows: list[list[object]]) -> str:
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Courses"
+    for row in rows:
+        sheet.append(row)
+    for ref, target in links.items():
+        sheet[ref].hyperlink = target
+    path = tmp_path / "linked.xlsx"
+    workbook.save(path)
+    return str(path)
+
+
+def test_a_hyperlinked_keyword_cell_keeps_its_text_and_its_link_is_classified(tmp_path):
+    rows = [["Topic", "KWs", "Status"], ["كورس تجويد اونلاين", "تعلم التجويد", "Done"],
+            ["حفظ القرآن للأطفال", "حفظ القرآن", None], ["quran app", "app", None]]
+    links = {"A2": DOC, "A3": f"https://{DOMAIN}/kids-quran/", "B3": f"https://{DOMAIN}/hifz/"}
+    found, _ = read_mastersheet(_linked_sheet(tmp_path, links, rows), DOMAIN)
+    by_keyword = {r.main_keyword: r for r in found}
+    assert list(by_keyword) == ["كورس تجويد اونلاين", "حفظ القرآن للأطفال", "quran app"]
+    assert by_keyword["كورس تجويد اونلاين"].client_doc == DOC
+    kids = by_keyword["حفظ القرآن للأطفال"]
+    assert (kids.url, kids.secondary) == (f"https://{DOMAIN}/kids-quran/", ("حفظ القرآن",))
+
+
+def test_a_linked_label_in_another_column_still_gives_its_target(tmp_path):
+    rows = [["Topic", "KWs", "Doc"], ["tajweed course", "tajweed", "Brief"]]
+    found, _ = read_mastersheet(_linked_sheet(tmp_path, {"C2": DOC}, rows), DOMAIN)
+    assert found[0].client_doc == DOC
+
+
+def test_a_keyword_cell_that_shows_only_a_url_is_skipped_with_a_reason(tmp_path):
+    tabs = {"T": [["Topic", "KW"], [f"https://{DOMAIN}/x/", "a"], [f"www.{DOMAIN}/y/", "b"], ["real kw", "c"]]}
+    rows, report = read(tmp_path, tabs)
+    assert [r.main_keyword for r in rows] == ["real kw"]
+    assert any("T#2" in line and "رابط" in line for line in report)
+    assert any("T#3" in line for line in report)
+
+
+# ---- Arabic and annotated main-keyword headers (code review L1)
+
+@pytest.mark.parametrize("header", ["الكلمة المفتاحية الرئيسية", "الكلمه المفتاحيه الرئيسيه", "الكلمة الرئيسية",
+                                    "Main Keyword (EMQ)", "Main KW", "Primary Keyword"])
+def test_common_main_keyword_headers_are_recognised(tmp_path, header):
+    rows, report = read(tmp_path, {"T": [[header, "KWs"], ["كورس قرآن", "حفظ"]]})
+    assert [r.main_keyword for r in rows] == ["كورس قرآن"], report
+
+
+def test_arabic_secondary_header_is_recognised(tmp_path):
+    rows, _ = read(tmp_path, {"T": [["الكلمة المفتاحية الرئيسية", "الكلمات الثانوية"], ["كورس قرآن", "حفظ | تجويد"]]})
+    assert rows[0].secondary == ("حفظ", "تجويد")
+
+
+# ---- own-site URLs typed without a scheme or on a subdomain (code review M2, L2)
+
+@pytest.mark.parametrize(("cell", "url"), [
+    (f"{DOMAIN}/courses/", f"https://{DOMAIN}/courses/"),
+    (f"www.{DOMAIN}/x", f"https://www.{DOMAIN}/x"),
+    (f"https://ar.{DOMAIN}/courses/", f"https://ar.{DOMAIN}/courses/"),
+    (f"ar.{DOMAIN}/blog/a", f"https://ar.{DOMAIN}/blog/a"),
+])
+def test_own_urls_without_a_scheme_or_on_a_subdomain_are_the_page_url(tmp_path, cell, url):
+    rows, _ = read(tmp_path, {"T": [["Topic", "KW", "URL"], ["kw", "a", cell]]})
+    assert rows[0].url == url
+    assert rows[0].notes == {}
+
+
+@pytest.mark.parametrize("cell", [f"not{DOMAIN}/x", f"https://{DOMAIN}.evil.com/x", DOMAIN, "node.js"])
+def test_foreign_or_bare_hosts_are_not_the_page_url(tmp_path, cell):
+    rows, _ = read(tmp_path, {"T": [["Topic", "KW", "URL"], ["kw", "a", cell]]})
+    assert rows[0].url == ""

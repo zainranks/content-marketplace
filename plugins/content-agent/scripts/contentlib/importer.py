@@ -127,6 +127,18 @@ def _write_import(niche: Niche, source: str, pages: list[dict], now: str | None)
     write_json(niche.paths.import_json, {"source": source, "imported_at": now or now_iso(), "pages": pages})
 
 
+def _refuse_empty(source: str, notes: list[str], skipped: list[SheetRow]) -> UserFixableError:
+    """No page found: `run` writes nothing, so the previous import stays; say why it most likely happened."""
+    details = [*notes, *(f"{page_ref(r)}: skipped URL ({r.url})" for r in skipped)] or ["no filled row was found"]
+    return UserFixableError(
+        f"{source} gave 0 pages, so nothing was written and the previous import is kept. Likely cause: the "
+        "keyword column has a header that is not recognised (use Topic / Page / Main Keyword / "
+        "الكلمة المفتاحية الرئيسية) or the wrong tab was read. What the import saw:\n  - "
+        + "\n  - ".join(details)
+        + "\nFix: rename the main-keyword header in the sheet, or name the right tab with --tabs <tab name>."
+    )
+
+
 def run(niche: Niche, source: str, tabs: tuple[str, ...] = (), *, replace: bool = False,
         now: str | None = None) -> dict:
     """Import the sheet; returns the summary (counts per tab, skipped and unknown-role pages)."""
@@ -135,6 +147,8 @@ def run(niche: Niche, source: str, tabs: tuple[str, ...] = (), *, replace: bool 
     rows, notes = read_mastersheet(source, niche.domain, tabs=tabs, skip_tabs=niche.skip_tabs,
                                    existing_marker=niche.existing_marker)
     kept, skipped = _split_skipped(rows, niche)
+    if not kept:
+        raise _refuse_empty(source, notes, skipped)
     kept, secondary_of, moved = _main_keywords_first(kept)
     notes = [*notes, *moved]
     pages = [_page(row, niche, secondary_of.get(page_ref(row), [])) for row in kept]

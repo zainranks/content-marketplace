@@ -31,6 +31,10 @@ start over (it replaces the earlier import). The same sheet always gives the sam
 it again is safe. Show the person what it reports: tabs read, pages found, rows skipped, pages marked
 as existing, anything it could not read.
 
+An import that finds no page stops with an error and leaves the previous import as it was. Show the
+person its message: most often the main-keyword column has a header the import does not know, or the
+wrong tab was read. Ask them which tab and column hold the main keywords; do not rename anything yourself.
+
 ## 2. Estimate, then validate
 
 1. `content-agent validate estimate --json` (free): the number of requests and the cost. Add
@@ -65,7 +69,9 @@ validation must be approved again. Never run the approval yourself.
 It builds `decisions/map.csv` from the import and the approved validation. Report what it says:
 pages per pillar and cluster, which are planned and which exist already (to be rewritten), and the
 redirects (existing URLs whose keyword now belongs to another page). Then `content-agent map show
---json` for the totals.
+--json` for the totals. A secondary keyword the person decided `separate page` (or `different page type`)
+becomes a page of its own; one decided `merge → <page>` moves to that page. Page ids stay the same when
+the sheet is imported again, so briefs and drafts stay with their page.
 
 If it refuses because `decisions/map.csv` holds a person's edits or approval, it names the pages that
 differ. Show them to the person and stop: keeping the file is their call (they edit it and approve it with
