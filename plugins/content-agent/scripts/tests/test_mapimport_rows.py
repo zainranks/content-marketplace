@@ -2,7 +2,8 @@
 import pytest
 from test_mapimport import build, map_pages, sheet_page, vrow
 
-from contentlib import mapimport
+from contentlib import decisions, gates, mapimport, mapio
+from contentlib.store import write_csv, write_json
 
 # ---- approved decisions on secondary rows (H2)
 
@@ -73,3 +74,72 @@ def test_a_secondary_merged_into_a_head_that_loses_the_survivor_vote_is_not_lost
     assert sorted(found) == ["online quran course", "tajweed course"]
     assert found["online quran course"]["secondary_keywords"] == []
     assert set(found["tajweed course"]["secondary_keywords"]) == {"makharij", "quran rules"}
+
+
+# ---- page ids stay with their page across re-imports (H6)
+
+SURAH, PICTURE = "سورة الملك", "صورة الملك"  # both transliterate to swra-almlk
+ONLINE_URL = "https://example.com/courses/online/"
+
+
+def reimport(niche, pages, rows=None):
+    """The person re-imports a changed sheet, re-approves validation and rebuilds the map."""
+    write_json(niche.paths.import_json, {"source": "m.xlsx", "imported_at": "2026-12-09", "pages": pages})
+    write_csv(niche.paths.decisions / "validation.csv", rows or [vrow(p["main_keyword"], "keep") for p in pages],
+              decisions.VALIDATION_COLUMNS)
+    gates.approve(niche.paths, "validation", by="Sara")
+    mapimport.run(niche)
+
+
+def ids_and_status(niche):
+    return {keyword: (page["id"], page["status"]) for keyword, page in map_pages(niche).items()}
+
+
+def set_status(niche, page_id, status):
+    data = mapio.set_status(mapio.load_map(niche.paths.topical_map), page_id, status, by="Sara")
+    mapio.save_map(niche.paths.topical_map, data, known_types=niche.known_types)
+
+
+def test_colliding_slugs_get_two_distinct_ids(tmp_path):
+    pages = [sheet_page("Blog#2", SURAH, "c"), sheet_page("Blog#3", PICTURE, "c")]
+    niche = build(tmp_path, pages=pages)
+    mapimport.run(niche)
+    assert ids_and_status(niche) == {SURAH: ("swra-almlk", "planned"), PICTURE: ("swra-almlk-2", "planned")}
+
+
+def test_a_reordered_sheet_with_a_dropped_page_keeps_every_surviving_id_and_status(tmp_path):
+    surah, picture = sheet_page("Blog#2", SURAH, "c"), sheet_page("Blog#3", PICTURE, "c")
+    other, gone = sheet_page("Blog#4", "tafsir", "c"), sheet_page("Blog#5", "gone page", "c")
+    niche = build(tmp_path, pages=[surah, picture, other, gone])
+    mapimport.run(niche)
+    set_status(niche, "swra-almlk", "briefed")
+    set_status(niche, "tafsir", "briefed")
+    before = ids_and_status(niche)
+    reimport(niche, [other, picture, surah])
+    after = ids_and_status(niche)
+    assert after == {k: v for k, v in before.items() if k != "gone page"}
+    assert after[SURAH] == ("swra-almlk", "briefed")
+
+
+def test_the_page_that_kept_a_suffix_keeps_it_when_the_first_collider_is_dropped(tmp_path):
+    surah, picture = sheet_page("Blog#2", SURAH, "c"), sheet_page("Blog#3", PICTURE, "c")
+    niche = build(tmp_path, pages=[surah, picture])
+    mapimport.run(niche)
+    set_status(niche, "swra-almlk-2", "briefed")
+    reimport(niche, [picture])
+    assert ids_and_status(niche) == {PICTURE: ("swra-almlk-2", "briefed")}
+
+
+def test_a_new_page_never_takes_an_id_another_page_already_has(tmp_path):
+    niche = build(tmp_path, pages=[sheet_page("Blog#2", SURAH, "c")])
+    mapimport.run(niche)
+    reimport(niche, [sheet_page("Blog#2", PICTURE, "c"), sheet_page("Blog#3", SURAH, "c")])
+    assert ids_and_status(niche) == {SURAH: ("swra-almlk", "planned"), PICTURE: ("swra-almlk-2", "planned")}
+
+
+def test_a_page_whose_keyword_was_renamed_keeps_its_id_by_its_url(tmp_path):
+    live = sheet_page("Courses#2", "online quran course", "Quran", ONLINE_URL, "existing")
+    niche = build(tmp_path, pages=[live])
+    mapimport.run(niche)
+    reimport(niche, [{**live, "main_keyword": "quran lessons online"}])
+    assert ids_and_status(niche) == {"quran lessons online": ("online-quran-course", "needs_rewrite")}
