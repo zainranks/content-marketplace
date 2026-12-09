@@ -4,6 +4,7 @@ from support import make_niche
 from test_standards_checks import COMPLIANT, KEYWORD, brief, draft_of, swap
 
 from contentlib import standards_checks, standards_guide
+from contentlib.store import write_json
 
 SECONDARY = "أدوات السيو المجانية"
 WITH_SECONDARY = swap("<!-- section: hard_cta -->", f"""<!-- section: tools -->
@@ -116,3 +117,37 @@ def test_a_competitor_source_fails_the_style_check(niche):
     text = with_sources("[دليل](https://rival-one.com/guide)")
     found = standards_checks.standards_style(niche, draft_of(text), brief(sources_section=True))
     assert found["status"] == "fail" and any("rival-one.com" in m for m in found["missing"])
+
+
+# ------------------------------------------------------------------ fixes from the branch review
+
+def serp_of(*urls: str) -> list[dict]:
+    return [{"position": n, "url": url, "title": "t"} for n, url in enumerate(urls, start=1)]
+
+
+def test_credible_sites_that_rank_in_the_serp_are_not_competitors(niche):
+    urls = ("https://ar.wikipedia.org/wiki/x", "https://www.moh.gov.sa/a", "https://www.who.int/a",
+            "https://www.cu.edu.eg/a", "https://www.ox.ac.uk/a")
+    text = with_sources(*(f"[s]({url})" for url in urls))
+    assert sources(niche, text, serp_references=serp_of(*urls)) == []
+
+
+def test_a_listed_competitor_stays_a_competitor_even_on_a_credible_looking_host(tmp_path):
+    found = make_niche(tmp_path, writing_standards="seo-acuity", competitors=["rival.edu.eg"])
+    assert sources(found, with_sources("[s](https://rival.edu.eg/a)"))
+
+
+def test_the_serp_comes_from_data_json_when_the_brief_leaves_it_out(niche):
+    write_json(niche.paths.brief_data("seo-guide"), {"serp_references": serp_of("https://serp-rival.net/a")})
+    assert sources(niche, with_sources("[x](https://serp-rival.net/b)"), page_id="seo-guide")
+
+
+def test_an_image_marker_or_list_before_the_first_paragraph_is_skipped():
+    text = swap(f"## خطوات {KEYWORD}\n", f"## خطوات {KEYWORD}\n[image: خطوات]\n\n- نقطة أولى\n- نقطة ثانية\n\n")
+    assert first_paragraph(text) == []
+
+
+def test_a_strict_template_page_skips_the_keyword_under_h2_rules():
+    text = swap(f"## خطوات {KEYWORD}\n{KEYWORD} تبدأ", f"## خطوات {KEYWORD}\nالعمل يبدأ")
+    strict = standards_checks.standards_structure(draft_of(text), brief(secondary_keywords=[SECONDARY]), strict=True)
+    assert not any("أول فقرة" in m or "الثانوية" in m for m in strict["missing"])

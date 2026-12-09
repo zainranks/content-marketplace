@@ -211,7 +211,7 @@ def _run_checks(niche: Niche, draft: Draft, markdown: str, brief: dict, spec: Fo
         if fanout.has_items(brief):
             results.append(fanout.coverage_check(draft, brief, frozenset(), niche.thresholds))
     if ws.is_seo_acuity(niche):
-        results += standards_checks.run(niche, draft, brief)
+        results += standards_checks.run(niche, draft, brief, strict=spec.strict)
     return results
 
 

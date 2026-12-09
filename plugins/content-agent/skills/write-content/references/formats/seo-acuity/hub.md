@@ -42,11 +42,12 @@ and say what the reader will find below), the Take Away (bold label line plus 3-
 clusters, hard_cta, conclusion, faq, and sources only when the brief says so. No comparison table.
 
 Clusters (first H2, with the main keyword in the heading): open with a bridge paragraph that defines
-the topic in one "[X] is [Y]" sentence, then one H3 per cluster of the pillar, in the order of the
-topical map. Each H3 gives a two to four sentence summary of what the cluster covers and what the
-reader learns there. Links: the niche's setting decides. Only when the brief lists internal links, link
-each listed page with a descriptive anchor in the `[anchor](page:<page-id>)` form and link every one
-of them. When the brief lists none (internal_links is off), write no link, no URL and no placeholder:
+the topic in one "[X] is [Y]" sentence with the main keyword in it, then one H3 per cluster of the pillar,
+in the order of the topical map. Each H3 gives a two to four sentence summary of what the cluster covers
+and what the reader learns there. Links: internal links are on by default and the writing guide requires
+them; link each page the brief lists with a descriptive anchor in the `[anchor](page:<page-id>)` form and
+link every one of them. Only when the brief says "Internal links: off" (the niche turned them off), write
+no link, no URL and no placeholder:
 the summaries alone carry the section. Do not copy paragraphs from the cluster pages; summarize.
 
 Soft CTAs: two or three light mentions of the client's offer where a cluster touches what the client

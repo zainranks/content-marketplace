@@ -12,9 +12,17 @@ from contentlib import mdparse, textutils
 from contentlib import writing_standards as ws
 from contentlib.mdparse import Draft, Section
 from contentlib.niche import Niche
+from contentlib.store import read_json
 
 MATCHING = ("exact", "partial")
 _URL = re.compile(r"https?://[^\s)\]>\"']+", re.I)
+_MARKER_ONLY = re.compile(r"^\[[^\]\n]+\]$")
+# A site that ranks in the SERP is a competitor unless it is a credible public source the guide asks for:
+# a government, academic, international or military domain (also as a country's second level: gov.sa,
+# edu.eg, ac.uk) or one of these reference sites. A site the niche lists as a competitor always is one.
+CREDIBLE_LABELS = ("gov", "edu", "ac", "int", "mil")
+CREDIBLE_SITES = ("wikipedia.org",)
+CREDIBLE_LABEL_DEPTH = 2  # the last two labels of the host: "moh.gov.sa" -> gov, sa
 
 
 def _mentions(keyword: str, text: str) -> bool:
@@ -26,8 +34,8 @@ def _first_paragraph(section: Section) -> str:
     for block in mdparse.parse_blocks(section.body):
         if block.kind == "heading":
             return ""
-        text = mdparse.plain_text(block.text) if block.kind == "paragraph" else ""
-        if text.strip():  # a comment-only line is not the paragraph a reader sees
+        text = mdparse.plain_text(block.text).strip() if block.kind == "paragraph" else ""
+        if text and not _MARKER_ONLY.match(text):  # lists, tables, comments and [image: …] are skipped
             return text
     return ""
 
@@ -70,11 +78,25 @@ def secondary_keywords_in_h2(draft: Draft, brief: dict) -> list[str]:
 
 # ------------------------------------------------------------------ sources: never a competitor
 
+def _serp_rows(niche: Niche, brief: dict) -> list:
+    """The brief's `serp_references`, or the ones `brief prepare` wrote to data.json when the brief left them out."""
+    rows = brief.get("serp_references")
+    if not isinstance(rows, list) and brief.get("page_id"):
+        data = read_json(niche.paths.brief_data(str(brief["page_id"])), default=None)
+        rows = data.get("serp_references") if isinstance(data, dict) else None
+    return rows if isinstance(rows, list) else []
+
+
+def _credible(host: str) -> bool:
+    labels = host.split(".")[-CREDIBLE_LABEL_DEPTH:]
+    return any(label in CREDIBLE_LABELS for label in labels) or any(_same_site(host, s) for s in CREDIBLE_SITES)
+
+
 def _competitors(niche: Niche, brief: dict) -> set[str]:
-    """The niche's competitors and every site that ranks in the brief's SERP, never the niche's own domain."""
-    serp = brief.get("serp_references") if isinstance(brief.get("serp_references"), list) else []
-    hosts = {textutils.host_of(c) for c in niche.competitors}
-    hosts |= {textutils.host_of(str(row.get("url") or "")) for row in serp if isinstance(row, dict)}
+    """The niche's competitors and every non-credible site that ranks in the SERP, never the niche's own domain."""
+    rows = [row for row in _serp_rows(niche, brief) if isinstance(row, dict)]
+    ranking = {textutils.host_of(str(row.get("url") or "")) for row in rows}
+    hosts = {textutils.host_of(c) for c in niche.competitors} | {h for h in ranking if not _credible(h)}
     own = textutils.host_of(niche.domain)
     return {host for host in hosts if host and not _same_site(host, own)}
 

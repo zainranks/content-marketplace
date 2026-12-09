@@ -53,9 +53,12 @@ the script only, so their terms must be the words a good article really uses.
 
 Rows that depend on the niche's `niche.md` front matter:
 
-- `internal_links: false` (the default under `writing_standards: seo-acuity`): leave `internal_links` out
+- `internal_links: false` (set by the person; the default is `true` for every profile): leave `internal_links` out
   or empty. A non-empty list is a problem, and the "the map plans a link" problem is not raised. The
   rendered brief says "Internal links: off".
+- `writing_standards: seo-acuity` with links on: at least one `internal_links` item while the map has
+  another page, and `target_length.min_words` at least the article type's floor (informational and
+  comparison 1500, how-to 2000, commercial-service 800; a commercial-service `max_words` at most 1200).
 - `writing_standards: default` ignores every field of the next section.
 
 ## Under `writing_standards: seo-acuity` (every row is a problem unless marked warning)

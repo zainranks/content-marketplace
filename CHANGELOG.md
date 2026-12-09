@@ -6,6 +6,12 @@
   keyword; every secondary keyword needs an H2 of its own with the keyword in the first paragraph under it.
 - **Internal links are required:** on by default for every profile; a seo-acuity brief needs at least one
   while the map has another page. `niche init --writing-standards seo-acuity` no longer turns them off.
+  A seo-acuity niche that never set `internal_links` now has links on: `coverage audit` starts to report
+  missing links and orphan pages there. Set `internal_links: false` in niche.md to keep the old behaviour.
+- **What counts as a competitor source:** the niche's `competitors`, and any site ranking in the page's
+  SERP (from the brief or its data.json) except credible public ones (gov, edu, ac, int, mil domains,
+  also as a country's second level, and Wikipedia). A strict-template page (`exact_sections`) skips the
+  keyword-under-H2 rules, since its headings are the client's own.
 - **Length floor per article type:** informational and comparison 1500-2000, how-to 2000-3000,
   commercial-service 800-1200 (never above 1200). Checked by `brief check`; briefs approved before are not
   re-blocked at review.

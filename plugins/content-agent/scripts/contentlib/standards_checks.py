@@ -228,8 +228,15 @@ STRUCTURE_RULES: tuple[Rule, ...] = (
 )
 
 
-def standards_structure(draft: Draft, brief: dict) -> dict:
-    return _finish("standards_structure", [rule(draft, brief) for rule in STRUCTURE_RULES], [])
+# A strict-template page copies the client's own headings (`exact_sections`): its H2s cannot be chosen per keyword.
+KEYWORD_UNDER_H2_RULES: tuple[Rule, ...] = (
+    standards_guide.main_keyword_in_first_paragraph, standards_guide.secondary_keywords_in_h2,
+)
+
+
+def standards_structure(draft: Draft, brief: dict, strict: bool = False) -> dict:
+    rules = [rule for rule in STRUCTURE_RULES if not (strict and rule in KEYWORD_UNDER_H2_RULES)]
+    return _finish("standards_structure", [rule(draft, brief) for rule in rules], [])
 
 
 # ------------------------------------------------------------------ style
@@ -344,6 +351,6 @@ def standards_judgment_placeholder() -> dict:
                        details=[f"يحكم المراجِع على معايير الكتابة الـ {len(ws.CRITERIA)} مع اقتباس من الدرافت"])
 
 
-def run(niche: Niche, draft: Draft, brief: dict) -> list[dict]:
-    return [standards_structure(draft, brief), standards_style(niche, draft, brief),
+def run(niche: Niche, draft: Draft, brief: dict, strict: bool = False) -> list[dict]:
+    return [standards_structure(draft, brief, strict), standards_style(niche, draft, brief),
             standards_judgment_placeholder()]
