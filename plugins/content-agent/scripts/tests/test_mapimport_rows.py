@@ -76,6 +76,18 @@ def test_a_secondary_merged_into_a_head_that_loses_the_survivor_vote_is_not_lost
     assert set(found["tajweed course"]["secondary_keywords"]) == {"makharij", "quran rules"}
 
 
+def test_a_keyword_that_is_another_page_s_main_keyword_is_never_also_its_secondary(tmp_path):
+    """Older imports list a page's main keyword among an earlier page's secondaries (one validation row)."""
+    pages = [sheet_page("Courses#2", "online quran course", "Quran", secondary=["tajweed course", "quran classes"]),
+             sheet_page("Courses#3", "tajweed course", "Quran")]
+    niche = build(tmp_path, pages=pages, rows=[vrow("online quran course", "keep"), vrow("tajweed course", "keep"),
+                                               vrow("quran classes", "keep", input_type="secondary")])
+    mapimport.run(niche)
+    found = map_pages(niche)
+    assert sorted(found) == ["online quran course", "tajweed course"]
+    assert found["online quran course"]["secondary_keywords"] == ["quran classes"]
+
+
 # ---- page ids stay with their page across re-imports (H6)
 
 SURAH, PICTURE = "سورة الملك", "صورة الملك"  # both transliterate to swra-almlk

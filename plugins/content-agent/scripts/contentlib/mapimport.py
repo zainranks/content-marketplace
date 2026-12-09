@@ -185,9 +185,9 @@ def _unique(values: list[str], exclude: str) -> list[str]:
 
 
 def _secondaries(survivor: _Page, group: list[_Page], plans: dict[str, dict], verdicts: Verdicts,
-                 dismissed: set[str]) -> list[str]:
+                 excluded: set[str]) -> list[str]:
     """What was merged into any page of the group, the merged-away pages themselves and the sheet secondaries
-    no person sent elsewhere; dropped keywords left out."""
+    no person sent elsewhere; `excluded` (dropped keywords, the main keywords of the map's pages) left out."""
     found: list[str] = []
     for member in [survivor, *(p for p in group if p is not survivor)]:
         plan = plans.get(normalize_text(member.keyword)) or {}
@@ -195,7 +195,7 @@ def _secondaries(survivor: _Page, group: list[_Page], plans: dict[str, dict], ve
         found += [] if member is survivor else [member.keyword]
         found += [*plan.get("secondary_keywords", []),
                   *(k for k in member.sheet["secondary"] if normalize_text(k) not in leaving)]
-    return _unique([k for k in found if normalize_text(k) not in dismissed], survivor.keyword)
+    return _unique([k for k in found if normalize_text(k) not in excluded], survivor.keyword)
 
 
 def _references(survivor: _Page, group: list[_Page]) -> list[str]:
@@ -267,10 +267,11 @@ def _build(niche: Niche) -> tuple[list[dict], list[dict]]:
     groups = [(_survivor(g), g) for g in _groups(pages)]
     layout = _layout([s for s, _ in groups])
     page_ids = _page_ids([s for s, _ in groups], _known_ids(niche))
+    excluded = dismissed | {normalize_text(s.keyword) for s, _ in groups}  # a page's main is nobody's secondary
     out, redirects = [], []
     for (survivor, group), page_id in zip(groups, page_ids, strict=True):
         row = _row(survivor, group, _plan_of(survivor, group, plans), page_id,
-                   _secondaries(survivor, group, plans, verdicts, dismissed))
+                   _secondaries(survivor, group, plans, verdicts, excluded))
         pillar_id, pillar_title, cluster_id, cluster_title = layout[survivor.sheet["page_ref"]]
         out.append({**row, "pillar_id": pillar_id, "pillar_title": pillar_title, "cluster_id": cluster_id,
                     "cluster_title": cluster_title})
