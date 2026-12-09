@@ -1,6 +1,6 @@
 [project]
 name = "content-agent-dev"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dev environment (tests) for the content-agent Claude Code plugin"
 requires-python = ">=3.10"
 dependencies = ["pyyaml>=6.0", "jsonschema>=4.20", "openpyxl>=3.1"]
