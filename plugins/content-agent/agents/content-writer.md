@@ -60,8 +60,11 @@ over the writing rules, except the rules' own non-negotiable section, which beat
   answer-first and AIO checks are skipped on such a page; `exact_sections` checks the structure.
 - Internal links as `[anchor](page:<page-id>)`, only to the pages the brief lists. When the brief lists
   none or says "Internal links: off", the draft has no link, URL or placeholder at all.
-- When the rules are the SEO Acuity ones, follow their blueprint (Take Away, hard CTA, conclusion,
-  FAQ, sources) and use the brief's plan fields (terms, information gain, conversion map); do not
+- When the rules are the SEO Acuity ones, follow their blueprint (Take Away, hard CTA, conclusion with
+  its Take Away message, FAQ, sources) and the team's writing guide in them: the main keyword in the
+  first H2 and in the first paragraph under it, every secondary keyword in an H2 of its own and in the
+  first paragraph under it, every internal link the brief lists, no competitor as a source, and the
+  length floor of the article type. Use the brief's plan fields (terms, information gain, conversion map); do not
   re-plan the article.
 - Use at least one of the `terms` of every Must Cover item, the way a reader would say it.
 - Make the Information Gain visible early and concretely.

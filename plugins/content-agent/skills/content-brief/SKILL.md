@@ -85,8 +85,13 @@ Then write `briefs/<page-id>.brief.json` (you may write these two files; never t
 - `must_cover`: subtopics from the shared headings, entities from the frequent terms, the useful
   questions, and `fanout` (one entry per query of the fan-out file); give every item the `terms` a good article would really use;
 - `internal_links`: every page of `links.links_to`, each with an anchor idea; when the niche has
-  `internal_links: false`, leave it out (data.json then has no links to suggest);
-- `target_length` from `length.suggested`; the interview's answers in their fields and in `answers`.
+  `internal_links: false`, leave it out (data.json then has no links to suggest). Under `seo-acuity` at
+  least one link is required while the map has another page: when `links.links_to` is empty, pick the
+  closest page of the map (same cluster or pillar hub) and say so to the person;
+- `target_length` from `length.suggested`; under `seo-acuity` never below the writing guide's floor for the
+  article type (informational and comparison 1500-2000, how-to 2000-3000, commercial-service 800-1200 and
+  never above 1200): raise the suggestion to the floor when the competitors are shorter;
+  the interview's answers in their fields and in `answers`.
 
 Under `seo-acuity` also fill the plan (`references/brief-json.md`, section "Under seo-acuity"). From
 data.json and the SERP: `article_type` (from the format), `search_intent_statement`, `topic_terms`,

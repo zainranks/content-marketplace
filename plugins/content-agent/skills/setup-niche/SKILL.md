@@ -51,11 +51,12 @@ Ask each question alone, with a suggested answer, and never ask what you can loo
 11. Whether any threshold should differ from the defaults (usually no: start with the defaults).
 12. The writing standards: `default` (the plugin's general rules) or `seo-acuity` (the SEO Acuity
     standards: a fixed blueprint with a Take Away, a hard CTA, a conclusion and an FAQ, a pre-write
-    plan in every brief, and style and structure checks in the review). Suggest `default` unless the
-    person says the articles follow the SEO Acuity standards.
-13. Whether the articles carry internal links to the site's other pages. Suggested: yes under `default`,
-    no under `seo-acuity` (that standard forbids them). With links off, briefs plan none, drafts must
-    contain none and nothing is reported as an orphan page.
+    plan in every brief, and style and structure checks in the review, with the team's writing guide).
+    Suggest `seo-acuity` (it is the team's standard for every new client) unless the person says the
+    articles follow other rules; pass `--writing-standards seo-acuity`.
+13. Whether the articles carry internal links to the site's other pages. Suggested: yes (the writing
+    guide does not accept an article without internal links). With links off, briefs plan none, drafts
+    must contain none and nothing is reported as an orphan page.
 14. Under `seo-acuity` only: where the client's own material lives. It goes in the niche's `sources/`
     folder and is the writers' primary source; ask for the files, and for the client's default CTA.
 

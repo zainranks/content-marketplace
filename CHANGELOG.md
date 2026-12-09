@@ -1,5 +1,19 @@
 # Changelog
 
+## The team's writing guide in the seo-acuity standards (2026-12-09)
+
+- **Keywords in their H2 and under it:** the first paragraph under the first H2 must hold the main
+  keyword; every secondary keyword needs an H2 of its own with the keyword in the first paragraph under it.
+- **Internal links are required:** on by default for every profile; a seo-acuity brief needs at least one
+  while the map has another page. `niche init --writing-standards seo-acuity` no longer turns them off.
+- **Length floor per article type:** informational and comparison 1500-2000, how-to 2000-3000,
+  commercial-service 800-1200 (never above 1200). Checked by `brief check`; briefs approved before are not
+  re-blocked at review.
+- **No competitor as a source:** a Sources link to one of the niche's competitors, or to a site in the
+  brief's SERP, fails the review; the fact-checker flags it too.
+- **The conclusion's Take Away message** is a new reviewer criterion (`conclusion_takeaway`).
+- **New niches:** the setup suggests `seo-acuity`.
+
 ## Fixes from the full review (2026-12-09)
 
 - **Mastersheet import:** a keyword cell with a link is read as its shown text, never the URL; an

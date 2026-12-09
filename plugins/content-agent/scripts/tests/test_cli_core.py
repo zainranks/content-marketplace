@@ -79,11 +79,16 @@ def test_niche_init_can_choose_seo_acuity_and_the_links_switch(tmp_path, capsys)
     assert "sources/" in body and "CTA button placeholder" in body
 
 
-def test_niche_init_seo_acuity_turns_links_off_unless_asked(tmp_path, capsys):
+def test_niche_init_seo_acuity_keeps_links_on_unless_asked(tmp_path, capsys):
+    """The team's writing guide (2026-12-09) does not accept an article without internal links."""
     folder = tmp_path / "acuity"
     run(capsys, "niche", "init", "--dir", str(folder), "--name", "a", "--domain", "a.com", "--language", "ar",
         "--location", "2682", "--writing-standards", "seo-acuity")
-    assert load_niche(folder).internal_links is False
+    assert load_niche(folder).internal_links is True
+    off = tmp_path / "off"
+    run(capsys, "niche", "init", "--dir", str(off), "--name", "a", "--domain", "a.com", "--language", "ar",
+        "--location", "2682", "--writing-standards", "seo-acuity", "--internal-links", "false")
+    assert load_niche(off).internal_links is False
 
 
 def test_niche_check_shows_the_writing_standards_and_internal_links(tmp_path, capsys):
@@ -91,10 +96,10 @@ def test_niche_check_shows_the_writing_standards_and_internal_links(tmp_path, ca
     run(capsys, "niche", "init", "--dir", str(folder), "--name", "a", "--domain", "a.com", "--language", "ar",
         "--location", "2682", "--writing-standards", "seo-acuity")
     _, out, _ = run(capsys, "--niche", str(folder), "niche", "check")
-    assert "Writing standards: seo-acuity" in out and "Internal links: off" in out
+    assert "Writing standards: seo-acuity" in out and "Internal links: on" in out
     _, out, _ = run(capsys, "--niche", str(folder), "niche", "check", "--json")
     data = json.loads(out)
-    assert data["writing_standards"] == "seo-acuity" and data["internal_links"] is False
+    assert data["writing_standards"] == "seo-acuity" and data["internal_links"] is True
 
 
 def test_niche_check_shows_default_standards_with_links_on(tmp_path, capsys):

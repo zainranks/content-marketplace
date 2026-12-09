@@ -66,6 +66,7 @@ VIOLATION criteria: `pass: false` needs a quote of the offending text and `fix`;
 | `answers_directly` | presence | the intro's first paragraph answers the main question directly, before any hook: quote it (§8) |
 | `no_padding` | violation | a paragraph that repeats a point or fills space without new information (§1.6) |
 | `no_hype` | violation | hype, filler or figurative language, such as رحلة or عالم as metaphors (§9) |
+| `conclusion_takeaway` | presence | the conclusion states the Take Away message, what the reader should leave with, not only a recap: quote it (§3) |
 
 The § numbers point to the plugin's rules file, `skills/write-content/references/standards/seo-acuity.md`;
 read it before judging. Its §10 is the writer's checklist.

@@ -10,7 +10,7 @@ default_content_type: blog_post
 # معايير الكتابة: default (القواعد العامة وقوالب البلجن) أو seo-acuity (معايير SEO Acuity: بلوبرنت ثابت،
 # خطة قبل الكتابة في البريف، Take Away وCTA وFAQ، وفحوصات أسلوب وهيكل)
 writing_standards: {{writing_standards}}
-# الروابط الداخلية في المقالات: true أو false. لو اتشالت: false تحت seo-acuity وtrue غير كده.
+# الروابط الداخلية في المقالات: true أو false. لو اتشالت: true (إرشادات الكتابة ما بتقبلش مقال من غير روابط داخلية).
 # false = البريف من غير روابط داخلية والمقال ما فيهوش روابط ومفيش تقرير يتامى (orphans)
 {{internal_links_line}}
 

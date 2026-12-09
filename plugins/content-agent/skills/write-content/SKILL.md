@@ -41,8 +41,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/working-rules.md` once per session and fo
 `comparison`, `review`, `service-page` and `hub`, and an SEO Acuity version of each; a niche adds its
 own under `formats/` for other types. No template found: stop and tell the person which file is missing.
 
-Internal links: the writer links only to the pages the brief lists. When the brief says
-"Internal links: off", the draft carries none, and you do not ask for any.
+Internal links: the writer links every page the brief lists, and only those. Under `seo-acuity` an
+article without internal links is not accepted. When the brief says "Internal links: off", the draft
+carries none, and you do not ask for any.
 
 Pass absolute paths: the writer cannot run commands to find them.
 

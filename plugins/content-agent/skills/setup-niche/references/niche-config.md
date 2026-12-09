@@ -17,7 +17,7 @@ markdown body is read by the agents (writer, reviewer, fact-checker) before ever
 | `supported_types` | no | the page types the site can build; default `[blog_post, hub]`. A keyword whose SERP wants anything else is `not a fit` |
 | `custom_types` | no | page types of this niche only (below) |
 | `writing_standards` | no | `default` (default) or `seo-acuity`: which rules the articles are written and reviewed by (below) |
-| `internal_links` | no | `true` or `false`: whether articles link to the site's other pages. Default `false` under `seo-acuity`, `true` otherwise (below) |
+| `internal_links` | no | `true` or `false`: whether articles link to the site's other pages. Default `true` (below) |
 | `page_roles` | no | `{money: ["/courses/"], informational: ["/blog/"]}`: the role of a page by URL prefix; used by the mastersheet import (below) |
 | `tab_roles` | no | `{Courses: money}`: the role of every page in a mastersheet tab when no URL prefix matches |
 | `existing_marker` | no | cell texts that mark a mastersheet row as an existing page; default `[existing, existing page, صفحة موجودة]` |
@@ -62,8 +62,8 @@ internal_links: false   # true | false
 
 `false`: briefs plan no internal links, drafts must contain none (the review fails a `page:` link) and
 nothing reports pages as orphans. `true`: links are planned in the brief and placed by the writer. The
-default follows the profile: `false` under `seo-acuity`, `true` otherwise. `content-agent niche check`
-prints both settings.
+default is `true` for every profile: under `seo-acuity` the writing guide requires at least one internal
+link in every brief while the map has another page. `content-agent niche check` prints both settings.
 
 ### custom_types
 

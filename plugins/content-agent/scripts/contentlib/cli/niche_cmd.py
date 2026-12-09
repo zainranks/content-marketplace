@@ -35,12 +35,7 @@ def _yaml_list(values: list[str]) -> str:
 
 def _standards_replacements(profile: str, internal_links: str | None) -> dict[str, str]:
     """The template's `writing_standards`, `internal_links` and the per-profile body notes."""
-    if internal_links is None:
-        links_line = "# internal_links: true"
-        if profile == ws.SEO_ACUITY:
-            links_line = "internal_links: false"
-    else:
-        links_line = f"internal_links: {internal_links}"
+    links_line = "# internal_links: true" if internal_links is None else f"internal_links: {internal_links}"
     seo_acuity = profile == ws.SEO_ACUITY
     return {
         "{{writing_standards}}": profile,
@@ -127,7 +122,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     init.add_argument("--writing-standards", choices=ws.PROFILES, default=ws.DEFAULT,
                       help="writing standards profile (default: default)")
     init.add_argument("--internal-links", choices=("true", "false"),
-                      help="internal links in articles (default: false under seo-acuity, true otherwise)")
+                      help="internal links in articles (default: true)")
     init.set_defaults(handler=_init)
 
     check = actions.add_parser("check", help="validate niche.md and show the loaded configuration")

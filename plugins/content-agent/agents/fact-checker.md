@@ -30,7 +30,10 @@ You have no web access. A claim you cannot verify from these sources is a `warni
 ## Severity
 
 - `error`: the claim contradicts an approved source; a quote is not in the corpus or is attributed
-  to the wrong source; a claim of a kind the niche's strict rules require a source for has none.
+  to the wrong source; a claim of a kind the niche's strict rules require a source for has none; a
+  source the draft cites (a link or a Sources entry) is a competitor's site (one of the niche's
+  `competitors` or a site in the brief's `serp_references`): the team's writing guide accepts only
+  credible, non-competing sources (government, academic, known organisations).
 - `warning`: a claim you cannot verify from the approved sources; a number or date without a source;
   a disputed matter presented as settled.
 
