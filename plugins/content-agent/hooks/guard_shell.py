@@ -59,6 +59,9 @@ NAMES_AND_VALUES = frozenset({  # shell words followed by names and values: no p
     "unset", "alias", "set", "shift", "return", "exit", "break", "continue", "read", "wait", "sleep", ":",
 })
 LOOPS = ("for", "select")
+VARIABLE_CHANGERS = frozenset({  # they set or unset variables in ways the guard does not follow
+    "read", "unset", "declare", "typeset", "local", "eval", "mapfile", "readarray", "getopts", "source", ".",
+})
 READ_ONLY = frozenset({
     "cat", "head", "tail", "less", "more", "bat", "wc", "ls", "stat", "file", "jq", "grep", "egrep", "fgrep",
     "rg", "diff", "cmp", "comm", "shasum", "sha256sum", "md5", "md5sum", "sort", "uniq", "cut", "tr", "column",
@@ -503,6 +506,14 @@ def _only_folder(pattern: str, here: str) -> str | None:
     return found[0] if len(found) == 1 and os.path.isdir(found[0]) else None
 
 
+def _changes_variables(command: Command) -> bool:
+    """True for a command that gives variables values the line does not spell as `NAME=value`
+    (`read`, `printf -v`, `eval`, `declare` ...): after one, no value the line gave can be relied on."""
+    _, rest = _leading(command.words)
+    name = _name(rest[0]) if rest else ""
+    return name in VARIABLE_CHANGERS or (name == "printf" and any(arg.startswith("-v") for arg in rest[1:]))
+
+
 def _sets_only(command: Command) -> bool:
     """True for a command that only gives variables a value (`d=runs`, `export d=runs`, a loop head):
     `d=runs cd $d` gives `d` to `cd` alone, after the shell has filled in `$d`."""
@@ -600,8 +611,10 @@ def _piped_reach(source: tuple, rest: list[str]) -> list[str]:
     `ls` lists. Fed by anything else, its input is unknown: every word of the pipe, and everything below
     the working folder, counts as reached."""
     at = next((index for index, word in enumerate(rest) if _name(word) in FEEDERS), None)
-    if at is None or not all(_prefix(word) for word in rest[:at]):
+    if at is None or only_text(_name(rest[0]), rest[1:]):
         return []
+    if not all(_prefix(word) for word in rest[:at]):  # an unknown program may run xargs on the pipe's input
+        return [*source, f"./{BELOW}"] if source else []
     if all(not program or only_text(_name(program[0]), program[1:]) for program in _fed_programs(rest[at:])):
         return []
     lister = next((index for index, word in enumerate(source) if _name(word) in LISTERS), None)
@@ -757,10 +770,11 @@ def _read(text: str, cwd: str | None, depth: int, bodies: list) -> Reading:
     commands, claimed = _commands(tokens, bodies)
     readings = [Reading(unread=_spliced(tokens), claimed=claimed)]
     here, scopes, known = cwd, [], {}
+    trusted = not any(_changes_variables(command) for command in commands)
     for command in commands:
         if command.words not in ([SCOPE_IN], [SCOPE_OUT]):
             readings.append(_command(command, here, depth, bodies))
-            sure = _sets_only(command) and not scopes and not command.conditional
+            sure = trusted and _sets_only(command) and not scopes and not command.conditional
             known = _known(known, readings[-1].named, sure)
         here, scopes = _after(command, here, scopes, known)
     merged = _merged(readings)

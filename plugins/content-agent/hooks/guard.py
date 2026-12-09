@@ -559,15 +559,17 @@ def _by_name(reading: guard_shell.Reading) -> tuple[str, str]:
 
 
 def _near_niche(cwd: str) -> bool:
-    """True when a folder is a niche, lies inside one, or holds one among its first `MAX_CHILDREN` folders."""
+    """True when a folder is a niche, lies inside one, or holds one. Past `MAX_CHILDREN` folders it is
+    taken to hold one: the guard errs on the side of refusing."""
     if os.path.isfile(os.path.join(cwd, NICHE_FILE)) or niche_path(os.path.join(cwd, NICHE_FILE), cwd):
         return True
     try:
         with os.scandir(cwd) as scan:
-            children = list(itertools.islice(scan, MAX_CHILDREN))
+            folders = (entry.path for entry in scan if entry.is_dir())
+            looked = list(itertools.islice(folders, MAX_CHILDREN + 1))
     except (OSError, ValueError):
         return False
-    return any(child.is_dir() and os.path.isfile(os.path.join(child.path, NICHE_FILE)) for child in children)
+    return len(looked) > MAX_CHILDREN or any(os.path.isfile(os.path.join(path, NICHE_FILE)) for path in looked)
 
 
 def _lost_rule(reading: guard_shell.Reading, cwd: str) -> tuple[str, str]:

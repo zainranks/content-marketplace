@@ -616,7 +616,9 @@ and only when every expansion in the text it stands in is quoted (`--niche "$NIC
 
 After a `cd` the guard cannot follow (`cd $(...)`, a variable the line does not plainly set once, a
 pattern that does not match exactly one folder), a relative file word is refused when the line starts in
-a niche folder or in a folder that holds one. `xargs` running a program that writes is judged by what
+a niche folder or in a folder that holds one (a folder with more subfolders than the guard looks at
+counts as holding one). A line with `read`, `printf -v`, `eval`, `declare`, `unset` and the like gives
+no variable a value the guard relies on. `xargs` running a program that writes is judged by what
 a `find` or `ls` earlier in its pipe lists; fed by anything else, everything below the working folder
 counts as reached.
 

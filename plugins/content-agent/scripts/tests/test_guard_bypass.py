@@ -217,6 +217,44 @@ def test_review_an_unknown_working_folder_inside_a_niche_fails_closed(niche, com
     assert kind == "deny", said
 
 
+@pytest.mark.parametrize("command", [
+    "cat list.txt | mywrap xargs rm",
+    "find . -name '*.md' | /usr/local/bin/runner -q xargs rm",
+])
+def test_review2_xargs_behind_an_unknown_wrapper_in_a_pipe_fails_closed(niche, command):
+    kind, said = hook(command, niche)
+    assert kind == "deny", said
+
+
+def test_review2_a_reader_that_only_names_xargs_stays_allowed(niche):
+    assert verdict("cat drafts/fadl.md | grep -c xargs", niche) == "allow"
+
+
+@pytest.mark.parametrize("command", [
+    "d=drafts; read d <<< runs; cd $d && echo x > s.json",
+    "d=drafts; printf -v d runs; cd $d && echo x > s.json",
+    "d=drafts; eval d=runs; cd $d && echo x > s.json",
+])
+def test_review2_a_command_that_changes_variables_drops_their_values(niche, command):
+    kind, said = hook(command, niche)
+    assert kind == "deny", said
+
+
+def test_review2_a_crowded_folder_counts_as_holding_a_niche(tmp_path):
+    crowded = tmp_path / "crowded"
+    for number in range(300):
+        (crowded / f"folder{number:03d}").mkdir(parents=True)
+    assert verdict("cd $(mktemp -d) && echo x > notes.txt", crowded) == "deny"
+
+
+def test_review2_files_do_not_crowd_a_folder(tmp_path):
+    files = tmp_path / "files"
+    files.mkdir()
+    for number in range(300):
+        (files / f"note{number:03d}.txt").write_text("x", encoding="utf-8")
+    assert verdict("cd $(mktemp -d) && echo x > notes.txt", files) == "allow"
+
+
 def test_review_an_unknown_working_folder_outside_a_niche_stays_allowed(niche, tmp_path):
     other = tmp_path / "other"
     other.mkdir()
