@@ -157,9 +157,9 @@ def test_reading_through_a_variable_next_to_a_niche_is_fine(site):
     assert bash('N=quran; cat "$N"/*.json', site) == ("allow", "")
 
 
-def test_a_variable_word_is_judged_where_its_fixed_start_leads(site):
-    """`$HOME/...` leads to the home folder, not to the niche next to the working folder."""
-    assert bash('rm "$HOME"/no-folder-of-this-name-here/*.json', site) == ("allow", "")
+def test_a_variable_word_is_refused_next_to_a_niche_wherever_its_fixed_start_leads(site):
+    """The fixed start only adds refusals: what is filled in after it may climb out of it (`..`)."""
+    assert refused('rm "$HOME"/no-folder-of-this-name-here/*.json', site)
 
 
 # ------------------------------------------------------------------ whole folders

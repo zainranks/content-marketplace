@@ -55,6 +55,7 @@ import os
 import re
 import shlex
 import sys
+from collections import deque
 
 import guard_globs
 import guard_shell
@@ -133,6 +134,9 @@ ROOTED = ("/", "~")  # a path that starts with one of these does not depend on t
 MAX_CHILDREN = 256  # the entries of the working folder looked at for a niche folder inside it
 _HOME_START = re.compile(r"\A(?:\$HOME|\$\{HOME\}|~)(?=/|\Z)")  # the one variable whose value the guard knows
 _FILLED_IN = re.compile(r"[$`]")  # where the part of a word the line fills in begins
+_HOME_SET = re.compile(r"(?<![\w${])HOME\b")  # HOME named on its own (`HOME=`, `export HOME`, `read HOME`)
+BRACE = "{"
+MAX_NICHE_ENTRIES = 10000  # folder entries looked at below a place before it is taken to hold a niche
 LONGEST_PATH = 4096  # a longer word, or one with a line break in it, is a text and not a path
 # the two folders of the scripts inside a text: `runs/...` anywhere, `.../runs` and `.../decisions` at the end of a path
 _FOLDER = re.compile(r"(?<![\w.-])runs/|/(?:runs|decisions)(?![\w./?=&-])")
@@ -547,44 +551,67 @@ def _unplaced(word: str, here: str | None) -> bool:
     return guard_shell.dynamic(word) or (here is None and not word.startswith(ROOTED))
 
 
-def _place_of(word: str, here: str | None, cwd: str) -> str:
+def _place_of(word: str, here: str | None, cwd: str, home_set: bool) -> str | None:
     """The folder the fixed start of a word leads to: `/srv/site/$f` is in /srv/site, `"$HOME"/a/$f` in
-    ~/a, `$f` in the word's working folder (the line's own when that one is unknown)."""
-    word = _HOME_START.sub(lambda _: os.path.expanduser("~"), word)
+    ~/a, `$f` in the word's working folder (the line's own when that one is unknown). None when it
+    cannot be placed: `$HOME` or `~` on a line that sets HOME, or a pattern in the fixed start."""
+    if _HOME_START.match(word):
+        if home_set:
+            return None
+        word = _HOME_START.sub(lambda _: os.path.expanduser("~"), word)
     cut = _FILLED_IN.search(word)
-    fixed = word[:cut.start()] if cut else word
-    head = fixed[:fixed.rfind("/") + 1]
+    head = word[:word.rfind("/", 0, cut.start() if cut else len(word)) + 1]
+    if guard_globs.wild(head) or BRACE in head:
+        return None
     try:
-        return os.path.normpath(os.path.join(here or cwd, os.path.expanduser(head)))
-    except (ValueError, KeyError):  # a name the system cannot look up: the line's own folder
-        return cwd
+        return os.path.realpath(os.path.join(here or cwd, os.path.expanduser(head)))
+    except (ValueError, KeyError, OSError):  # a name the system cannot look up
+        return None
 
 
 def _niche_below(folder: str) -> bool:
-    """True when a niche lies at any depth below a folder, as far as guard_globs looks."""
-    pattern = os.path.join(folder, guard_globs.RECURSIVE, NICHE_FILE)
-    return bool(guard_globs.matches(pattern, folder, guard_globs.Folders()))
-
-
-def _lost_rule(reading: guard_shell.Reading, cwd: str) -> tuple[str, str]:
-    """A file word whose place the text does not give (a variable, a substitution, or a `cd` the guard
-    cannot follow) is refused when the folder its fixed start leads to is a niche, lies in one or holds
-    one: it could then be any file of that niche."""
-    for word, here in reading.written:
-        if not _unplaced(word, here):
+    """True when a niche may lie at some depth below a folder: one is found, a folder below cannot be
+    read or is reached through a link, or the search runs past `MAX_NICHE_ENTRIES` entries."""
+    queue, budget = deque([folder]), MAX_NICHE_ENTRIES
+    while queue:
+        try:
+            with os.scandir(queue.popleft()) as scan:
+                entries = list(itertools.islice(scan, budget + 1))
+        except (FileNotFoundError, NotADirectoryError):  # nothing is below it
             continue
-        place = _place_of(word, here, cwd)
-        if _near_niche(place) or _niche_below(place):
+        except (OSError, ValueError):
+            return True
+        budget -= len(entries)
+        if budget < 0 or any(entry.name == NICHE_FILE or (entry.is_symlink() and entry.is_dir())
+                             for entry in entries):
+            return True
+        queue.extend(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
+    return False
+
+
+def _lost_rule(reading: guard_shell.Reading, cwd: str, command: str) -> tuple[str, str]:
+    """A file word whose place the text does not give (a variable, a substitution, or a `cd` the guard
+    cannot follow) is refused when the line starts next to a niche, or when its fixed start cannot be
+    placed or leads into, beside or above one. The fixed start only ever adds refusals: what the line
+    fills in after it may climb out of it (`..`)."""
+    lost = [(word, here) for word, here in reading.written if _unplaced(word, here)]
+    if not lost:
+        return ALLOWED
+    starts_near = _near_niche(cwd)
+    home_set = bool(_HOME_SET.search(command))
+    for word, here in lost:
+        place = _place_of(word, here, cwd, home_set)
+        if starts_near or place is None or _near_niche(place) or _niche_below(place):
             return _deny(LOST_WHY.format(word=word))
     return ALLOWED
 
 
-def _files_verdict(reading: guard_shell.Reading, cwd: str) -> tuple[str, str]:
+def _files_verdict(reading: guard_shell.Reading, cwd: str, command: str = "") -> tuple[str, str]:
     """The files rule. A bug in it must not open the gates: the words are then judged by their names,
     and if that fails too the command is refused."""
     try:
         found = _files_rule(reading)
-        return found if found[0] == DENY else _lost_rule(reading, cwd)
+        return found if found[0] == DENY else _lost_rule(reading, cwd, command)
     except Exception:  # noqa: BLE001 - whatever went wrong, the words are judged by their names
         pass
     try:
@@ -596,7 +623,7 @@ def _files_verdict(reading: guard_shell.Reading, cwd: str) -> tuple[str, str]:
 def _verdicts(command: str, cwd: str, role: str | None) -> list:
     reading = _reading(command, cwd)
     verdicts = [_call_rule(list(args), role, command, args in reading.splitting) for args in reading.calls]
-    files = _files_verdict(reading, cwd)
+    files = _files_verdict(reading, cwd, command)
     return [*verdicts, _hidden_rule(command, reading, role), _library_rule(command), files]
 
 

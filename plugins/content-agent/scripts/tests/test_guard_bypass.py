@@ -286,6 +286,39 @@ def test_review3_a_variable_word_above_a_niche_is_refused(tmp_path, away):
     assert verdict(f"rm -rf {tmp_path / 'deep'}/$f", away) == "deny"
 
 
+def test_review4_a_variable_word_is_still_refused_when_the_line_starts_next_to_a_niche(niche, away):
+    assert verdict(f'cd {away} && rm "$f"', niche) == "deny"
+    assert verdict('rm "$HOME"/no-folder-of-this-name-here/*.json', niche.parent) == "deny"
+
+
+def test_review4_home_set_on_the_line_is_not_expanded(niche, away):
+    env = {**os.environ, "HOME": str(away)}
+    assert hook(f'HOME={niche.parent}; rm "$HOME"/quran/drafts/$f', away, env=env)[0] == "deny"
+    assert hook(f"export HOME={niche.parent} && rm ~/quran/drafts/$f", away, env=env)[0] == "deny"
+
+
+@pytest.mark.parametrize("word", ["{tmp}/*/$f", "{tmp}/q?ran/$f", "{tmp}/[q]uran/$f"])
+def test_review4_a_pattern_before_the_filled_in_part_is_refused(niche, away, tmp_path, word):
+    assert verdict("rm " + word.format(tmp=tmp_path), away) == "deny"
+
+
+def test_review4_a_search_that_cannot_finish_counts_as_finding_a_niche(niche, away):
+    crowded = away / "crowded"
+    for number in range(40):
+        folder = crowded / f"f{number:02d}"
+        folder.mkdir(parents=True)
+        for item in range(300):
+            (folder / f"n{item:03d}.txt").write_text("", encoding="utf-8")
+    assert verdict(f"rm {crowded}/$f", away) == "deny"
+
+
+def test_review4_a_link_below_the_place_counts_as_finding_a_niche(niche, away):
+    linked = away / "linked"
+    linked.mkdir()
+    os.symlink(niche.parent, linked / "elsewhere")
+    assert verdict(f"rm {linked}/$f", away) == "deny"
+
+
 def test_review3_a_variable_word_away_from_niches_stays_allowed(niche, away):
     assert verdict('rm "$f"', away) == "allow"
     assert verdict(f'cp a.txt {away}/"$f"', away) == "allow"

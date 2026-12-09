@@ -616,10 +616,16 @@ and only when every expansion in the text it stands in is quoted (`--niche "$NIC
 
 The guard never works out the value of a variable or a substitution. A file word that holds one, and a
 relative file word after a `cd` into one (or into a pattern that does not match exactly one folder),
-is refused when the folder its fixed start leads to is a niche folder, lies inside one, or holds one at
-any depth the bounded search reaches. That folder is the word's working folder for `$f`, `/srv/site`
-for `/srv/site/$f`, and the home folder for `$HOME/...` or `~/...`; after a `cd` the guard cannot
-follow, it is the folder the line started in. A folder with more subfolders than the guard looks at
+is refused in two cases:
+
+- The line starts in a niche folder, inside one, or in a folder that holds one.
+- The folder its fixed start leads to is a niche folder, lies inside one, or may hold one below it. That
+  folder is the word's working folder for `$f`, `/srv/site` for `/srv/site/$f`, and the home folder for
+  `$HOME/...` or `~/...`.
+
+The word is also refused when its fixed start holds a pattern, or uses `$HOME` or `~` on a line that
+sets HOME. "May hold one below" means the bounded search finds a niche, meets a link to a folder or a
+folder it cannot read, or runs out of entries. A folder with more subfolders than the guard looks at
 counts as holding a niche. Away from niche folders such words are judged by the names they spell. `xargs` running a program that writes is judged by what a `find`
 or `ls` earlier in its pipe lists. When something else feeds it, or when it runs behind a program the
 guard does not know, everything below the working folder counts as reached.
@@ -638,6 +644,10 @@ that anything able to write to the niche folder can forge. Some ways that are kn
   ordinary work.
 - A working folder the line computes, from a folder that neither is nor holds a niche
   (`cd $(echo quran/runs) && echo x > state.json` run from the folder above the workspace).
+- A variable that climbs out of its word's fixed start: `rm /srv/empty/$f`, with `f` holding
+  `../../workspace/quran/topical-map.json`, run from a folder away from any niche. Refusing this too
+  would mean refusing every file word with a variable in every project, because the hook runs on all
+  Bash calls while the plugin is enabled.
 - `xargs` fed by a file list kept elsewhere (`cat list.txt | xargs rm` where the list names files outside
   the working folder), and the output of a command used as a path (`> $(echo topical-map.json)`).
 - Whether the expansions of a line are quoted is judged for the whole text, not word by word: one
