@@ -1,7 +1,9 @@
 """The writing guide's rules (team guide, 2026-12-09): keywords in their H2 and the paragraph under it."""
+import pytest
+from support import make_niche
 from test_standards_checks import COMPLIANT, KEYWORD, brief, draft_of, swap
 
-from contentlib import standards_guide
+from contentlib import standards_checks, standards_guide
 
 SECONDARY = "أدوات السيو المجانية"
 WITH_SECONDARY = swap("<!-- section: hard_cta -->", f"""<!-- section: tools -->
@@ -62,3 +64,55 @@ def test_a_secondary_equal_to_the_main_keyword_is_checked_only_as_the_main_keywo
 def test_no_secondary_keywords_passes():
     assert secondaries(COMPLIANT) == []
     assert secondaries(COMPLIANT, secondary_keywords=None) == []
+
+
+# ------------------------------------------------------------------ sources: never a competitor
+
+@pytest.fixture()
+def niche(tmp_path):
+    return make_niche(tmp_path, writing_standards="seo-acuity")
+
+
+def with_sources(*lines: str) -> str:
+    return COMPLIANT + "\n<!-- section: sources -->\n## المصادر\n" + "\n".join(f"- {line}" for line in lines) + "\n"
+
+
+def sources(niche, text: str, **changes: object) -> list[str]:
+    return standards_guide.competitor_sources(niche, draft_of(text), brief(sources_section=True, **changes))
+
+
+def test_a_markdown_link_to_a_competitor_in_the_sources_fails_and_names_it(niche):
+    [problem] = sources(niche, with_sources("[دليل](https://www.rival-one.com/guide)"))
+    assert "rival-one.com" in problem
+
+
+def test_a_bare_url_on_a_competitor_subdomain_fails(niche):
+    assert sources(niche, with_sources("https://blog.rival-two.com/post"))
+
+
+def test_a_site_that_ranks_in_the_briefs_serp_counts_as_a_competitor(niche):
+    serp = [{"position": 1, "url": "https://serp-rival.net/a", "title": "t"}]
+    assert sources(niche, with_sources("[x](https://serp-rival.net/b)"), serp_references=serp)
+
+
+def test_a_government_source_passes(niche):
+    assert sources(niche, with_sources("[وزارة الصحة](https://www.moh.gov.sa/ar)")) == []
+
+
+def test_the_niches_own_domain_is_never_a_competitor(niche):
+    serp = [{"position": 1, "url": "https://example.com/a", "title": "t"}]
+    assert sources(niche, with_sources("[x](https://example.com/b)"), serp_references=serp) == []
+
+
+def test_a_look_alike_domain_is_not_a_competitor(niche):
+    assert sources(niche, with_sources("[x](https://notrival-one.com/b)")) == []
+
+
+def test_a_draft_without_sources_passes(niche):
+    assert sources(niche, COMPLIANT) == []
+
+
+def test_a_competitor_source_fails_the_style_check(niche):
+    text = with_sources("[دليل](https://rival-one.com/guide)")
+    found = standards_checks.standards_style(niche, draft_of(text), brief(sources_section=True))
+    assert found["status"] == "fail" and any("rival-one.com" in m for m in found["missing"])

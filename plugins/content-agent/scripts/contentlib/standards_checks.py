@@ -331,7 +331,8 @@ def _terms_use(draft: Draft, brief: dict) -> list[str]:
 
 
 def standards_style(niche: Niche, draft: Draft, brief: dict) -> dict:
-    fatal = [_banned_phrases(draft), _long_paragraphs(draft), _markdown_numbering(draft, niche)]
+    fatal = [_banned_phrases(draft), _long_paragraphs(draft), _markdown_numbering(draft, niche),
+             standards_guide.competitor_sources(niche, draft, brief)]
     soft = [_long_bullets(draft), _long_steps(draft), _unknown_markers(draft, brief), _terms_use(draft, brief)]
     return _finish("standards_style", fatal, soft)
 

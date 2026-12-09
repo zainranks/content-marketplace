@@ -1,15 +1,20 @@
 """The team's writing guide (إرشادات الكتابة, 2026-12-09) on top of the SEO Acuity standards.
 
 Keywords sit in their H2 and in the first paragraph under it: the main keyword in the first H2 (the first
-section after the intro), every secondary keyword in an H2 of its own. Messages are Arabic and say what to
-change, like the rest of `standards_checks`.
+section after the intro), every secondary keyword in an H2 of its own. A source is never a competitor's
+site. Messages are Arabic and say what to change, like the rest of `standards_checks`.
 """
 from __future__ import annotations
 
+import re
+
 from contentlib import mdparse, textutils
+from contentlib import writing_standards as ws
 from contentlib.mdparse import Draft, Section
+from contentlib.niche import Niche
 
 MATCHING = ("exact", "partial")
+_URL = re.compile(r"https?://[^\s)\]>\"']+", re.I)
 
 
 def _mentions(keyword: str, text: str) -> bool:
@@ -61,3 +66,29 @@ def _secondary_problem(keyword: str, sections: tuple[Section, ...]) -> str | Non
 def secondary_keywords_in_h2(draft: Draft, brief: dict) -> list[str]:
     problems = (_secondary_problem(keyword, draft.sections) for keyword in _secondaries(brief))
     return [problem for problem in problems if problem]
+
+
+# ------------------------------------------------------------------ sources: never a competitor
+
+def _competitors(niche: Niche, brief: dict) -> set[str]:
+    """The niche's competitors and every site that ranks in the brief's SERP, never the niche's own domain."""
+    serp = brief.get("serp_references") if isinstance(brief.get("serp_references"), list) else []
+    hosts = {textutils.host_of(c) for c in niche.competitors}
+    hosts |= {textutils.host_of(str(row.get("url") or "")) for row in serp if isinstance(row, dict)}
+    own = textutils.host_of(niche.domain)
+    return {host for host in hosts if host and not _same_site(host, own)}
+
+
+def _same_site(host: str, site: str) -> bool:
+    return bool(site) and (host == site or host.endswith("." + site))
+
+
+def competitor_sources(niche: Niche, draft: Draft, brief: dict) -> list[str]:
+    section = next((s for s in draft.sections if s.marker == ws.SOURCES_SECTION), None)
+    if section is None:
+        return []
+    rivals = _competitors(niche, brief)
+    hosts = dict.fromkeys(textutils.host_of(url) for url in _URL.findall(section.body))
+    found = [host for host in hosts if any(_same_site(host, rival) for rival in rivals)]
+    return [f"المصادر: «{host}» موقع منافس، احذفه وحط مصدر موثوق غير منافس (حكومي أو أكاديمي أو منظمة معروفة)"
+            " أو سيب المصدر لو مفيش" for host in found]
