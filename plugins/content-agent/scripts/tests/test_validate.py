@@ -365,3 +365,14 @@ def test_a_candidate_that_is_another_rows_keyword_does_not_take_that_rows_cells(
     assert set(rows) == {"online quran course", "quran classes"}
     assert rows["online quran course"]["reviewer_notes"] == ""
     assert (rows["quran classes"]["decision"], rows["quran classes"]["reviewer_notes"]) == ("not a fit", "its own row")
+
+
+def test_two_records_suggesting_the_same_accepted_candidate_do_not_both_take_its_row():
+    previous = [{"keyword": "online quran course", "input_type": "main", "suggested_decision": "keep",
+                 "decision": "keep", "reviewer_notes": "accept candidate (page A)"}]
+    records = [decided_record("quran course", {"candidate": "online quran course"}),
+               decided_record("quran lessons", {"candidate": "online quran course"})]
+    rows = decision_rows(records, previous)
+    assert [row["keyword"] for row in rows] == ["online quran course", "quran lessons"]
+    assert rows[0]["reviewer_notes"] == "accept candidate (page A)"
+    assert rows[1]["reviewer_notes"] == ""

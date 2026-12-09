@@ -405,6 +405,19 @@ def test_revise_moves_a_written_page_back_to_briefed_and_keeps_history(niche):
     assert again["verdict"] == "pending"
 
 
+def test_a_failed_round_drops_the_hash_of_an_earlier_pass(niche):
+    """A failed or escalated round sends the page back to briefed; a person who then accepts it by hand
+    accepts the current draft, so the old pass must not block its export."""
+    write_map(niche, "written")
+    write_json(niche.paths.review_json(PAGE_ID), {"verdict": "pass", "passed_draft_sha256": "old", "history": []})
+    assert review.run_review(niche, PAGE_ID)["passed_draft_sha256"] == "old"
+    judge(niche, information_gain={"present": False, "evidence": ""})
+    result = review.finalize_review(niche, PAGE_ID)
+    assert result["verdict"] == "revise" and "passed_draft_sha256" not in result
+    assert "passed_draft_sha256" not in read_json(niche.paths.review_json(PAGE_ID))
+    assert review.passed_sha(read_json(niche.paths.review_json(PAGE_ID))) is None
+
+
 def test_escalates_when_failed_rounds_reach_the_limit(tmp_path):
     found = make_niche(tmp_path, ROUND_LIMIT_MD)
     setup_page(found)

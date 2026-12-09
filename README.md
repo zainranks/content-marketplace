@@ -103,7 +103,7 @@ export DATAFORSEO_LOGIN="..."
 export DATAFORSEO_PASSWORD="..."
 ```
 
-بعدها افتح Claude Code من جديد واتأكد: `content-agent doctor --online` (بيعرض الرصيد، ببلاش).
+بعدها افتح Claude Code من جديد واكتب جوّاه: `! content-agent doctor --online` (بيعرض الرصيد، ببلاش).
 لو المتغيرات دي مش موجودة، السكريبتات بتاخد الحساب من إعدادات سيرفر `dataforseo` MCP في
 `~/.claude.json` على جهازك (نفس الحساب اللي الـ MCP بتاعك شغّال بيه). مفيش كريدنشيالز بتتطبع أو بتتكتب في أي حتة.
 الحساب ده بيشتغل مع السكريبتات بس: سيرفر الـ MCP بتاع البلجن (اللي الـ seo-researcher بيدوّر بيه) بياخد

@@ -32,6 +32,7 @@ __all__ = [
 REMOVABLE_STATUSES = ("proposed", "planned")
 NEW_STATUS = "planned"
 REWRITE_STATUS = "needs_rewrite"
+BRIEFED_STATUSES = ("briefed", "written")  # a brief (and maybe a draft) exists for the page's keyword
 PROPOSED_STATUS = "proposed"  # a page `gap promote` added: it becomes planned once its row is approved
 MANUAL_CONFIDENCE = 0
 SNIPPET_NONE = "none"
@@ -78,6 +79,20 @@ def _import_fields(row: dict) -> dict:
     return fields
 
 
+def _keyword_moved_under_brief(page: dict, existing: dict | None) -> bool:
+    """A page with a brief or a draft whose main keyword changed (sheet rename or accepted candidate):
+    both were written for the old keyword."""
+    return bool(existing) and page["status"] in BRIEFED_STATUSES and (
+        normalize_text(existing.get("main_keyword", "")) != normalize_text(page["main_keyword"]))
+
+
+def _back_to_start(page: dict, start: str, old_keyword: str, by: str) -> dict:
+    """The page sent back to be briefed again for its new main keyword."""
+    moved = {"at": today_iso(), "from": page["status"], "to": start, "by": by,
+             "note": f"main keyword changed from {old_keyword}: brief it again"}
+    return {**page, "status": start, "history": [*page["history"], moved]}
+
+
 def _page(row: dict, plan: dict | None, existing: dict | None, niche: Niche, approver: str) -> dict:
     page = {
         "id": cell(row, "page_id"), "main_keyword": cell(row, "main_keyword"),
@@ -92,6 +107,8 @@ def _page(row: dict, plan: dict | None, existing: dict | None, niche: Niche, app
     }
     page = {**page, **_import_fields(row)}
     kept = {**page, **{k: existing[k] for k in KEPT_FROM_EXISTING if existing and k in existing}}
+    if _keyword_moved_under_brief(kept, existing):
+        return _back_to_start(kept, page["status"], existing["main_keyword"], approver)  # type: ignore[index]
     if kept["status"] != PROPOSED_STATUS:
         return kept
     accepted = {"at": today_iso(), "from": PROPOSED_STATUS, "to": NEW_STATUS, "by": approver,

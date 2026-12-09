@@ -318,8 +318,11 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
     verdict = _verdict(updated, failed_rounds(history), niche.thresholds.max_review_rounds)
     entry = {"round": review["round"], "verdict": verdict, "at": now_iso(), "by": by,
              "failed": [c["id"] for c in updated if c["status"] in (FAIL, NEEDS_JUDGMENT)]}
+    # A failed round sends the page back to briefed: from there only a new pass or a person's
+    # `map set-status ... written` makes it exportable, so an earlier pass no longer vouches for the draft.
+    kept = {k: v for k, v in review.items() if k != "passed_draft_sha256"}
     final = {
-        **review, "checks": updated, "needs_judgment": pending, "verdict": verdict,
+        **kept, "checks": updated, "needs_judgment": pending, "verdict": verdict,
         "history": [*history, entry], "finalized_at": now_iso(), "warnings": list(found.language),
         **({"passed_draft_sha256": digest} if verdict == "pass" else {}),
         "judgments": {"accepted": sorted(found.accepted), "rejected": list(found.rejected),

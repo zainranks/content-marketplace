@@ -3,6 +3,7 @@ import pytest
 from test_mapimport import build, map_pages, sheet_page, vrow
 
 from contentlib import decisions, gates, mapimport, mapio
+from contentlib.errors import UserFixableError
 from contentlib.store import write_csv, write_json
 
 # ---- approved decisions on secondary rows (H2)
@@ -155,3 +156,31 @@ def test_a_page_whose_keyword_was_renamed_keeps_its_id_by_its_url(tmp_path):
     mapimport.run(niche)
     reimport(niche, [{**live, "main_keyword": "quran lessons online"}])
     assert ids_and_status(niche) == {"quran lessons online": ("online-quran-course", "needs_rewrite")}
+
+
+def test_a_briefed_page_whose_keyword_was_renamed_goes_back_to_be_briefed_again(tmp_path):
+    live = sheet_page("Courses#2", "online quran course", "Quran", ONLINE_URL, "existing")
+    niche = build(tmp_path, pages=[live])
+    mapimport.run(niche)
+    set_status(niche, "online-quran-course", "briefed")
+    reimport(niche, [{**live, "main_keyword": "quran lessons online"}])
+    assert ids_and_status(niche) == {"quran lessons online": ("online-quran-course", "needs_rewrite")}
+    last = map_pages(niche)["quran lessons online"]["history"][-1]
+    assert last["from"] == "briefed" and "online quran course" in last["note"]
+
+
+def test_a_written_page_without_a_url_renamed_in_the_sheet_is_refused_not_silently_replaced(tmp_path):
+    niche = build(tmp_path, pages=[sheet_page("Blog#2", SURAH, "c")])
+    mapimport.run(niche)
+    set_status(niche, "swra-almlk", "briefed")
+    set_status(niche, "swra-almlk", "written")
+    with pytest.raises(UserFixableError, match="swra-almlk \\(written\\)"):
+        reimport(niche, [sheet_page("Blog#2", PICTURE, "c")])
+
+
+def test_a_briefed_page_whose_keyword_did_not_change_keeps_its_status(tmp_path):
+    niche = build(tmp_path, pages=[sheet_page("Blog#2", SURAH, "c")])
+    mapimport.run(niche)
+    set_status(niche, "swra-almlk", "briefed")
+    reimport(niche, [sheet_page("Blog#2", SURAH, "c")])
+    assert ids_and_status(niche) == {SURAH: ("swra-almlk", "briefed")}

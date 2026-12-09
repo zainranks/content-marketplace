@@ -111,15 +111,16 @@ def _candidates(record: dict) -> list[str]:
     return [phrase.strip() for phrase in dict.fromkeys([best, *checked]) if phrase and phrase.strip()]
 
 
-def _previous_row(record: dict, previous: dict[str, dict], keywords: set[str]) -> tuple[dict | None, str]:
+def _previous_row(record: dict, previous: dict[str, dict], taken: frozenset[str]) -> tuple[dict | None, str]:
     """The row a person left for this record and the keyword cell to write: the record's keyword, or the
-    suggested main keyword the person wrote there to accept it (unless it is another record's keyword)."""
+    suggested main keyword the person wrote there to accept it (unless another record's keyword is that
+    phrase, or an earlier record already took that row)."""
     old = previous.get(normalize_text(record["keyword"]))
     if old is not None:
         return old, record["keyword"]
     for phrase in _candidates(record):
         key = normalize_text(phrase)
-        if key not in keywords and key in previous:
+        if key not in taken and key in previous:
             return previous[key], previous[key]["keyword"].strip()
     return None, record["keyword"]
 
@@ -133,12 +134,13 @@ def decision_rows(records: list[dict], previous_rows: list[dict], target: Target
     `needs_review` and keep a blank `decision`; every other row is prefilled with the suggestion.
     """
     previous = {normalize_text(row.get("keyword", "")): row for row in previous_rows}
-    keywords = {normalize_text(record["keyword"]) for record in records}
+    taken = frozenset(normalize_text(record["keyword"]) for record in records)
     cells = validate_review.review_cells(records, import_pages)
     rows = []
     for record, review in zip(records, cells, strict=True):
         found = record["classification"]
-        old, keyword = _previous_row(record, previous, keywords)
+        old, keyword = _previous_row(record, previous, taken)
+        taken = taken | {normalize_text(keyword)}  # one previous row goes to one record only
         rows.append({
             "keyword": keyword, "input_type": record["input_type"],
             "search_volume": _text(record["search_volume"]),

@@ -236,10 +236,18 @@ def test_export_and_publish_commands(capsys, niche):
 
 def test_publish_names_the_pages_to_paste_again(capsys, niche, monkeypatch):
     found = {"page_id": FADL_ID, "url": "https://example.com/x/", "reexported": [FADL_ID, TAFSIR_ID],
-             "warning": None, "corrected_from": None}
+             "stale": [], "warning": None, "corrected_from": None}
     monkeypatch.setattr(export, "publish", lambda *args, **kwargs: found)
     code, out, _ = run(capsys, niche, "publish", FADL_ID, "--url", "https://example.com/x/", "--by", "K")
     assert code == 0 and f"paste their new export over the live pages: {TAFSIR_ID}" in out
+
+
+def test_publish_names_the_pages_it_did_not_reexport(capsys, niche, monkeypatch):
+    found = {"page_id": FADL_ID, "url": "https://example.com/x/", "reexported": [FADL_ID],
+             "stale": [TAFSIR_ID], "warning": None, "corrected_from": None}
+    monkeypatch.setattr(export, "publish", lambda *args, **kwargs: found)
+    code, _, err = run(capsys, niche, "publish", FADL_ID, "--url", "https://example.com/x/", "--by", "K")
+    assert code == 0 and "Not re-exported" in err and TAFSIR_ID in err
 
 
 def test_export_before_the_review_passed_exits_2(capsys, niche):

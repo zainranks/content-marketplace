@@ -92,14 +92,27 @@ def test_publish_marks_the_page_and_reexports_it_and_its_dependants(niche):
     write_draft(niche)
     write_draft(niche, "tafsir", DRAFT.replace("page_id: fadl", "page_id: tafsir").replace("page:tafsir", "page:fadl"))
     export.export_page(niche, "tafsir")  # already exported, links to fadl
-    result = export.publish(niche, "fadl", "https://www.example.com/fadl/", by="Khaled")
+    result = export.publish(niche, "fadl", "https://www.example.com/fadl/", by="Sam")
     assert result["page_id"] == "fadl" and result["warning"] is None
     assert result["reexported"] == ["fadl", "tafsir"]
     data = mapio.load_map(niche.paths.topical_map)
     published = mapio.find_page(data, "fadl")
     assert published["status"] == "published" and published["url"] == "https://www.example.com/fadl/"
-    assert published["history"][-1]["by"] == "Khaled"
+    assert published["history"][-1]["by"] == "Sam"
     assert "https://www.example.com/fadl/" in (niche.paths.exports / "tafsir.md").read_text(encoding="utf-8")
+
+
+def test_publish_skips_a_dependant_whose_draft_changed_after_its_pass(niche):
+    save(niche, fadl="written", tafsir="written")
+    write_draft(niche)
+    dep = DRAFT.replace("page_id: fadl", "page_id: tafsir").replace("page:tafsir", "page:fadl")
+    write_draft(niche, "tafsir", dep)
+    _passing_review(niche, dep, "tafsir")
+    export.export_page(niche, "tafsir")
+    write_draft(niche, "tafsir", dep + "\nتعديل بعد النجاح.\n")
+    result = export.publish(niche, "fadl", "https://example.com/fadl/", by="K")
+    assert result["reexported"] == ["fadl"] and result["stale"] == ["tafsir"]
+    assert mapio.find_page(mapio.load_map(niche.paths.topical_map), "fadl")["status"] == "published"
 
 
 def test_publish_skips_pages_that_were_never_exported(niche):
@@ -184,7 +197,7 @@ def test_export_of_an_imported_live_page_keeps_the_update_line_after_its_brief(n
     data = mapio.load_map(niche.paths.topical_map)
     live = {"existing_url": url, "history": [
         {"at": "2026-12-08", "from": "needs_rewrite", "to": "briefed", "by": "auto", "note": "brief approved"},
-        {"at": "2026-12-08", "from": "briefed", "to": "written", "by": "Khaled", "note": "review passed"}]}
+        {"at": "2026-12-08", "from": "briefed", "to": "written", "by": "Sam", "note": "review passed"}]}
     mapio.save_map(niche.paths.topical_map, mapio.update_page(data, "fadl", live), known_types=niche.known_types)
     write_draft(niche)
     text = export.export_page(niche, "fadl")[0].read_text(encoding="utf-8")

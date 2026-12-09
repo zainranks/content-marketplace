@@ -25,6 +25,9 @@ def _publish(args: argparse.Namespace) -> int:
     others = result["reexported"][1:]
     if others:
         emit("These pages now link to the new URL: paste their new export over the live pages: " + ", ".join(others))
+    if result["stale"]:
+        warn("Not re-exported, their draft changed after the review passed (review them again, then export): "
+             + ", ".join(result["stale"]))
     if result["warning"]:
         warn(result["warning"])
     return 0

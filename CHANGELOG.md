@@ -11,7 +11,12 @@
 - **Validation:** a main keyword that is also another page's secondary gets its own review flag; an
   accepted suggested keyword keeps its decision and notes; `validate run --limit N` keeps the other
   keywords' decisions.
-- **Export and publish** refuse a draft edited after it passed review, until it passes again.
+- **Export and publish** refuse a draft edited after it passed review, until it passes again. A round
+  that fails or escalates clears the old pass, so a page a person accepts by hand can still be exported.
+  `publish` no longer fails halfway: a linking page edited after its pass is skipped and named.
+- **Map ids that stay the same** no longer carry a brief or draft over to a new main keyword: a
+  `briefed` or `written` page whose keyword changed goes back to be briefed again, with a history note.
+- **Validation rows:** two pages suggesting the same accepted keyword no longer share one person's row.
 - **Clear messages instead of tracebacks** for malformed reviewer judgments; "no" answers in the
   interview mean an empty list; `niche check` warns about unknown keys.
 - **Guard:** closes the one-line ways past it that the review found, and refuses when it cannot tell
