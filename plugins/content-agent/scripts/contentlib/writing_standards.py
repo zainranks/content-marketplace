@@ -101,6 +101,8 @@ CRITERIA: dict[str, tuple[str, str]] = {
     "answers_directly": (PRESENCE, "the intro's first paragraph answers the main question directly, before any hook"),
     "no_padding": (VIOLATION, "no paragraph repeats a point or fills space without new information"),
     "no_hype": (VIOLATION, "no hype, filler or figurative language (for example رحلة or عالم as metaphors)"),
+    "conclusion_takeaway": (PRESENCE, "the conclusion states the Take Away message: what the reader should "
+                                      "leave with, not only a recap"),
 }
 
 

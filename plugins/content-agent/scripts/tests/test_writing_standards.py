@@ -67,3 +67,8 @@ def test_line_limits_are_expressed_in_words():
 def test_the_answer_and_padding_criteria_are_defined():
     assert ws.CRITERIA["answers_directly"][0] == ws.PRESENCE
     assert ws.CRITERIA["no_padding"][0] == ws.VIOLATION
+
+
+def test_the_conclusion_take_away_message_is_a_criterion_the_reviewer_quotes():
+    kind, text = ws.CRITERIA["conclusion_takeaway"]
+    assert kind == ws.PRESENCE and "conclusion" in text

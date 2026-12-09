@@ -280,3 +280,8 @@ def test_missing_judgments_file_message_names_the_standards_block(tmp_path, monk
     niche, _ = prepared(tmp_path, monkeypatch)
     with pytest.raises(UserFixableError, match="standards"):
         review.finalize_review(niche, PAGE_ID)
+
+
+def test_a_judgments_file_without_the_conclusion_take_away_waits_for_it():
+    partial = build([e for e in full() if e["id"] != "conclusion_takeaway"])
+    assert partial["status"] == NEEDS_JUDGMENT and "conclusion_takeaway" in " ".join(partial["missing"])
