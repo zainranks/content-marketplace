@@ -594,8 +594,8 @@ DataForSEO tools. It keeps four promises:
 `guard_shell.py` reads a command line the way the shell runs it (wrappers, `sh -c`, substitutions,
 here-documents, comments, loops, `cd` and subshells, the plugin's wrapper scripts as the commands they
 run). `guard_globs.py` expands brace lists and patterns against the files that exist, bounded. A file
-counts as named when the line spells it, when a pattern, a brace list or a variable set on the line
-reaches it, when it lies below a folder handed to `rm -r`, `mv` or a `find` that changes things, when
+counts as named when the line spells it, when a pattern or a brace list reaches it, when it lies below
+a folder handed to `rm -r`, `mv`, `ln` or a `find` that changes things, when
 a copy lands on its name, or when a folder option (`git -C DIR`) leads to it. Where a content-agent
 call cannot be read word for word, the line may not name a person's command. A failure of the reader
 or of the matcher judges the line by its words; any other failure of the guard lets the call through
@@ -610,3 +610,60 @@ that member's other projects while the plugin is enabled, so the rule stays with
 plugin server also reads its credentials from the environment only (the `~/.claude.json` fallback is the
 scripts'). The guard is Python 3.9 and standard library only, because it runs with the machine's own
 `python3`.
+
+A content-agent call with a word the line fills in (a variable, `$(...)`, backticks, a pattern, the
+input of `xargs`) is refused when that word decides the command, or when the call could be a gated one
+(a person's command, a command that takes `--approve-cost`, `map from-import`). The guard does not
+evaluate the shell: it asks for the call written plainly. The value of `--niche` is the one exception,
+and only when every expansion in the text it stands in is quoted (`--niche "$NICHE"`): an unquoted
+`$n` may split into several words, one of them a command.
+
+The guard never works out the value of a variable or a substitution. A file word that holds one, and a
+relative file word after a `cd` into one (or into a pattern that does not match exactly one folder),
+is refused in two cases:
+
+- The line starts in a niche folder, inside one, or in a folder that holds one.
+- The folder its fixed start leads to is a niche folder, lies inside one, or may hold one below it. That
+  folder is the word's working folder for `$f`, `/srv/site` for `/srv/site/$f`, and the home folder for
+  `$HOME/...` or `~/...`.
+
+The word is also refused when its fixed start holds a pattern, or uses `$HOME` or `~` on a line that
+sets HOME. "May hold one below" means the bounded search finds a niche, meets a link to a folder or a
+folder it cannot read, or runs out of entries. A folder with more subfolders than the guard looks at
+counts as holding a niche. Away from niche folders such words are judged by the names they spell. `xargs` running a program that writes is judged by what a `find`
+or `ls` earlier in its pipe lists. When something else feeds it, or when it runs behind a program the
+guard does not know, everything below the working folder counts as reached.
+
+### Known limits
+
+The guard blocks the normal and the accidental ways of doing what the workflow keeps for a person or
+for the scripts. A model that sets out to hide what it does in shell or in code can still get around
+it. The approvals, the cost question and the protected files are a process control that keeps an
+honest workflow honest. They are not a security boundary, and the approval records are plain JSON
+that anything able to write to the niche folder can forge. Some ways that are known to get through:
+
+- Code in another language that builds a name (`open('topical-' + 'map.json', 'w')`) or globs for it
+  (`glob.glob('decisions/a*')`, `Dir.glob("*.json")`). Code that names `runs/` or a protected file is
+  refused. Code that names `decisions/` is not, because editing `decisions/*.csv` from code is
+  ordinary work.
+- A working folder the line computes, from a folder that neither is nor holds a niche
+  (`cd $(echo quran/runs) && echo x > state.json` run from the folder above the workspace).
+- A variable that climbs out of its word's fixed start: `rm /srv/empty/$f`, with `f` holding
+  `../../workspace/quran/topical-map.json`, run from a folder away from any niche. Refusing this too
+  would mean refusing every file word with a variable in every project, because the hook runs on all
+  Bash calls while the plugin is enabled.
+- `xargs` fed by a file list kept elsewhere (`cat list.txt | xargs rm` where the list names files outside
+  the working folder), and the output of a command used as a path (`> $(echo topical-map.json)`).
+- Whether the expansions of a line are quoted is judged for the whole text, not word by word: one
+  unquoted `$x` anywhere makes a `--niche "$NICHE"` in the same text count as unquoted (refused).
+- A link whose relative target is counted from the link's folder rather than the working folder, a
+  pattern that matches more files than the bounds look at, and work prepared over several tool calls
+  (a script written first and run later, a link or a hard link made in one call and written through
+  in the next). A hard link to a protected file is refused when it is made in plain words, but the
+  Write tool does not check a file's link count.
+- `tar -x`, `unzip`, `git checkout .`, `git clean` and other programs that rewrite whole folders.
+- Spending: each paid run is held to the niche's request limit, but nothing adds the runs up. A loop
+  of runs each under the limit, with `--refresh`, buys the same results again without a question.
+  `spend.jsonl` records every request, so the spend is visible after the fact.
+- When the guard itself fails or runs past the hook's time limit, the call goes through: a broken
+  guard must not stop a session. The hook prints a one-line note saying why it skipped.

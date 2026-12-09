@@ -233,13 +233,18 @@ def test_ordinary_command_lines_still_run(site, command):
     assert bash(command, site) == ("allow", "")
 
 
+def test_a_cost_flag_the_guard_cannot_place_still_asks_the_person(site):
+    assert bash('CA=/opt/plugin/bin/content-agent; "$CA" validate run --approve-cost', site)[0] == "ask"
+
+
 @pytest.mark.parametrize("command", [
     "F=--approve-cost; content-agent validate run $F",
     "echo --approve-cost | xargs content-agent gap fetch",
-    'CA=/opt/plugin/bin/content-agent; "$CA" validate run --approve-cost',
+    "printf -- '--appro%sve-cost' '' | xargs content-agent gap fetch",
 ])
-def test_a_cost_flag_the_guard_cannot_place_still_asks_the_person(site, command):
-    assert bash(command, site)[0] == "ask"
+def test_a_paid_call_given_words_the_line_fills_in_is_refused(site, command):
+    kind, reason = bash(command, site)
+    assert kind == "deny" and "spelled out" in reason
 
 
 def test_other_agents_cannot_spend_through_a_call_the_guard_cannot_read(site):
@@ -283,12 +288,32 @@ def test_the_guard_knows_every_script_that_wraps_a_command():
     'python3 plugins/content-agent/skills/validate-keywords/scripts/classify_serp.py "فضل سورة الملك"',
     'uv run --script plugins/content-agent/skills/validate-keywords/scripts/classify_serp.py "kw" --json',
     './classify_serp.py "kw" --refresh',
-    'S=skills/validate-keywords/scripts/classify_serp.py; python3 "$S" "kw"',
 ])
 def test_a_script_that_wraps_a_paid_command_spends_like_it(site, command):
     assert bash(command, site, agent="general-purpose")[0] == "deny"
     assert bash(command, site, agent=RESEARCHER) == ("allow", "")
     assert bash(command, site) == ("allow", "")
+
+
+VARIABLE_WORDS = [
+    'S=skills/validate-keywords/scripts/classify_serp.py; python3 "$S" "kw"',
+    'MAP=quran/topical-map.json; jq . "$MAP" > "$TMPDIR/copy.json"',
+    'cp "$NICHE/decisions/map.csv" /tmp/map.csv',
+]
+
+
+@pytest.mark.parametrize("command", VARIABLE_WORDS)
+def test_a_variable_in_a_file_word_is_refused_next_to_a_niche(site, command):
+    """Variables are never filled in: next to a niche, a file word that holds one could be any file."""
+    kind, reason = bash(command, site)
+    assert kind == "deny" and "could change" in reason
+
+
+@pytest.mark.parametrize("command", VARIABLE_WORDS)
+def test_a_variable_in_a_file_word_is_fine_away_from_a_niche(site, command):
+    elsewhere = site / "elsewhere"
+    elsewhere.mkdir()
+    assert bash(command, elsewhere) == ("allow", "")
 
 
 def test_the_scripts_that_only_read_run_for_anyone(site):
@@ -352,7 +377,6 @@ def test_a_file_of_the_scripts_cannot_be_reached_through_code_or_a_variable(site
     "python3 -c \"import csv; print(list(csv.DictReader(open('quran/decisions/map.csv')))[:2])\"",
     "cp quran/decisions/map.csv /tmp/map-backup.csv",
     'MAP=quran/topical-map.json; jq ".pillars | length" "$MAP"',
-    'MAP=quran/topical-map.json; jq . "$MAP" > "$TMPDIR/copy.json"',
     "grep -rn 'approvals.json' plugins/",
     "mkdir -p quran/drafts quran/briefs",
     "ls quran/decisions",
@@ -401,7 +425,6 @@ def test_the_folders_of_the_scripts_cannot_be_removed_through_code_or_a_variable
 @pytest.mark.parametrize("command", [
     'curl -s "https://api.github.com/repos/o/r/actions/runs?per_page=5&status=failure"',
     "gh api repos/o/r/actions/runs/123/logs",
-    'cp "$NICHE/decisions/map.csv" /tmp/map.csv',
     'python3 -c "print(open(\'docs/decisions.md\').read())"',
 ])
 def test_other_things_called_runs_or_decisions_are_left_alone(site, command):
