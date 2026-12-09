@@ -606,3 +606,38 @@ that member's other projects while the plugin is enabled, so the rule stays with
 plugin server also reads its credentials from the environment only (the `~/.claude.json` fallback is the
 scripts'). The guard is Python 3.9 and standard library only, because it runs with the machine's own
 `python3`.
+
+A content-agent call with a word the line fills in (a variable, `$(...)`, backticks, a pattern, the
+input of `xargs`) is refused when that word decides the command, or when the call could be a gated one
+(a person's command, a command that takes `--approve-cost`, `map from-import`). The guard does not
+evaluate the shell: it asks for the call written plainly. The value of `--niche` is the one exception,
+because it cannot turn into a command or an option.
+
+### Known limits
+
+The guard blocks the normal and the accidental ways of doing what the workflow keeps for a person or
+for the scripts. A model that sets out to hide what it does in shell or in code can still get around
+it. The approvals, the cost question and the protected files are a process control that keeps an
+honest workflow honest. They are not a security boundary, and the approval records are plain JSON
+that anything able to write to the niche folder can forge. Some ways that are known to get through:
+
+- Code in another language that builds a name (`open('topical-' + 'map.json', 'w')`) or globs for it
+  (`glob.glob('decisions/a*')`, `Dir.glob("*.json")`). Code that names `runs/` or a protected file is
+  refused. Code that names `decisions/` is not, because editing `decisions/*.csv` from code is
+  ordinary work.
+- A working folder the line computes: `cd $(...)` or `` cd `...` `` followed by a write to a name that
+  is not itself protected (`echo x > state.json`). A `cd` into a pattern that matches one folder, or
+  into a variable the same line sets, is followed.
+- `xargs` fed by anything other than `find` or `ls` (`cat list.txt | xargs rm`), and the output of a
+  command used as a path (`> $(echo topical-map.json)`).
+- A link whose relative target is counted from the link's folder rather than the working folder, a
+  pattern that matches more files than the bounds look at, and work prepared over several tool calls
+  (a script written first and run later, a link or a hard link made in one call and written through
+  in the next). A hard link to a protected file is refused when it is made in plain words, but the
+  Write tool does not check a file's link count.
+- `tar -x`, `unzip`, `git checkout .`, `git clean` and other programs that rewrite whole folders.
+- Spending: each paid run is held to the niche's request limit, but nothing adds the runs up. A loop
+  of runs each under the limit, with `--refresh`, buys the same results again without a question.
+  `spend.jsonl` records every request, so the spend is visible after the fact.
+- When the guard itself fails or runs past the hook's time limit, the call goes through: a broken
+  guard must not stop a session. The hook prints a one-line note saying why it skipped.
