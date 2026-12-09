@@ -131,6 +131,8 @@ OWNED_SAMPLES = (  # one name of each kind of protected file or folder, for judg
 )
 ROOTED = ("/", "~")  # a path that starts with one of these does not depend on the working folder
 MAX_CHILDREN = 256  # the entries of the working folder looked at for a niche folder inside it
+_HOME_START = re.compile(r"\A(?:\$HOME|\$\{HOME\}|~)(?=/|\Z)")  # the one variable whose value the guard knows
+_FILLED_IN = re.compile(r"[$`]")  # where the part of a word the line fills in begins
 LONGEST_PATH = 4096  # a longer word, or one with a line break in it, is a text and not a path
 # the two folders of the scripts inside a text: `runs/...` anywhere, `.../runs` and `.../decisions` at the end of a path
 _FOLDER = re.compile(r"(?<![\w.-])runs/|/(?:runs|decisions)(?![\w./?=&-])")
@@ -545,11 +547,36 @@ def _unplaced(word: str, here: str | None) -> bool:
     return guard_shell.dynamic(word) or (here is None and not word.startswith(ROOTED))
 
 
+def _place_of(word: str, here: str | None, cwd: str) -> str:
+    """The folder the fixed start of a word leads to: `/srv/site/$f` is in /srv/site, `"$HOME"/a/$f` in
+    ~/a, `$f` in the word's working folder (the line's own when that one is unknown)."""
+    word = _HOME_START.sub(lambda _: os.path.expanduser("~"), word)
+    cut = _FILLED_IN.search(word)
+    fixed = word[:cut.start()] if cut else word
+    head = fixed[:fixed.rfind("/") + 1]
+    try:
+        return os.path.normpath(os.path.join(here or cwd, os.path.expanduser(head)))
+    except (ValueError, KeyError):  # a name the system cannot look up: the line's own folder
+        return cwd
+
+
+def _niche_below(folder: str) -> bool:
+    """True when a niche lies at any depth below a folder, as far as guard_globs looks."""
+    pattern = os.path.join(folder, guard_globs.RECURSIVE, NICHE_FILE)
+    return bool(guard_globs.matches(pattern, folder, guard_globs.Folders()))
+
+
 def _lost_rule(reading: guard_shell.Reading, cwd: str) -> tuple[str, str]:
-    """After a `cd` the guard cannot follow (`cd $(...)`, a pattern that matches no single folder), a
-    relative word could name any file of a niche the line starts in or next to: it is refused there."""
-    lost = next((word for word, here in reading.written if _unplaced(word, here)), None)
-    return _deny(LOST_WHY.format(word=lost)) if lost and _near_niche(cwd) else ALLOWED
+    """A file word whose place the text does not give (a variable, a substitution, or a `cd` the guard
+    cannot follow) is refused when the folder its fixed start leads to is a niche, lies in one or holds
+    one: it could then be any file of that niche."""
+    for word, here in reading.written:
+        if not _unplaced(word, here):
+            continue
+        place = _place_of(word, here, cwd)
+        if _near_niche(place) or _niche_below(place):
+            return _deny(LOST_WHY.format(word=word))
+    return ALLOWED
 
 
 def _files_verdict(reading: guard_shell.Reading, cwd: str) -> tuple[str, str]:

@@ -256,6 +256,41 @@ def test_review2_files_do_not_crowd_a_folder(tmp_path):
     assert verdict("cd $(mktemp -d) && echo x > notes.txt", files) == "allow"
 
 
+@pytest.fixture()
+def away(niche, tmp_path) -> Path:
+    """A folder that neither is, nor lies in, nor holds a niche: the line starts here."""
+    folder = tmp_path / "away"
+    folder.mkdir()
+    return folder
+
+
+def test_review3_a_variable_word_after_a_cd_next_to_a_niche_is_refused(niche, away):
+    assert verdict(f'cd {niche.parent} && rm "$f"', away) == "deny"
+    assert verdict(f'cd {niche / "drafts"} && echo x > "$f"', away) == "deny"
+
+
+@pytest.mark.parametrize("word", ["{niche}/$f", "{niche}/runs/${{f}}", "{niche.parent}/$(echo quran)/topical-map.json"])
+def test_review3_a_variable_word_whose_fixed_start_leads_into_a_niche_is_refused(niche, away, word):
+    assert verdict("rm " + word.format(niche=niche), away) == "deny"
+
+
+def test_review3_a_variable_word_under_home_leading_into_a_niche_is_refused(niche, away):
+    env = {**os.environ, "HOME": str(niche.parent)}
+    assert hook('rm "$HOME"/quran/$f', away, env=env)[0] == "deny"
+    assert hook("rm ~/quran/$f", away, env=env)[0] == "deny"
+
+
+def test_review3_a_variable_word_above_a_niche_is_refused(tmp_path, away):
+    deep = tmp_path / "deep" / "ws"
+    make_site(deep)
+    assert verdict(f"rm -rf {tmp_path / 'deep'}/$f", away) == "deny"
+
+
+def test_review3_a_variable_word_away_from_niches_stays_allowed(niche, away):
+    assert verdict('rm "$f"', away) == "allow"
+    assert verdict(f'cp a.txt {away}/"$f"', away) == "allow"
+
+
 def test_review_an_unknown_working_folder_outside_a_niche_stays_allowed(niche, tmp_path):
     other = tmp_path / "other"
     other.mkdir()

@@ -144,7 +144,6 @@ def test_a_variable_in_a_word_written_next_to_a_niche_is_refused(site, command):
 @pytest.mark.parametrize("command", [
     'N=quran; rm "$N"/drafts/*.md',
     'N=docs; rm "$N"/*.json',
-    'rm "$HOME"/no-folder-of-this-name-here/*.json',
     'N=$N/x; rm "$N"/*.tmp',
 ])
 def test_a_variable_in_a_word_written_away_from_a_niche_is_fine(site, command):
@@ -156,6 +155,11 @@ def test_a_variable_in_a_word_written_away_from_a_niche_is_fine(site, command):
 
 def test_reading_through_a_variable_next_to_a_niche_is_fine(site):
     assert bash('N=quran; cat "$N"/*.json', site) == ("allow", "")
+
+
+def test_a_variable_word_is_judged_where_its_fixed_start_leads(site):
+    """`$HOME/...` leads to the home folder, not to the niche next to the working folder."""
+    assert bash('rm "$HOME"/no-folder-of-this-name-here/*.json', site) == ("allow", "")
 
 
 # ------------------------------------------------------------------ whole folders
