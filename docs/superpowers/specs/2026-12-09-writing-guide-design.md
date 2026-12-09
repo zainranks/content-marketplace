@@ -41,8 +41,13 @@ This change adds only the differences.
 7. **The guide's keyword rules are binding** (as the person restated them): the main keyword in the
    H1, the first H2 and the first lines of the intro; natural distribution without stuffing; with one
    keyword the section headings are H2s; with several keywords each keyword gets its own H2 and its
-   headings go under it as H3s; the article answers the search intent. New check: every secondary
-   keyword of the brief appears in an H2 heading.
+   headings go under it as H3s; the article answers the search intent.
+   **Added by the person after testing (keywords were missing from H2s and from the paragraph under them):**
+   - the first H2 (the first section right after the intro) contains the main keyword, and so does the
+     first paragraph under that H2 (already checked for the heading; the paragraph is new);
+   - every secondary keyword of the brief has its own H2 that contains it, and the first paragraph under
+     that H2 contains it too.
+   The review fails the draft and names each keyword and the place it is missing from.
 8. **Later, not in this change:** delivery as a Google Doc and a plagiarism check.
 
 ## My calls (the person can correct them)
