@@ -20,7 +20,7 @@ FILES = (
     "reviews/fadl.judgments.json", "reviews/fadl.factcheck.json", "exports/fadl.md",
 )
 OTHER_FILES = ("docs/notes.json", "docs/runs/log.txt", "build/x.pyc", "build/deep/y.pyc", "notes.md")
-QUICK_SECONDS = 2.0
+QUICK_SECONDS = 5.0  # catches a runaway pattern; a shared CI runner can take 2-3 s for a normal run
 BIG_TREE_FOLDERS, BIG_TREE_FILES = 40, 60
 VERDICTS = ("allow", "deny", "ask")
 

@@ -28,11 +28,17 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.9"
+      # setup-python has no 3.9 build for the current ubuntu-latest; uv brings its own standalone 3.9.
+      - uses: astral-sh/setup-uv@v6
+      - name: Install Python 3.9
+        run: |
+          uv python install 3.9
+          ln -sf "$(uv python find --no-project 3.9)" "$RUNNER_TEMP/python"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Compile the guard with Python 3.9
-        run: python -m py_compile plugins/content-agent/hooks/guard.py plugins/content-agent/hooks/guard_shell.py plugins/content-agent/hooks/guard_globs.py
+        run: |
+          python --version | grep -q "Python 3.9"
+          python -m py_compile plugins/content-agent/hooks/guard.py plugins/content-agent/hooks/guard_shell.py plugins/content-agent/hooks/guard_globs.py
       - name: The guard refuses a person-only command
         run: |
           set +e
