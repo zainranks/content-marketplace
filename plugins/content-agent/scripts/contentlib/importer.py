@@ -103,7 +103,7 @@ def _write_import(niche: Niche, source: str, pages: list[dict], now: str | None)
 
 
 def _refuse_empty(source: str, notes: list[str], skipped: list[SheetRow]) -> UserFixableError:
-    """No page found: the previous import stays; say why it most likely happened."""
+    """No page found: `run` writes nothing, so the previous import stays; say why it most likely happened."""
     details = [*notes, *(f"{page_ref(r)}: skipped URL ({r.url})" for r in skipped)] or ["no filled row was found"]
     return UserFixableError(
         f"{source} gave 0 pages, so nothing was written and the previous import is kept. Likely cause: the "
@@ -116,8 +116,7 @@ def _refuse_empty(source: str, notes: list[str], skipped: list[SheetRow]) -> Use
 
 def run(niche: Niche, source: str, tabs: tuple[str, ...] = (), *, replace: bool = False,
         now: str | None = None) -> dict:
-    """Import the sheet; returns the summary (counts per tab, skipped and unknown-role pages).
-    A sheet that gives no page is refused and leaves every file of the previous import as it was."""
+    """Import the sheet; returns the summary (counts per tab, skipped and unknown-role pages)."""
     if not replace:
         _refuse_hand_made_rows(niche)
     rows, notes = read_mastersheet(source, niche.domain, tabs=tabs, skip_tabs=niche.skip_tabs,
