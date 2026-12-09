@@ -2,7 +2,7 @@
 
 `niche.md` has two parts. The YAML front matter between the `---` lines is read by the scripts; the
 markdown body is read by the agents (writer, reviewer, fact-checker) before every article.
-`content-agent niche check` validates it; an unknown key or an impossible value is an error.
+`content-agent niche check` validates it; an unknown key under `thresholds` or an impossible value is an error; an unknown top-level key (a misspelling such as `competitorz`) is a warning that names the key and the closest known key, and the setting is ignored until you fix the spelling.
 
 ## Front matter
 

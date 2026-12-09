@@ -2,6 +2,7 @@
 prose (audience, tone, rules) the writing and review agents read."""
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +15,12 @@ from contentlib.store import split_front_matter
 from contentlib.textutils import host_of
 
 NICHE_FILE = "niche.md"
+KNOWN_KEYS = (
+    "name", "domain", "language_code", "location_code", "device", "default_content_type", "supported_types",
+    "custom_types", "competitors", "brand_terms", "thresholds", "fact_check", "writing_standards",
+    "internal_links", "page_roles", "tab_roles", "existing_marker", "skip_tabs", "skip_urls",
+    "page_templates", "cta_codes",
+)
 REQUIRED_FIELDS = ("name", "domain", "language_code", "location_code")
 DEVICES = ("mobile", "desktop")
 PAGE_ROLES = ("money", "informational")
@@ -233,6 +240,18 @@ def find_niche_root(start: Path) -> Path:
         f"No {NICHE_FILE} found in {start} or any parent folder. Run this inside a niche folder "
         "(create one with the setup-niche skill) or pass --niche <folder>."
     )
+
+
+def unknown_key_warnings(root: Path) -> list[str]:
+    """One warning per top-level front-matter key of niche.md that no setting reads, with the closest known key."""
+    meta, _ = split_front_matter(NichePaths(Path(root)).niche_file.read_text(encoding="utf-8"), NICHE_FILE)
+    warnings = []
+    for key in meta:
+        if key in KNOWN_KEYS:
+            continue
+        close = difflib.get_close_matches(str(key), KNOWN_KEYS, n=1, cutoff=0.0)
+        warnings.append(f"unknown key '{key}' in {NICHE_FILE} (closest known key: '{close[0]}')")
+    return warnings
 
 
 def load_niche(root: Path) -> Niche:

@@ -1,9 +1,12 @@
+import hashlib
+
 import pytest
 from mapkit import cluster, map_of, page, pillar
 
 from contentlib import export, mapio
 from contentlib.errors import UserFixableError
 from contentlib.niche import load_niche
+from contentlib.store import write_json
 
 DRAFT = """---
 page_id: fadl
@@ -186,3 +189,36 @@ def test_export_of_an_imported_live_page_keeps_the_update_line_after_its_brief(n
     write_draft(niche)
     text = export.export_page(niche, "fadl")[0].read_text(encoding="utf-8")
     assert text.split("---\n", 2)[2].startswith(f"تحديث للصفحة: {url}\n")
+
+
+def _passing_review(niche, text=DRAFT, page_id="fadl"):
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    write_json(niche.paths.review_json(page_id), {"page_id": page_id, "verdict": "pass", "draft_sha256": digest})
+
+
+def test_export_follows_the_draft_that_passed_its_review(niche):
+    save(niche, fadl="written")
+    write_draft(niche)
+    _passing_review(niche)
+    path, _ = export.export_page(niche, "fadl")
+    assert path.exists()
+
+
+def test_export_refuses_a_draft_edited_after_its_review_passed(niche):
+    save(niche, fadl="written")
+    write_draft(niche)
+    _passing_review(niche)
+    write_draft(niche, text=DRAFT + "\nسطر جديد بعد المراجعة.\n")
+    with pytest.raises(UserFixableError, match="changed after.*review.*again"):
+        export.export_page(niche, "fadl")
+    assert not (niche.paths.exports / "fadl.md").exists()
+
+
+def test_publish_refuses_a_draft_edited_after_its_review_passed(niche):
+    save(niche, fadl="written")
+    write_draft(niche)
+    _passing_review(niche)
+    write_draft(niche, text=DRAFT + "\nتعديل.\n")
+    with pytest.raises(UserFixableError, match="review"):
+        export.publish(niche, "fadl", "https://example.com/fadl/", by="K")
+    assert mapio.find_page(mapio.load_map(niche.paths.topical_map), "fadl")["status"] == "written"

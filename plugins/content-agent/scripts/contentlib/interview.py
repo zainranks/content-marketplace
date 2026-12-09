@@ -201,9 +201,14 @@ def _entries(value: object) -> list[str]:
     return [text for item in value for text in _entries(item)] if isinstance(value, list) else []
 
 
+NEGATIVE_ANSWERS = frozenset({"no", "لا", "none", "مفيش"})
+
+
 def _matches(answer: str, value: object) -> bool:
     found = _entries(value)
     if isinstance(value, list):
+        if normalize(answer) in NEGATIVE_ANSWERS:
+            return not found  # "no / none" means the list is empty, not that it holds the word
         items = [normalize(part) for part in _LIST_SEPARATORS.split(answer) if normalize(part)]
         return bool(items) and all(any(item in entry for entry in found) for item in items)
     return normalize(answer) in " ".join(found)

@@ -97,3 +97,16 @@ def test_review_score_prints_coverage_and_supports_json(niche, capsys):
     assert code == 0 and "6/6" in out
     code, out, _ = run(capsys, niche, "review", "score", PAGE_ID, "--json")
     assert json.loads(out)["covered"] == 6
+
+
+@pytest.mark.parametrize("parts", [
+    {"niche_rules": {"checked": [], "violations": ["no hype"]}},
+    {"language": {"issues": ["typo"]}},
+    {"fact_check": {"issues": ["wrong date"]}},
+    {"items": ["x"]},
+])
+def test_malformed_judgment_entries_give_a_clear_error_not_a_traceback(niche, capsys, parts):
+    run(capsys, niche, "review", "run", PAGE_ID)
+    write_judgments(niche, **parts)
+    code, _, err = run(capsys, niche, "review", "finalize", PAGE_ID)
+    assert code == 2 and err.startswith("ERROR:") and "judgments.json" in err and "Traceback" not in err

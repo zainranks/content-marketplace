@@ -143,6 +143,17 @@ def test_cli_prints_json_summary_and_registers(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["per_tab"] == {"Courses": 2}
 
 
+def test_cli_summary_counts_the_rows_the_report_lists_as_skipped(tmp_path, capsys):
+    niche = niche_for(tmp_path)
+    csv = tmp_path / "m.csv"
+    csv.write_text("Main,Topic,KW,URL\nShoes,boots,b,\nShoes,,x,\n", encoding="utf-8")
+    code = main(["--niche", str(niche.root), "import", "mastersheet", str(csv)])
+    out = capsys.readouterr().out
+    report = (niche.paths.reports / "import.md").read_text(encoding="utf-8")
+    assert code == 0 and "تم تخطيه" in report
+    assert "1 skipped or merged" in out and "0 skipped" not in out
+
+
 def test_cli_replace_flag(tmp_path, capsys):
     niche = niche_for(tmp_path)
     niche.paths.keywords_input.write_text("keyword,type,notes\nfadl,main,\n", encoding="utf-8")

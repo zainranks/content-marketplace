@@ -8,7 +8,7 @@ from pathlib import Path
 from contentlib import writing_standards as ws
 from contentlib.cli.common import emit, emit_json, niche_from_args, split_csv_arg
 from contentlib.errors import UserFixableError
-from contentlib.niche import NICHE_FILE, NichePaths, load_niche
+from contentlib.niche import NICHE_FILE, NichePaths, load_niche, unknown_key_warnings
 from contentlib.store import write_csv, write_text
 from contentlib.textutils import host_of
 
@@ -95,6 +95,7 @@ def _check(args: argparse.Namespace) -> int:
         "fact_check_configured": bool(niche.fact_check),
         "writing_standards": niche.writing_standards,
         "internal_links": niche.internal_links,
+        "warnings": unknown_key_warnings(niche.root),
     }
     if args.json:
         emit_json(summary)
@@ -106,6 +107,8 @@ def _check(args: argparse.Namespace) -> int:
     emit(f"Competitors: {', '.join(niche.competitors) or 'none yet'}")
     if summary["empty_sections"]:
         emit(f"Sections still empty: {', '.join(summary['empty_sections'])}")
+    for warning in summary["warnings"]:
+        emit(f"Warning: {warning}")
     return 0
 
 

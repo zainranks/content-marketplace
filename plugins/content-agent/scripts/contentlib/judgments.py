@@ -44,6 +44,11 @@ def check_shape(data: object, source: str) -> dict:
     _expect(rules.get("violations", []), list, "niche_rules.violations", source)
     _expect((data.get("fact_check") or {}).get("issues", []), list, "fact_check.issues", source)
     _expect((data.get("language") or {}).get("issues", []), list, "language.issues", source)
+    for name, entries in (("items", data.get("items", [])), ("niche_rules.violations", rules.get("violations", [])),
+                          ("fact_check.issues", (data.get("fact_check") or {}).get("issues", [])),
+                          ("language.issues", (data.get("language") or {}).get("issues", []))):
+        if not all(isinstance(entry, dict) for entry in entries):
+            raise UserFixableError(f"{source}: every entry of '{name}' must be a JSON object, not plain text")
     return data
 
 

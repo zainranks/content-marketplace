@@ -15,8 +15,9 @@ def _mastersheet(args: argparse.Namespace) -> int:
         return 0
     for tab, count in summary["per_tab"].items():
         emit(f"{tab}: {count} pages")
+    skipped = len(summary["skipped_urls"]) + len(summary["notes"])
     emit(f"Imported {summary['pages']} pages into {niche.paths.keywords_input.name}; "
-         f"{len(summary['skipped_urls'])} skipped, {len(summary['unknown_roles'])} with no page role. "
+         f"{skipped} skipped or merged, {len(summary['unknown_roles'])} with no page role. "
          f"Report: {summary['report']}")
     return 0
 
