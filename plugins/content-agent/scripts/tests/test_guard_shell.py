@@ -233,13 +233,18 @@ def test_ordinary_command_lines_still_run(site, command):
     assert bash(command, site) == ("allow", "")
 
 
+def test_a_cost_flag_the_guard_cannot_place_still_asks_the_person(site):
+    assert bash('CA=/opt/plugin/bin/content-agent; "$CA" validate run --approve-cost', site)[0] == "ask"
+
+
 @pytest.mark.parametrize("command", [
     "F=--approve-cost; content-agent validate run $F",
     "echo --approve-cost | xargs content-agent gap fetch",
-    'CA=/opt/plugin/bin/content-agent; "$CA" validate run --approve-cost',
+    "printf -- '--appro%sve-cost' '' | xargs content-agent gap fetch",
 ])
-def test_a_cost_flag_the_guard_cannot_place_still_asks_the_person(site, command):
-    assert bash(command, site)[0] == "ask"
+def test_a_paid_call_given_words_the_line_fills_in_is_refused(site, command):
+    kind, reason = bash(command, site)
+    assert kind == "deny" and "spelled out" in reason
 
 
 def test_other_agents_cannot_spend_through_a_call_the_guard_cannot_read(site):

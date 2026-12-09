@@ -34,6 +34,10 @@ NAMES = (*CLI_NAMES, *WRAPPERS)
 LIBRARY = "contentlib"
 MARK = ""  # wraps the number of a lifted here-document; a character nobody types
 PUNCTUATION = frozenset("();<>|&`")
+SEPARATORS = PUNCTUATION | {"\n"}  # a line break outside quotes ends a command, as `;` does
+BLANKS = " \t\r"  # what separates the words of one command
+TICK = "`"  # a backtick: it opens and closes a substitution; as a word, it stands for what that prints
+PIPES = frozenset({"|", "|&"})  # what is printed before one of these is the input of the command after it
 QUOTES = "\"'`"
 WORD_BREAKS = frozenset(" \t\n;&|)")  # after one of these, or at the very start, a `#` begins a comment
 ANSI_QUOTE = "$'"  # a `$'...'` string: the one quoting in which a backslash hides a single quote
@@ -43,6 +47,7 @@ SCOPE_IN, SCOPE_OUT = "(", ")"
 SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish"})
 STRING_RUNNERS = SHELLS | {"eval"}  # a spaced argument of these is a command line
 FEEDERS = frozenset({"xargs", "parallel"})  # they add words from their input to the command they run
+FED = "$(the words xargs adds)"  # stands for those words in the call they are added to
 SOURCES = frozenset({"source", "."})
 DATA_SINKS = frozenset({"tee"})  # they store what they are fed, they do not run it
 MOVES = frozenset({"cd", "pushd"})
@@ -70,7 +75,9 @@ WRITE_FLAGS = {
     "find": ("-delete", "-exec", "-ok", "-fprint", "-fls"),
 }
 WRITE_MARKS = {"awk": ("system", "getline", "|", ">")}  # in its program text: it runs or writes something
-FIND, REMOVER, MOVER = "find", "rm", "mv"
+FIND, REMOVER, MOVER, LINKER = "find", "rm", "mv", "ln"
+LISTERS = frozenset({FIND, "ls"})  # what they print is a list of files, which `xargs` can hand on
+FEEDER_VALUED = frozenset({"-I", "-n", "-P", "-L", "-s", "-E", "-d", "-a", "-J", "-R", "-S", "-j"})  # take a value
 COPIERS = frozenset({"cp", MOVER, "install", "ln", "rsync", "ditto"})  # what they put in a folder keeps its name
 REACHERS = frozenset({FIND, REMOVER, *COPIERS})  # they reach files that the line does not name
 RECURSIVE_OPTION = "--recursive"
@@ -92,6 +99,9 @@ _DYNAMIC = re.compile(r"[$`]")
 _UNKNOWN_PATH = re.compile(r"[$*?`{]")
 _PLAIN = re.compile(r"[\w@%+:./~-]+\Z")
 _CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
+_VARIABLE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")  # `$NAME` and `${NAME}`
+BRACE = "{"
+_COMMENT_START = re.compile(r"(?:^|[\s;&|()])#")  # a `#` that starts a word: a comment, outside quotes
 _BACKTICKS = re.compile(r"(?<!\\)`([^`]*)(?<!\\)`")
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(?:(['\"])([^'\"\n]+)\1|(\\?)([A-Za-z_][\w.-]*))")
 _MARKED = re.compile(MARK + r"(\d+)" + MARK + r"\Z")
@@ -122,6 +132,7 @@ class Command(NamedTuple):
     words: list
     targets: list
     feeds: list  # (text, True when the shell does not expand it) per here-document or here-string
+    source: tuple = ()  # the words of the command whose output a pipe feeds into this one
 
 
 def dynamic(word: str) -> bool:
@@ -185,18 +196,35 @@ def _merged(readings: list) -> Reading:
 
 
 def _is_punctuation(token: str) -> bool:
-    return bool(token) and set(token) <= PUNCTUATION
+    return bool(token) and set(token) <= SEPARATORS
 
 
 def _tokens(text: str) -> list[str] | None:
-    """The words and operators of a command line; None when its quoting cannot be read."""
-    lexer = shlex.shlex(text.replace("\n", " ; "), posix=True, punctuation_chars="".join(sorted(PUNCTUATION)))
+    """The words and operators of a command line; None when its quoting cannot be read. A line break
+    outside quotes ends a command; inside quotes it stays in the word (a script for `sh -c` keeps its
+    lines, so a comment in it ends where the shell ends it)."""
+    lexer = shlex.shlex(text, posix=True, punctuation_chars="".join(sorted(SEPARATORS)))
+    lexer.whitespace = BLANKS
     lexer.whitespace_split = True
     lexer.commenters = ""
     try:
         return list(lexer)
     except ValueError:
         return None
+
+
+def comments_closed(text: str) -> str:
+    """The text with the backslash taken off the end of every line that holds a comment: in the shell a
+    comment ends at its line, and a backslash inside it continues nothing (`echo x #\\` then a new line
+    runs the next line). Found without reading quotes, so a `#` inside a string counts too: the guard
+    reads this form beside the text itself, never instead of it."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    return "\n".join(line[:-1] if _continued_comment(line) else line for line in lines)
+
+
+def _continued_comment(line: str) -> bool:
+    slashes = len(line) - len(line.rstrip("\\"))
+    return slashes % 2 == 1 and bool(_COMMENT_START.search(line))
 
 
 def _joined(command: str) -> str:
@@ -302,21 +330,35 @@ def _redirected(token: str, operand: str | None, bodies: list) -> tuple[str, obj
     return ("target", operand) if ">" in token and not duplicated else ("", None)
 
 
+def _ticks(token: str, ticked: bool) -> tuple[bool, bool]:
+    """(True when a backtick substitution opens in a punctuation token, whether one is open after it)."""
+    opened = False
+    for char in token:
+        if char == TICK:
+            opened, ticked = opened or not ticked, not ticked
+    return opened, ticked
+
+
 def _commands(tokens: list[str], bodies: list) -> tuple[list[Command], frozenset]:
     """The simple commands of a token list, with a one-word command for every `(` and `)` (a subshell
-    keeps its `cd` to itself), and the numbers of the here-documents they read."""
+    keeps its `cd` to itself), and the numbers of the here-documents they read. A command a backtick
+    substitution opens inside keeps a backtick word in its place, as `$(` keeps its `$`: what the
+    substitution prints (or nothing) stands there, and the words after it are not read as its own."""
     found: list[Command] = []
     claimed: set[int] = set()
-    words, targets, feeds = [], [], []
+    words, targets, feeds, source, ticked = [], [], [], (), False
     index = 0
     while index < len(tokens):
         token, index = tokens[index], index + 1
         if not _is_punctuation(token):
             words += _braced(token)
             continue
+        opened, ticked = _ticks(token, ticked)
         scopes = [char for char in token if char in (SCOPE_IN, SCOPE_OUT)]
-        if scopes or "`" in token or not ("<" in token or ">" in token):
-            found += [Command(words, targets, feeds), *(Command([char], [], []) for char in scopes)]
+        if scopes or opened or TICK in token or not ("<" in token or ">" in token):
+            words = [*words, TICK] if opened and words else words
+            found += [Command(words, targets, feeds, source), *(Command([char], [], []) for char in scopes)]
+            source = tuple(words) if token.strip() in PIPES else ()  # `|` may end its line
             words, targets, feeds = [], [], []
             continue
         operand = tokens[index] if index < len(tokens) and not _is_punctuation(tokens[index]) else None
@@ -325,7 +367,7 @@ def _commands(tokens: list[str], bodies: list) -> tuple[list[Command], frozenset
         claimed |= {value} if kind == "feed" else set()
         feeds += [bodies[value]] if kind == "feed" else [(value, False)] if kind == "string" else []
         targets += [value] if kind == "target" else []
-    found.append(Command(words, targets, feeds))
+    found.append(Command(words, targets, feeds, source))
     return [command for command in found if command.words or command.targets or command.feeds], frozenset(claimed)
 
 
@@ -410,15 +452,50 @@ def only_text(name: str, args: list[str]) -> bool:
     return not flagged and not marked
 
 
-def _moved(here: str | None, args: list[str]) -> str | None:
-    """The working folder after `cd <dir>`; None when it cannot be known."""
+def _moved(here: str | None, args: list[str], known: dict | None = None) -> str | None:
+    """The working folder after `cd <dir>`; None when it cannot be known. A variable the line gave one
+    value is filled in (`d=runs; cd $d`), and a pattern that matches one folder is that folder
+    (`cd ru*`): the shell does the same before `cd` runs."""
     target = next((arg for arg in args if not arg.startswith("-")), None)
-    if target is None or here is None or unknown_path(target):
+    target = _given(target, known or {}) if target is not None and here is not None else None
+    if target is not None and guard_globs.wild(target) and not dynamic(target) and BRACE not in target:
+        target = _only_folder(target, here)
+    if target is None or unknown_path(target):
         return None
     try:
         return os.path.normpath(os.path.join(here, os.path.expanduser(target)))
     except ValueError:  # a name the system cannot look up
         return None
+
+
+def _given(word: str, known: dict) -> str:
+    """A word with the variables the line gave a single value filled in; the others stay as they are."""
+    def value(found: re.Match) -> str:
+        given = known.get(found.group(1) or found.group(2))
+        return given if isinstance(given, str) else found.group()
+    return _VARIABLE.sub(value, word)
+
+
+def _only_folder(pattern: str, here: str) -> str | None:
+    """The one folder a pattern matches from `here`; None when it matches none, a file or several."""
+    found = guard_globs.matches(pattern, here, guard_globs.Folders())
+    return found[0] if len(found) == 1 and os.path.isdir(found[0]) else None
+
+
+def _sets_only(command: Command) -> bool:
+    """True for a command that only gives variables a value (`d=runs`, `export d=runs`, a loop head):
+    `d=runs cd $d` gives `d` to `cd` alone, after the shell has filled in `$d`."""
+    _, rest = _leading(command.words)
+    return not rest or _name(rest[0]) in NAMES_AND_VALUES
+
+
+def _known(known: dict, named: tuple) -> dict:
+    """The values the line has given its variables so far. A variable one command gives several values
+    (a loop) has none that can be relied on."""
+    given: dict = {}
+    for variable, value, _ in named:
+        given[variable] = value if given.get(variable, value) == value else None
+    return {**known, **given}
 
 
 def _names(name: str, args: list[str], here: str | None) -> tuple:
@@ -451,7 +528,8 @@ def _reached(name: str, rest: list[str], scripts: list[str], here: str | None, d
     carried = next((index for index, word in enumerate(rest) if index and _call(word, []) is not None), None)
     found = []
     if carried is not None:
-        found.append(Reading(calls=(_call(rest[carried], rest[carried + 1:]),), unread=name in FEEDERS))
+        fed = [FED] if name in FEEDERS else []
+        found.append(Reading(calls=(_call(rest[carried], [*rest[carried + 1:], *fed]),), unread=name in FEEDERS))
     for word in rest[:carried]:
         if word in scripts or not mentions(word):
             continue
@@ -466,12 +544,14 @@ def _recursive(args: list[str]) -> bool:
     return RECURSIVE_OPTION in args or any("r" in arg.lower() for arg in short)
 
 
-def _find_reach(args: list[str]) -> list[str]:
+def _find_reach(args: list[str], handed: bool = False) -> list[str]:
     """The files a `find` reaches when it deletes them or hands them to a program that does more than
-    print, as patterns: each name it asks for (every name, when it asks for none or for all but some)
-    at any depth below each folder it starts from."""
+    print (`handed`: its list goes to such a program through a pipe), as patterns: each name it asks
+    for (every name, when it asks for none or for all but some) at any depth below each folder it
+    starts from."""
     runs = [index for index, arg in enumerate(args[:-1]) if arg in FIND_RUNS]
-    if FIND_REMOVES not in args and all(only_text(_name(args[index + 1]), args[index + 2:]) for index in runs):
+    quiet = all(only_text(_name(args[index + 1]), args[index + 2:]) for index in runs)
+    if not handed and FIND_REMOVES not in args and quiet:
         return []
     starts = itertools.takewhile(lambda arg: arg and not arg.startswith("-") and arg not in FIND_NOT,
                                  itertools.dropwhile(_FIND_SWITCH.match, args))
@@ -481,9 +561,42 @@ def _find_reach(args: list[str]) -> list[str]:
     return [f"{start.rstrip('/')}/{BELOW}/{name}" for start in (list(starts) or ["."]) for name in names]
 
 
+def _taken(name: str, args: list[str], given: list[str]) -> list[str]:
+    """What a program takes whole, with everything below it: what `mv` moves, what `rm -r` removes, and
+    what `ln` links to (a link to a folder opens every file in it under a new name)."""
+    if name == MOVER:
+        return given[:-1]
+    if name == LINKER:
+        return given[:-1] if len(given) > 1 else given
+    return given if name == REMOVER and _recursive(args) else []
+
+
+def _piped_reach(source: tuple, rest: list[str]) -> list[str]:
+    """The files `xargs` hands to a program that does more than print when a `find` or an `ls` feeds
+    it through a pipe, as patterns: what that `find` finds, everything below the folders `ls` lists."""
+    program = _fed_program(rest) if rest and _name(rest[0]) in FEEDERS else []
+    if not program or only_text(_name(program[0]), program[1:]):
+        return []
+    at = next((index for index, word in enumerate(source) if _name(word) in LISTERS), None)
+    if at is None:
+        return []
+    name, args = _name(source[at]), list(source[at + 1:])
+    if name == FIND:
+        return _find_reach(args, handed=True)
+    return [f"{folder.rstrip('/')}/{BELOW}" for folder in [arg for arg in args if not arg.startswith("-")] or ["."]]
+
+
+def _fed_program(rest: list[str]) -> list[str]:
+    """The program `xargs` runs and its own words: what follows the options of `xargs`."""
+    index = 1
+    while index < len(rest) and rest[index].startswith("-"):
+        index += 2 if rest[index] in FEEDER_VALUED else 1
+    return rest[index:]
+
+
 def _reach(words: list[str]) -> list[str]:
-    """The files a program reaches without naming them, as patterns: everything below what `rm -r` and
-    `mv` are handed, what a `find` that changes things finds, and the name a copied file gets in the
+    """The files a program reaches without naming them, as patterns: everything below what `rm -r`, `mv`
+    and `ln` are handed, what a `find` that changes things finds, and the name a copied file gets in the
     folder it lands in. The program is looked for behind `sudo`, `env`, `git` and the like."""
     at = next((index for index, word in enumerate(words) if _name(word) in REACHERS), None)
     if at is None:
@@ -492,8 +605,7 @@ def _reach(words: list[str]) -> list[str]:
     if name == FIND:
         return _find_reach(args)
     given = [arg for arg in args if arg and not arg.startswith("-")]
-    taken = given[:-1] if name == MOVER else given if name == REMOVER and _recursive(args) else []
-    reach = [f"{arg.rstrip('/')}/{BELOW}" for arg in taken]
+    reach = [f"{arg.rstrip('/')}/{BELOW}" for arg in _taken(name, args, given)]
     if name in COPIERS and len(given) > 1:
         target = given[-1].rstrip("/") or "/"
         reach += [f"{target}/{os.path.basename(arg.rstrip('/'))}" for arg in given[:-1]]
@@ -577,14 +689,15 @@ def _command(command: Command, here: str | None, depth: int, bodies: list) -> Re
              for text in _substitutions(word)]
     own = Reading(
         unread=any(mentions(value) for _, value in values) or any(mentions(target) for target in command.targets),
-        written=tuple((_clean(target), here) for target in command.targets),
+        written=tuple((_clean(word), here) for word in (*command.targets, *_piped_reach(command.source, rest))),
         named=tuple((variable, _clean(value), here) for variable, value in values),
     )
     return _merged([own, *inner, _program(rest, command.feeds, here, depth, bodies)])
 
 
-def _after(command: Command, here: str | None, scopes: list) -> tuple[str | None, list]:
-    """(the working folder, the folders of the enclosing subshells) once a command has run."""
+def _after(command: Command, here: str | None, scopes: list, known: dict) -> tuple[str | None, list]:
+    """(the working folder, the folders of the enclosing subshells) once a command has run, given the
+    values the line has given its variables so far."""
     _, rest = _leading(command.words)
     name = _name(rest[0]) if rest else ""
     if command.words == [SCOPE_IN]:
@@ -592,7 +705,7 @@ def _after(command: Command, here: str | None, scopes: list) -> tuple[str | None
     if command.words == [SCOPE_OUT]:
         return (scopes[-1], scopes[:-1]) if scopes else (here, scopes)
     if name in MOVES:
-        return _moved(here, rest[1:]), scopes
+        return _moved(here, rest[1:], known), scopes
     return (None, scopes) if name == LEAVE else (here, scopes)
 
 
@@ -605,11 +718,12 @@ def _read(text: str, cwd: str | None, depth: int, bodies: list) -> Reading:
         return Reading(unread=True, written=tuple((_clean(word), cwd) for word in text.split()))
     commands, claimed = _commands(tokens, bodies)
     readings = [Reading(unread=_spliced(tokens), claimed=claimed)]
-    here, scopes = cwd, []
+    here, scopes, known = cwd, [], {}
     for command in commands:
         if command.words not in ([SCOPE_IN], [SCOPE_OUT]):
             readings.append(_command(command, here, depth, bodies))
-        here, scopes = _after(command, here, scopes)
+            known = _known(known, readings[-1].named) if _sets_only(command) else known
+        here, scopes = _after(command, here, scopes, known)
     return _merged(readings)
 
 

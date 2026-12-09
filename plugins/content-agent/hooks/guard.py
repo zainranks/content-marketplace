@@ -12,20 +12,28 @@ It keeps four promises of the workflow, whatever the model decides to try:
    cache and the run state cannot be edited by hand, through the shell or from a line of code.
 4. Nobody grades their own work: the writer writes drafts only, and each review file has one author.
 
-Every shell command is read the way the shell would run it (guard_shell.py). Where a content-agent
-call cannot be read word for word (it goes through a variable, another program's input, a script file
-or code), the command line as a whole may not name a command of rule 1. A file counts as named when
+Every shell command is read the way the shell would run it (guard_shell.py), and once more with no
+comment running on into the next line. A content-agent call with a word the line fills in (a variable,
+a substitution, a pattern, the input of xargs) is refused when that word decides its command, or when
+the call could be one that is gated (a person's command, one that takes --approve-cost, `map
+from-import`): the guard does not evaluate the shell, it asks for the call written plainly. Where a
+content-agent call cannot be read word for word at all (it goes through a variable holding the
+command, another program's input, a script file or code), the command line as a whole may not name a
+command of rule 1. A file counts as named when
 the line spells it, and also when the shell or the program would fill it in: a brace list, a pattern
 (`quran/*.json`, guard_globs.py), a variable the line itself sets, everything below a folder handed
 to `rm -r`, `mv` or a `find` that changes things, the name a copied file keeps in the folder it lands
-in, everything below the place a copied folder lands (`cp -R`, `rsync -a`, `ditto`), and a path
-counted from a folder option (`git -C DIR`). A `$'...'` string is also read decoded.
+in, everything below the place a copied folder lands (`cp -R`, `rsync -a`, `ditto`), everything below
+a folder `ln` links to, what a `find` or `ls` piped into `xargs` lists, and a path counted from a
+folder option (`git -C DIR`) or from a `cd` into a pattern or a variable the line sets. A `$'...'`
+string is also read decoded.
 
 What it is not: a sandbox. It stops the shortcut an agent takes in one step. It does not see:
 - a command prepared over several steps (a script written first and run later, a copy of the launcher
   under another name), or anything a person runs themselves;
-- a name that only exists once the line runs: pieces joined by the shell or by code
-  (`a=content; "$a-agent"`, `'app' + 'rove'`), the output of another command, text that is decoded;
+- a name that only exists once the line runs, outside a content-agent call's own words: a program name
+  joined by the shell (`a=content; "$a-agent"`), names joined by code (`'app' + 'rove'`), the output of
+  another command (`cd $(...)`), text that is decoded;
 - what a program does to a whole folder it is handed, other than `rm -r`, `mv`, `find` and the folder
   copies above (`git checkout .`, `git clean`, `git reset --hard`, unpacking an archive);
 - patterns only one shell knows, a `find` whose tests stand in escaped brackets, and a pattern over
@@ -73,6 +81,12 @@ PAID = (
     ("gap", "onpage"),
     ("brief", "data"),
 )
+COST_PATHS = (  # the commands that take --approve-cost
+    ("validate", "run"), ("validate", "onpage"), ("validate", "ideas"), ("gap", "fetch"), ("gap", "onpage"),
+    ("brief", "data"), ("coverage", "audit"),
+)
+GATED = (*HUMAN_ONLY, *COST_PATHS, REPLACE_MAP_COMMAND)  # one word of these calls can change the verdict
+FLAG_START = "-*?["  # a pattern that begins with one of these may match a file named like an option
 HEADS = frozenset(path[0] for path in (*HUMAN_ONLY, *PAID, RECHECK_COMMAND) if len(path) > 1)
 
 MAP_WHY = ("content-agent commands write it (map build, gap promote, review finalize, publish). To change a page, "
@@ -113,6 +127,7 @@ OWNED_SAMPLES = (  # one name of each kind of protected file or folder, for judg
     "topical-map.json", "approvals.json", "spend.jsonl", "page.data.json", "page.current.md", "page.review.json",
     "page.review.md", "page.judgments.json", "page.factcheck.json", "decisions", "runs", "serp-cache",
 )
+ROOTED = ("/", "~")  # a path that starts with one of these does not depend on the working folder
 LONGEST_PATH = 4096  # a longer word, or one with a line break in it, is a text and not a path
 MAX_FILLED = 16  # the forms one word may take once the variables of the line are filled in
 MAX_FILL_STEPS = 8  # a variable may hold another one; this many are filled in, one after the other
@@ -135,6 +150,15 @@ HIDDEN_WHY = (
     "program's input, a script file or code) and it names `{name}`, a command that records a person's decision. "
     "Write every content-agent call plainly, as its own command with its words spelled out. `{name}` itself is "
     "typed by the person: ! content-agent {name} ..."
+)
+SUBSTITUTIONS_SHOWN = {  # how the message names the word a substitution leaves in a call (`$(` keeps its `$`)
+    guard_shell.TICK: "A backtick substitution", "$": "A `$(...)` substitution",
+}
+UNSETTLED_WHY = (
+    "{word} in this content-agent call is filled in when the line runs (a variable, a substitution, a pattern "
+    "or the input of xargs), so the guard cannot read which command or options the call ends up with, and it "
+    "could be one that records a person's decision, spends above the niche's limit or replaces the map. Write "
+    "the call with every word spelled out, as its own command."
 )
 PAID_WHY = (
     "`content-agent {name}` spends DataForSEO credit, and the {role} agent does not spend. Paid lookups run in the "
@@ -251,13 +275,62 @@ def _flagged(args: list[str], flag: str, stem: str, text: str) -> bool:
     return any(len(name) > 2 and flag.startswith(name) for name in names) or (bool(text) and stem in text)
 
 
+def _gated(path: tuple[str, ...]) -> bool:
+    """True for a command path whose call one word can turn into a refusal or a question."""
+    return any(path[:len(known)] == known for known in GATED)
+
+
+def _niche_given(item: str) -> bool:
+    """True for `--niche=DIR` (also shortened, `--nic=DIR`): one word that can only name the niche."""
+    name, joined, _ = item.partition("=")
+    return bool(joined) and len(name) > 2 and NICHE_OPTION.startswith(name)
+
+
+def _deciding(args: list[str]) -> list[str]:
+    """The words of a call that can decide what it does: all but the niche given before the command."""
+    rest, kept, started = list(args), [], False
+    while rest:
+        item = rest.pop(0)
+        leading = not started and item.startswith("-")
+        if leading and _takes_value(item):
+            rest[:1] = []
+        elif not (leading and _niche_given(item)):
+            started = started or not item.startswith("-")
+            kept.append(item)
+    return kept
+
+
+def _may_be_option(word: str) -> bool:
+    """True for a word the shell may turn into an option such as --approve-cost: it holds a variable or
+    a substitution, or it is a pattern that may match a file named like an option."""
+    return guard_shell.dynamic(word) or (guard_globs.wild(word) and word[:1] in FLAG_START)
+
+
+def _unsettled(args: list[str]) -> str | None:
+    """The word that leaves the verdict on a call open, if one does: a word of its command path the shell
+    fills in, a filled-in word that may vanish and leave a gated command, or a word that may become an
+    option of a gated command. Such a call is refused, not evaluated: the guard does not run the shell."""
+    path = command_path(args)[0]
+    loose = next((word for word in path if guard_shell.dynamic(word) or guard_globs.wild(word)), None)
+    if loose:
+        return loose
+    filled = [word for word in args if guard_shell.dynamic(word)]
+    if filled and _gated(command_path([word for word in args if word not in filled])[0]):
+        return filled[0]
+    option = next((word for word in _deciding(args) if _may_be_option(word)), None)
+    return option if option and _gated(path) else None
+
+
 def _call_rule(args: list[str], role: str | None, command: str = "") -> tuple[str, str]:
     path, _ = command_path(args)
     human = next((known for known in HUMAN_ONLY if path[:len(known)] == known), None)
     if human:
-        tail = shlex.join(args)
+        tail = shlex.join([arg for arg in args if arg != guard_shell.FED])
         return _deny(HUMAN_WHY.format(name=" ".join(human), typed=f"content-agent {tail}",
                                       full=f"{shlex.quote(LAUNCHER)} {tail}"))
+    loose = _unsettled(args)
+    if loose:
+        return _deny(UNSETTLED_WHY.format(word=SUBSTITUTIONS_SHOWN.get(loose, f"`{loose}`")))
     loose = command if any(guard_shell.dynamic(arg) for arg in args) else ""
     paid = path in PAID or (path == RECHECK_COMMAND and _flagged(args, RECHECK_FLAG, RECHECK_STEM, loose))
     if paid and role not in (None, RESEARCHER):
@@ -391,6 +464,7 @@ def _owned_in_shell(word: str, cwd: str | None, folders: guard_globs.Folders) ->
     stands, and with its brace lists written out."""
     if not word:
         return None
+    cwd = os.sep if cwd is None and word.startswith(ROOTED) else cwd  # where it stands needs no working folder
     short = "\n" not in word and len(word) <= LONGEST_PATH
     for form in dict.fromkeys([word, *(guard_globs.forms(word) if short else ())]):
         rel = _owned_form(form, cwd, folders)
@@ -483,10 +557,17 @@ def _verdicts(command: str, cwd: str, role: str | None) -> list:
     return [*verdicts, _hidden_rule(command, reading, role), _library_rule(command), _files_verdict(reading)]
 
 
+def _readings_of(command: str) -> list[str]:
+    """The forms a line is judged in: as written, with its `$'...'` strings decoded, and with no comment
+    running on into the next line. Each differs from the text only where the text holds those."""
+    decoded = guard_shell.ansi_decoded(command)
+    forms = [command, decoded, guard_shell.comments_closed(command), guard_shell.comments_closed(decoded)]
+    return list(dict.fromkeys(forms))
+
+
 def _bash_rule(command: str, cwd: str, role: str | None) -> tuple[str, str]:
-    """The line is judged as written and, when it holds `$'...'` strings, once more with them decoded."""
-    verdicts = [verdict for text in dict.fromkeys([command, guard_shell.ansi_decoded(command)])
-                for verdict in _verdicts(text, cwd, role)]
+    """The line is judged in each of its readings; the strictest verdict wins."""
+    verdicts = [verdict for text in _readings_of(command) for verdict in _verdicts(text, cwd, role)]
     for kind in (DENY, ASK):
         found = next((verdict for verdict in verdicts if verdict[0] == kind), None)
         if found:
