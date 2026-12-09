@@ -104,21 +104,43 @@ def _extra_cells(record: dict, previous: dict | None, target: Target) -> dict:
     return cells
 
 
+def _candidates(record: dict) -> list[str]:
+    """The SERP phrases offered to replace a record's sheet keyword (the best one first)."""
+    best = (record.get("main_keyword_candidate") or {}).get("candidate")
+    checked = [found.get("candidate") for found in record.get("main_keyword_candidates_checked") or []]
+    return [phrase.strip() for phrase in dict.fromkeys([best, *checked]) if phrase and phrase.strip()]
+
+
+def _previous_row(record: dict, previous: dict[str, dict], keywords: set[str]) -> tuple[dict | None, str]:
+    """The row a person left for this record and the keyword cell to write: the record's keyword, or the
+    suggested main keyword the person wrote there to accept it (unless it is another record's keyword)."""
+    old = previous.get(normalize_text(record["keyword"]))
+    if old is not None:
+        return old, record["keyword"]
+    for phrase in _candidates(record):
+        key = normalize_text(phrase)
+        if key not in keywords and key in previous:
+            return previous[key], previous[key]["keyword"].strip()
+    return None, record["keyword"]
+
+
 def decision_rows(records: list[dict], previous_rows: list[dict], target: Target = VALIDATION,
                   import_pages: dict[str, dict] | None = None) -> list[dict]:
-    """One row per keyword. A re-run refreshes the script's columns and keeps what a human wrote.
+    """One row per keyword. A re-run refreshes the script's columns and keeps what a human wrote,
+    including a suggested main keyword the person wrote in the `keyword` cell to accept it.
 
     With `import_pages` (an imported mastersheet) the rows a person must decide are marked
     `needs_review` and keep a blank `decision`; every other row is prefilled with the suggestion.
     """
     previous = {normalize_text(row.get("keyword", "")): row for row in previous_rows}
+    keywords = {normalize_text(record["keyword"]) for record in records}
     cells = validate_review.review_cells(records, import_pages)
     rows = []
     for record, review in zip(records, cells, strict=True):
         found = record["classification"]
-        old = previous.get(normalize_text(record["keyword"]))
+        old, keyword = _previous_row(record, previous, keywords)
         rows.append({
-            "keyword": record["keyword"], "input_type": record["input_type"],
+            "keyword": keyword, "input_type": record["input_type"],
             "search_volume": _text(record["search_volume"]),
             "keyword_difficulty": _text(record["keyword_difficulty"]),
             "intent": found["intent"], "content_type": found["content_type"],

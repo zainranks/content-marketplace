@@ -178,6 +178,15 @@ def test_the_validation_gate_stays_closed_while_a_decision_is_open(tmp_path, cap
     assert code == 0 and "Approved" in out
 
 
+def test_a_limited_run_says_how_many_keywords_it_kept_from_the_last_run(tmp_path, capsys, monkeypatch):
+    niche, fake, _ = plan_setup(tmp_path)
+    use_fake_dfs(monkeypatch, fake)
+    run_cli(capsys, niche, "validate", "run")
+    code, out, _ = run_cli(capsys, niche, "validate", "run", "--limit", "2")
+    assert code == 0 and "Validated 2 keywords" in out and "Kept 3 keyword(s)" in out
+    assert len(read_csv(niche.paths.decisions / "validation.csv")) == 5
+
+
 # ---- Main-keyword candidates (spec §6.2)
 SHEET_KW = "coffee machine for beginners"
 SHEET_ALT = "espresso machine for beginners"
@@ -321,6 +330,35 @@ def test_two_imported_pages_on_one_serp_name_each_other(tmp_path):
     assert f"shares_serp_with:{SHEET_ALT} (Blog!3)" in reason
 
 
+def test_a_main_keyword_that_another_page_lists_as_a_secondary_is_reviewed_for_its_own_page(tmp_path):
+    """An older import: Blog!2 lists SHEET_ALT as a secondary and Blog!3 has it as its main keyword."""
+    rows = [{"keyword": SHEET_KW, "type": "main", "notes": "", "page_ref": "Blog!2"},
+            {"keyword": SHEET_ALT, "type": "secondary", "notes": "", "page_ref": "Blog!2"},
+            {"keyword": SHEET_ALT, "type": "main", "notes": "", "page_ref": "Blog!3"}]
+    niche, _, fetcher = candidate_setup(tmp_path, alt_volume=100, rows=rows)
+    write_import(niche, {**import_page(role="money"), "secondary": [SHEET_ALT]},
+                 import_page(role="money", ref="Blog!3", keyword=SHEET_ALT))
+    validate.run(niche, fetcher)
+    row = decision_row(niche, SHEET_ALT)
+    assert row["input_type"] == "main" and row["needs_review"] == "yes" and row["decision"] == ""
+    assert "also_secondary_of:Blog!2" in row["review_reason"].split("; ")
+    record = by_keyword(validate.load_state(niche))[SHEET_ALT]
+    assert record["page_ref"] == "Blog!3" and "main_keyword_candidates_checked" in record
+    report = (niche.paths.reports / "validation.md").read_text(encoding="utf-8")
+    assert "also_secondary_of:Blog!2" in report.split("ملخص القرارات")[0]
+
+
+def test_a_page_marked_at_import_as_also_a_secondary_elsewhere_is_reviewed(tmp_path):
+    rows = [{"keyword": SHEET_KW, "type": "main", "notes": "", "page_ref": "Blog!2"},
+            {"keyword": SHEET_ALT, "type": "main", "notes": "", "page_ref": "Blog!3"}]
+    niche, _, fetcher = candidate_setup(tmp_path, alt_volume=100, rows=rows)
+    marked = {**import_page(role="money", ref="Blog!3", keyword=SHEET_ALT), "also_secondary_of": ["Blog!2"]}
+    write_import(niche, import_page(role="money"), marked)
+    validate.run(niche, fetcher)
+    assert "also_secondary_of:Blog!2" in decision_row(niche, SHEET_ALT)["review_reason"].split("; ")
+    assert "also_secondary_of" not in decision_row(niche)["review_reason"]
+
+
 def test_without_an_import_file_nothing_is_marked(tmp_path):
     niche, _, fetcher = candidate_setup(tmp_path)
     validate.run(niche, fetcher)
@@ -339,6 +377,45 @@ def test_a_persons_decision_survives_a_rerun_of_an_exception_row(tmp_path):
     write_csv(path, rows, list(rows[0]))
     validate.run(niche, fetcher)
     assert decision_row(niche)["decision"] == "separate page"
+
+
+def accept_candidate(niche):
+    """What the report tells the person: write the suggested main keyword in the keyword cell."""
+    path = niche.paths.decisions / "validation.csv"
+    rows = read_csv(path)
+    for row in rows:
+        if row["keyword"] == SHEET_KW:
+            row.update(keyword=SHEET_ALT, decision="keep", reviewer_notes="accept candidate", final_angle="beginner")
+    write_csv(path, rows, list(rows[0]))
+
+
+def assert_candidate_kept(niche):
+    rows = {r["keyword"]: r for r in read_csv(niche.paths.decisions / "validation.csv")}
+    assert SHEET_KW not in rows
+    kept = rows[SHEET_ALT]
+    assert (kept["decision"], kept["reviewer_notes"], kept["final_angle"]) == ("keep", "accept candidate", "beginner")
+    assert kept["review_reason"].startswith(f"main_keyword_changed:{SHEET_ALT}")
+
+
+def test_an_accepted_main_keyword_candidate_survives_every_rewrite_and_reaches_the_map(tmp_path):
+    from contentlib import gates, mapimport
+
+    niche, _, fetcher = candidate_setup(tmp_path)
+    write_import(niche, {**import_page(role="money"), "pillar": "Blog", "cluster": "Coffee"})
+    validate.run(niche, fetcher)
+    accept_candidate(niche)
+    report = (niche.paths.reports / "validation.md").read_text(encoding="utf-8")
+    assert "اكتبها في خانة `keyword`" in report
+
+    validate.rebuild(niche)  # `validate report`
+    assert_candidate_kept(niche)
+    validate.set_override(niche, SHEET_KW, "blog_post", None, None, "agent", "settled")  # `validate set`
+    assert_candidate_kept(niche)
+    validate.run(niche, fetcher)  # a re-run
+    assert_candidate_kept(niche)
+
+    gates.approve(niche.paths, "validation", by="Sara")
+    assert [row["main_keyword"] for row in mapimport.rows_from_import(niche)] == [SHEET_ALT]
 
 
 def test_candidate_cost_alone_trips_the_50_request_approval_gate(tmp_path, capsys, monkeypatch):

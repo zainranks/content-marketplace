@@ -168,6 +168,18 @@ def test_a_plan_remembers_what_the_serp_showed_apart_from_what_a_person_chose(tm
     assert mixed["serp_observed"] is None  # a mixed SERP shows no kind of its own
 
 
+def test_a_row_that_accepted_the_suggested_main_keyword_keeps_the_serp_facts_of_its_record(tmp_path):
+    measured = {"serp_features": ["people_also_ask"], "featured_snippet": "paragraph", "classified_at": "2026-11-01"}
+    records = [{"keyword": "online quran course", "input_type": "main", "classification": measured,
+                "main_keyword_candidate": {"candidate": "quran course online"}}]
+    niche = make_niche(tmp_path, [row("quran course online", "keep")], records)
+    gates.approve(niche.paths, "validation", by="Khaled")
+    [page] = decisions.approved_pages(niche)
+    assert page["main_keyword"] == "quran course online"
+    assert page["classification"]["serp_features"] == ["people_also_ask"]
+    assert page["classification"]["classified_at"] == "2026-11-01"
+
+
 def test_approved_pages_refuses_a_file_with_problems(tmp_path):
     niche = make_niche(tmp_path, [row("a", "keep"), row("b", "")])
     gates.approve(niche.paths, "validation", by="Khaled")
@@ -235,6 +247,7 @@ def test_a_clean_imported_row_has_no_review_reasons():
     ({"shared_with": ["other (Blog!3)"]}, PAGE, ["shares_serp_with:other (Blog!3)"]),
     ({"status": "mixed"}, PAGE, ["mixed_serp"]),
     ({"suggested_decision": decisions.MIXED_SUGGESTION}, PAGE, ["mixed_serp"]),
+    ({"secondary_of": ["Blog!1"]}, PAGE, ["also_secondary_of:Blog!1"]),
     ({"input_type": "secondary", "status": "mixed"}, PAGE, []),
 ])
 def test_each_review_reason_triggers_alone(cells, page, expected):

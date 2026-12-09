@@ -48,6 +48,16 @@ def _key(keyword: str) -> str:
     return normalize_text(keyword)
 
 
+def _first_main(found: dict[str, InputKeyword], item: InputKeyword) -> dict[str, InputKeyword]:
+    """`found` with `item` added: the first entry of a keyword wins, except that a main keyword replaces an
+    earlier secondary one (a page's own main keyword is validated and reviewed for that page)."""
+    key = _key(item.keyword)
+    earlier = found.get(key)
+    if earlier is None or (earlier.input_type != "main" and item.input_type == "main"):
+        return {**found, key: item}
+    return found
+
+
 def read_inputs(niche: Niche) -> list[InputKeyword]:
     """keywords-input.csv, checked: one entry per keyword, type main or secondary."""
     path = niche.paths.keywords_input
@@ -65,7 +75,7 @@ def read_inputs(niche: Niche) -> list[InputKeyword]:
         if input_type not in INPUT_TYPES:
             raise UserFixableError(
                 f"{path.name} line {number}: type '{input_type}' is not valid. Use main or secondary.")
-        found.setdefault(_key(keyword), InputKeyword(
+        found = _first_main(found, InputKeyword(
             keyword, input_type, (row.get("notes") or "").strip(), (row.get("page_ref") or "").strip()))
     if not found:
         raise UserFixableError(f"{path.name} has no keywords yet.")
@@ -325,10 +335,34 @@ def _with_candidates(niche: Niche, fetcher: Fetcher, items: list[InputKeyword], 
     return out
 
 
+def _left_out(niche: Niche, target: Target, items: list[InputKeyword]) -> list[dict]:
+    """The last run's records of the keywords a `--limit` run leaves out, so their row in the decision file
+    (with the person's decision and notes) and their suggestions stay. Their input cells follow the input."""
+    if not items:
+        return []
+    path = state_path(niche, target)
+    try:
+        stored = read_json(path, default={})
+    except ValueError as exc:
+        raise UserFixableError(f"{path.name} of the last run is not valid JSON ({exc}), so --limit cannot keep "
+                               "the other keywords. Fix: run without --limit, which rebuilds it.") from exc
+    previous = {_key(r["keyword"]): r for r in (stored.get("records") or [] if isinstance(stored, dict) else [])}
+    kept = []
+    for item in items:
+        record = previous.get(_key(item.keyword))
+        if record is not None:
+            base = {k: v for k, v in record.items() if k not in DERIVED_FIELDS}
+            kept.append({**base, "input_type": item.input_type, "notes": item.notes, "page_ref": item.page_ref})
+    return kept
+
+
 def run(niche: Niche, fetcher: Fetcher, approve_cost: bool = False, refresh: bool = False,
         limit: int | None = None, target: Target = VALIDATION) -> dict:
-    """Validate the keywords and write the state, the decision file and the reports."""
-    items = read_inputs(niche)[:limit]
+    """Validate the keywords and write the state, the decision file and the reports. With `limit` only the
+    first keywords are fetched; the others keep their record from the last run (nothing a person wrote is lost)."""
+    inputs = read_inputs(niche)
+    items = inputs[:limit]
+    kept = _left_out(niche, target, inputs[len(items):])  # read before anything is spent
     keywords = [item.keyword for item in items]
     plan = _estimate(niche, fetcher, items, refresh)
     costs.ensure_approved(plan, approve_cost, niche.thresholds.approval_request_threshold)
@@ -342,7 +376,8 @@ def run(niche: Niche, fetcher: Fetcher, approve_cost: bool = False, refresh: boo
         "language_code": niche.language_code, "device": niche.device,
         "estimate": {"requests": plan.requests, "usd": plan.usd, "detail": plan.detail},
         "errors": errors, "warnings": list(fetcher.warnings),
-        "records": finalize(niche, records, load_overrides(niche, target)),
+        "records": finalize(niche, [*records, *kept], load_overrides(niche, target)),
+        "kept_from_last_run": [record["keyword"] for record in kept],
     }
     return save_state(niche, target, state)
 
@@ -382,8 +417,9 @@ def summarize(state: dict, target: Target = VALIDATION) -> dict:
              "classification": f"reports/{target.classification_report}"}
     if target.suggestions:
         files["suggestions"] = f"decisions/{SUGGESTIONS_FILE}"
+    kept = len(state.get("kept_from_last_run") or [])
     return {
-        "keywords": len(records), "suggested": suggested,
+        "keywords": len(records) - kept, "kept_from_last_run": kept, "suggested": suggested,
         "needs_review": [r["keyword"] for r in records if r["classification"]["status"] in REVIEW_STATUSES],
         "errors": state.get("errors") or {}, "warnings": state.get("warnings") or [],
         "estimate": state.get("estimate") or {}, "files": files,

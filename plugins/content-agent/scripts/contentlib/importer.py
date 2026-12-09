@@ -8,11 +8,13 @@ validation approval, which is bound to that file's digest, keeps counting.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from contentlib.errors import UserFixableError
 from contentlib.mastersheet import SheetRow, read_mastersheet
 from contentlib.niche import Niche
 from contentlib.store import now_iso, read_csv, read_json, write_csv, write_json, write_text
-from contentlib.textutils import url_path
+from contentlib.textutils import normalize_text, url_path
 
 CSV_COLUMNS = ["keyword", "type", "notes", "page_ref"]
 MAIN, SECONDARY = "main", "secondary"
@@ -45,13 +47,36 @@ def _url_kind(row: SheetRow) -> str | None:
     return PLANNED if row.url else None
 
 
-def _page(row: SheetRow, niche: Niche) -> dict:
+def _page(row: SheetRow, niche: Niche, secondary_of: list[str]) -> dict:
+    """The page as imports/mastersheet.json keeps it. `also_secondary_of` (only when the sheet listed this
+    main keyword as another page's secondary) makes validation ask the person about this page."""
+    marked = {"also_secondary_of": secondary_of} if secondary_of else {}
     return {
         "page_ref": page_ref(row), "tab": row.tab, "row": row.row, "main_keyword": row.main_keyword,
         "secondary": list(row.secondary), "cluster": row.cluster, "pillar": row.tab,
         "page_role": page_role(row, niche), "url": row.url, "url_kind": _url_kind(row),
-        "client_doc": row.client_doc, "references": list(row.references), "notes": dict(row.notes),
+        "client_doc": row.client_doc, "references": list(row.references), "notes": dict(row.notes), **marked,
     }
+
+
+def _main_keywords_first(rows: list[SheetRow]) -> tuple[list[SheetRow], dict[str, list[str]], list[str]]:
+    """A keyword that is one page's main keyword and another page's secondary stays only the main keyword of
+    its own page: it leaves the other page's secondaries, and its page is marked for the person to review.
+    Returns the rows, page_ref -> the page_refs that listed its main keyword, and report lines."""
+    owners = {normalize_text(row.main_keyword): page_ref(row) for row in rows}
+    secondary_of: dict[str, list[str]] = {}
+    notes: list[str] = []
+    out: list[SheetRow] = []
+    for row in rows:
+        ref = page_ref(row)
+        moved = [k for k in row.secondary if owners.get(normalize_text(k), ref) != ref]
+        for keyword in moved:
+            owner = owners[normalize_text(keyword)]
+            secondary_of.setdefault(owner, []).append(ref)
+            notes.append(f"الكلمة «{keyword}» رئيسية في {owner} وثانوية في {ref}: حُذفت من ثانويات {ref}، "
+                         f"وصفحة {owner} ستظهر في استثناءات الفحص لتقرر بنفسك")
+        out.append(replace(row, secondary=tuple(k for k in row.secondary if k not in moved)) if moved else row)
+    return out, secondary_of, notes
 
 
 def _csv_rows(rows: list[SheetRow]) -> list[dict]:
@@ -110,7 +135,9 @@ def run(niche: Niche, source: str, tabs: tuple[str, ...] = (), *, replace: bool 
     rows, notes = read_mastersheet(source, niche.domain, tabs=tabs, skip_tabs=niche.skip_tabs,
                                    existing_marker=niche.existing_marker)
     kept, skipped = _split_skipped(rows, niche)
-    pages = [_page(row, niche) for row in kept]
+    kept, secondary_of, moved = _main_keywords_first(kept)
+    notes = [*notes, *moved]
+    pages = [_page(row, niche, secondary_of.get(page_ref(row), [])) for row in kept]
     per_tab: dict[str, int] = {}
     for page in pages:
         per_tab[page["tab"]] = per_tab.get(page["tab"], 0) + 1
