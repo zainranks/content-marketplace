@@ -38,6 +38,7 @@ REVIEW_ROLE_MISMATCH = "role_vs_serp"
 REVIEW_MERGE = "shares_serp_with"
 REVIEW_MIXED = "mixed_serp"
 REVIEW_ROLE_UNKNOWN = "role_unknown"
+REVIEW_ALSO_SECONDARY = "also_secondary_of"  # the sheet also lists this main keyword under another page
 REVIEW_SEPARATOR = "; "
 MIXED_STATUSES = ("mixed", "mixed_two")
 ROLE_INTENTS = {
@@ -100,8 +101,9 @@ def review_reasons(row: dict, import_page: dict | None) -> list[str]:
     """Why a person has to decide this row of an imported mastersheet (spec §6.2); [] = a quick look is enough.
 
     Only the main row of an imported page can have reasons. `row` carries the record's `intent`, `status`,
-    `suggested_decision`, `main_keyword_candidate` and `shared_with` (the other imported pages whose
-    main keyword shares this SERP, as "keyword (page_ref)"). Reasons with a detail read `id:detail`.
+    `suggested_decision`, `main_keyword_candidate`, `shared_with` (the other imported pages whose
+    main keyword shares this SERP, as "keyword (page_ref)") and `secondary_of` (the page_refs of the other
+    imported pages that list this main keyword as a secondary). Reasons with a detail read `id:detail`.
     """
     if import_page is None or row.get("input_type") != "main":
         return []
@@ -119,6 +121,7 @@ def review_reasons(row: dict, import_page: dict | None) -> list[str]:
         reasons.append(f"{REVIEW_MERGE}:{other}")
     if row.get("suggested_decision") == MIXED_SUGGESTION or (row.get("status") or "") in MIXED_STATUSES:
         reasons.append(REVIEW_MIXED)
+    reasons.extend(f"{REVIEW_ALSO_SECONDARY}:{ref}" for ref in row.get("secondary_of") or [])
     return reasons
 
 
@@ -269,6 +272,14 @@ class ApprovedPlan:
     dismissed: list[str]  # keywords a human dropped or marked as not a fit
 
 
+def _records_by_keyword(records: list[dict]) -> dict[str, dict]:
+    """normalized keyword -> record; a record is also found under its suggested main keyword, which a person
+    writes in the keyword cell to accept it (a record's own keyword always wins)."""
+    found = {normalize_text(r.get("keyword", "")): r for r in records}
+    accepted = {normalize_text((r.get("main_keyword_candidate") or {}).get("candidate") or ""): r for r in records}
+    return {**{key: r for key, r in accepted.items() if key}, **found}
+
+
 def approved_plan(niche: Niche, gate: str = "validation", existing: frozenset[str] = frozenset()) -> ApprovedPlan:
     """What a human approved in a decisions file, overrides applied (see `check_rows` for `existing`)."""
     gates.require(niche.paths, gate)
@@ -277,7 +288,7 @@ def approved_plan(niche: Niche, gate: str = "validation", existing: frozenset[st
     if problems:
         raise UserFixableError(f"{gate}.csv has problems:\n  - " + "\n  - ".join(problems))
     state = read_json(niche.paths.runs / gate / "records.json", default={}) or {}
-    records = {normalize_text(r.get("keyword", "")): r for r in state.get("records") or []}
+    records = _records_by_keyword(state.get("records") or [])
     parsed = [parse_decision(row.get("decision")) for row in rows]
     pages: dict[str, dict] = {}
     for row, decision in zip(rows, parsed, strict=True):

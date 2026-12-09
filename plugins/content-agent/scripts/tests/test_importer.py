@@ -175,3 +175,20 @@ def test_an_unchanged_re_import_keeps_the_validation_approval_and_a_changed_one_
     assert read_json(niche.paths.import_json)["imported_at"] == NOW
     importer.run(niche, sheet(tmp_path, {"Courses": COURSES[:2], "Blog": BLOG}), now="2026-12-10T10:00:00+00:00")
     assert gates.inputs_changed(niche.paths, "validation") == ["imports/mastersheet.json"]
+
+
+def test_a_keyword_that_is_another_pages_main_keyword_stays_only_that_pages_main_keyword(tmp_path):
+    """Row 2 lists "tajweed course" as a secondary and row 3 has it as its main keyword. It must stay row 3's
+    main keyword (validated and reviewed as such), not become a secondary of row 2 that hides row 3."""
+    listed_twice = [*COURSES[1][:2], "quran classes | tajweed course", *COURSES[1][3:]]
+    niche = niche_for(tmp_path)
+    importer.run(niche, sheet(tmp_path, {"Courses": [COURSES[0], listed_twice, COURSES[2]]}), now=NOW)
+    csv_rows = [(r["keyword"], r["type"], r["page_ref"]) for r in read_csv(niche.paths.keywords_input)]
+    assert ("tajweed course", "main", "Courses#3") in csv_rows
+    assert ("tajweed course", "secondary", "Courses#2") not in csv_rows
+    pages = {p["page_ref"]: p for p in read_json(niche.paths.import_json)["pages"]}
+    assert pages["Courses#2"]["secondary"] == ["quran classes"]
+    assert pages["Courses#3"]["also_secondary_of"] == ["Courses#2"]
+    assert "also_secondary_of" not in pages["Courses#2"]
+    report = (niche.paths.reports / "import.md").read_text(encoding="utf-8")
+    assert "«tajweed course»" in report and "Courses#2" in report

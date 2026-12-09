@@ -1,10 +1,22 @@
 import pytest
-from support import FADL, MP3, SLEEP, TAFSIR, TEXT, blog_results, make_niche, make_serp, plan_setup, weak_example
+from support import (
+    FADL,
+    MP3,
+    PLAN_INPUT_ROWS,
+    SLEEP,
+    TAFSIR,
+    TEXT,
+    blog_results,
+    make_niche,
+    make_serp,
+    plan_setup,
+    weak_example,
+)
 
 from contentlib import validate
 from contentlib.errors import ApprovalRequired, UserFixableError
 from contentlib.store import read_csv, read_json, read_text, write_csv
-from contentlib.validate_report import Target
+from contentlib.validate_report import Target, decision_rows
 
 setup = plan_setup
 
@@ -121,7 +133,49 @@ def test_limit_and_fetch_errors(tmp_path):
     assert any("fetch_error" in flag for flag in tafsir["flags"])
     assert tafsir["suggested_decision"] == ""
     assert state["errors"] == {TAFSIR: "40501: Invalid Field"}
-    assert len(validate.run(niche, fetcher, limit=2)["records"]) == 2
+    before = fake.count("serp")
+    limited = validate.run(niche, fetcher, limit=2, refresh=True)
+    assert fake.count("serp") - before == 2  # only the first two keywords are fetched
+    assert validate.summarize(limited)["kept_from_last_run"] == 3  # the keywords the limit left out
+
+
+def test_a_limited_run_keeps_the_decisions_and_answers_of_the_keywords_it_leaves_out(tmp_path):
+    rows = [*PLAN_INPUT_ROWS[1:], PLAN_INPUT_ROWS[0]]  # FADL (the source of every suggestion) last
+    niche, fake, fetcher = setup(tmp_path, rows)
+    validate.run(niche, fetcher)
+    path = niche.paths.decisions / "validation.csv"
+    edited = [{**row, **({"decision": "drop (wrong intent)", "reviewer_notes": "brand"} if row["keyword"] == MP3
+                         else {})} for row in read_csv(path)]
+    write_csv(path, edited, list(edited[0]))
+    ideas = niche.paths.decisions / "suggestions.csv"
+    answered = [{**row, "decision": "new"} for row in read_csv(ideas)]
+    write_csv(ideas, answered, list(answered[0]))
+
+    state = validate.run(niche, fetcher, limit=2)
+
+    assert {record["keyword"] for record in state["records"]} == {FADL, SLEEP, TEXT, TAFSIR, MP3}
+    rows = {row["keyword"]: row for row in read_csv(path)}
+    assert set(rows) == {FADL, SLEEP, TEXT, TAFSIR, MP3}
+    assert (rows[MP3]["decision"], rows[MP3]["reviewer_notes"]) == ("drop (wrong intent)", "brand")
+    assert rows[SLEEP]["decision"] == f"merge → {FADL}"  # still grouped with the page it was not run with
+    assert {row["decision"] for row in read_csv(ideas)} == {"new"} and len(read_csv(ideas)) == len(answered)
+
+
+def test_a_limited_run_over_a_broken_last_run_stops_before_spending(tmp_path):
+    niche, fake, fetcher = setup(tmp_path)
+    validate.state_path(niche).parent.mkdir(parents=True, exist_ok=True)
+    validate.state_path(niche).write_text("{broken", encoding="utf-8")
+    with pytest.raises(UserFixableError, match="without --limit"):
+        validate.run(niche, fetcher, limit=2)
+    assert fake.calls == []
+
+
+def test_a_limited_run_does_not_bring_back_keywords_removed_from_the_input(tmp_path):
+    niche, _, fetcher = setup(tmp_path)
+    validate.run(niche, fetcher)
+    write_csv(niche.paths.keywords_input, PLAN_INPUT_ROWS[:3], ["keyword", "type", "notes"])
+    state = validate.run(niche, fetcher, limit=2)
+    assert [record["keyword"] for record in state["records"]] == [FADL, SLEEP, TEXT]
 
 
 def test_weak_evidence_goes_to_the_review_queue(tmp_path):
@@ -215,6 +269,17 @@ def test_extra_columns_follow_the_record_and_keep_what_a_human_changed(tmp_path)
     assert not (niche.paths.decisions / "suggestions.csv").exists()
 
 
+def test_a_keyword_listed_as_a_secondary_and_as_a_main_keyword_is_read_as_the_main_keyword(tmp_path):
+    rows = [{"keyword": "كورس قرآن", "type": "main", "notes": "", "page_ref": "Courses#2"},
+            {"keyword": "تعلم التجويد", "type": "secondary", "notes": "", "page_ref": "Courses#2"},
+            {"keyword": "تعلم  التجويد", "type": "main", "notes": "", "page_ref": "Courses#3"}]
+    niche, _, _ = setup(tmp_path)
+    write_csv(niche.paths.keywords_input, rows, ["keyword", "type", "notes", "page_ref"])
+    items = validate.read_inputs(niche)
+    assert [(i.keyword, i.input_type, i.page_ref) for i in items] == [
+        ("كورس قرآن", "main", "Courses#2"), ("تعلم التجويد", "main", "Courses#3")]
+
+
 def test_inputs_are_checked_before_anything_is_spent(tmp_path):
     niche = make_niche(tmp_path)
     with pytest.raises(UserFixableError, match="keywords-input.csv"):
@@ -271,3 +336,32 @@ def test_the_snippet_owner_and_text_go_from_the_serp_through_the_record_to_the_b
     facts = briefdata._serp_section(record)["snippet"]
     assert facts == {"owner": "mawdoo3.com", "shape": "paragraph", "text": "سورة الملك تشفع لصاحبها",
                      "ai_overview": True}
+
+
+def decided_record(keyword, candidate=None, checked=()):
+    found = {"intent": "commercial", "content_type": "blog_post", "content_format": "guide", "content_angle": None,
+             "confidence": 0.9, "status": "clear"}
+    return {"keyword": keyword, "input_type": "main", "search_volume": 100, "keyword_difficulty": 5,
+            "page_ref": f"T#{keyword}", "classification": found, "group": keyword, "shared_urls_with_head": 10,
+            "flags": [], "suggested_decision": "keep", "main_keyword_candidate": candidate,
+            "main_keyword_candidates_checked": [{"candidate": phrase} for phrase in checked]}
+
+
+def test_a_row_whose_keyword_cell_holds_a_checked_candidate_keeps_the_persons_cells():
+    previous = [{"keyword": "quran course online", "input_type": "main", "suggested_decision": "keep",
+                 "decision": "keep", "reviewer_notes": "accept candidate"}]
+    for record in (decided_record("online quran course", {"candidate": "quran course online"}),
+                   decided_record("online quran course", None, ["quran course online", "other"])):
+        [row] = decision_rows([record], previous)
+        assert (row["keyword"], row["decision"], row["reviewer_notes"]) == (
+            "quran course online", "keep", "accept candidate")
+
+
+def test_a_candidate_that_is_another_rows_keyword_does_not_take_that_rows_cells():
+    previous = [{"keyword": "quran classes", "input_type": "main", "suggested_decision": "keep",
+                 "decision": "not a fit", "reviewer_notes": "its own row"}]
+    records = [decided_record("online quran course", {"candidate": "quran classes"}), decided_record("quran classes")]
+    rows = {row["keyword"]: row for row in decision_rows(records, previous)}
+    assert set(rows) == {"online quran course", "quran classes"}
+    assert rows["online quran course"]["reviewer_notes"] == ""
+    assert (rows["quran classes"]["decision"], rows["quran classes"]["reviewer_notes"]) == ("not a fit", "its own row")

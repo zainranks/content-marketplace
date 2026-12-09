@@ -64,6 +64,9 @@ def print_summary(summary: dict, target: Target) -> None:
     estimate = summary["estimate"]
     emit(f"Validated {summary['keywords']} keywords "
          f"({estimate.get('requests', 0)} new requests, about ${estimate.get('usd', 0):.2f}).")
+    if summary.get("kept_from_last_run"):
+        emit(f"Kept {summary['kept_from_last_run']} keyword(s) that --limit left out as they were in the last run "
+             "(their decisions and notes stay in the decision file).")
     emit(f"Suggested decisions — {_counts(summary['suggested'])}")
     if summary["needs_review"]:
         emit(f"{len(summary['needs_review'])} keyword(s) need a review (mixed or uncertain SERP): "
@@ -260,7 +263,7 @@ def add_review_commands(commands: argparse._SubParsersAction, target: Target) ->
 def register(subparsers: argparse._SubParsersAction) -> None:
     group = subparsers.add_parser("validate", help="keyword validation and SERP classification")
     commands = group.add_subparsers(dest="validate_command", metavar="<action>")
-    limit_help = "only the first N keywords (for a trial run)"
+    limit_help = "only the first N keywords (for a trial run); the others keep their last result and decisions"
 
     estimate = commands.add_parser("estimate", help="what a run would request and cost")
     add_run_options(estimate, limit_help)

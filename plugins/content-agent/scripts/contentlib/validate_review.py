@@ -8,6 +8,7 @@ from __future__ import annotations
 from contentlib.decisions import REVIEW_SEPARATOR, review_reasons
 from contentlib.niche import Niche
 from contentlib.store import read_json
+from contentlib.textutils import normalize_text
 
 PAGE_REVIEW = "page_needs_review"
 YES, NO = "yes", "no"
@@ -31,19 +32,39 @@ def _shared_with(record: dict, records: list[dict], pages: dict[str, dict]) -> l
             and other["page_ref"] != record["page_ref"]]
 
 
-def _row(record: dict, records: list[dict], pages: dict[str, dict]) -> dict:
+def _listed_as_secondary(pages: dict[str, dict]) -> dict[str, list[str]]:
+    """normalized keyword -> the page_refs whose sheet row lists it as a secondary."""
+    listed: dict[str, list[str]] = {}
+    for ref, page in pages.items():
+        for keyword in page.get("secondary") or []:
+            listed.setdefault(normalize_text(keyword), []).append(ref)
+    return listed
+
+
+def _secondary_of(record: dict, pages: dict[str, dict], listed: dict[str, list[str]]) -> list[str]:
+    """The other pages whose sheet row lists this page's main keyword as a secondary: marked at import
+    (`also_secondary_of`), or still in their `secondary` list (an import made before that mark existed)."""
+    own = record["page_ref"]
+    others = [ref for ref in listed.get(normalize_text(record["keyword"]), []) if ref != own]
+    return list(dict.fromkeys([*(pages[own].get("also_secondary_of") or []), *others]))
+
+
+def _row(record: dict, records: list[dict], pages: dict[str, dict], listed: dict[str, list[str]]) -> dict:
+    main = _is_main(record, pages)
     return {"input_type": record["input_type"], "intent": record["classification"].get("intent"),
             "status": record["classification"].get("status"),
             "suggested_decision": record["suggested_decision"],
             "main_keyword_candidate": record.get("main_keyword_candidate"),
-            "shared_with": _shared_with(record, records, pages) if _is_main(record, pages) else []}
+            "shared_with": _shared_with(record, records, pages) if main else [],
+            "secondary_of": _secondary_of(record, pages, listed) if main else []}
 
 
 def review_cells(records: list[dict], pages: dict[str, dict] | None) -> list[dict]:
     """One {needs_review, review_reason, reasons} per record; blank cells when there is no import."""
     if pages is None:
         return [{"needs_review": "", "review_reason": "", "reasons": []} for _ in records]
-    reasons = [review_reasons(_row(r, records, pages), pages.get(r.get("page_ref"))) for r in records]
+    listed = _listed_as_secondary(pages)
+    reasons = [review_reasons(_row(r, records, pages, listed), pages.get(r.get("page_ref"))) for r in records]
     by_page = {r["page_ref"]: (r["keyword"], found) for r, found in zip(records, reasons, strict=True)
                if _is_main(r, pages) and found}
     cells = []
