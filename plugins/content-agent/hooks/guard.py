@@ -21,12 +21,13 @@ content-agent call cannot be read word for word at all (it goes through a variab
 command, another program's input, a script file or code), the command line as a whole may not name a
 command of rule 1. A file counts as named when
 the line spells it, and also when the shell or the program would fill it in: a brace list, a pattern
-(`quran/*.json`, guard_globs.py), a variable the line itself sets, everything below a folder handed
-to `rm -r`, `mv` or a `find` that changes things, the name a copied file keeps in the folder it lands
-in, everything below the place a copied folder lands (`cp -R`, `rsync -a`, `ditto`), everything below
-a folder `ln` links to, what a `find` or `ls` piped into `xargs` lists, and a path counted from a
-folder option (`git -C DIR`) or from a `cd` into a pattern or a variable the line sets. A `$'...'`
-string is also read decoded.
+(`quran/*.json`, guard_globs.py), everything below a folder handed to `rm -r`, `mv` or a `find` that
+changes things, the name a copied file keeps in the folder it lands in, everything below the place a
+copied folder lands (`cp -R`, `rsync -a`, `ditto`), everything below a folder `ln` links to, what a
+`find` or `ls` piped into `xargs` lists, and a path counted from a folder option (`git -C DIR`) or from
+a `cd` into a pattern that matches one folder. A `$'...'` string is also read decoded. The value of a
+variable or a substitution is never worked out: next to a niche folder, a file word that holds one, or
+that follows a `cd` the guard cannot follow, is refused.
 
 What it is not: a sandbox. It stops the shortcut an agent takes in one step. It does not see:
 - a command prepared over several steps (a script written first and run later, a copy of the launcher
@@ -131,13 +132,10 @@ OWNED_SAMPLES = (  # one name of each kind of protected file or folder, for judg
 ROOTED = ("/", "~")  # a path that starts with one of these does not depend on the working folder
 MAX_CHILDREN = 256  # the entries of the working folder looked at for a niche folder inside it
 LONGEST_PATH = 4096  # a longer word, or one with a line break in it, is a text and not a path
-MAX_FILLED = 16  # the forms one word may take once the variables of the line are filled in
-MAX_FILL_STEPS = 8  # a variable may hold another one; this many are filled in, one after the other
 # the two folders of the scripts inside a text: `runs/...` anywhere, `.../runs` and `.../decisions` at the end of a path
 _FOLDER = re.compile(r"(?<![\w.-])runs/|/(?:runs|decisions)(?![\w./?=&-])")
 _WORD = re.compile(r"[A-Za-z]+(?:[_-][A-Za-z]+)*")
 _LIBRARY_PATH = re.compile(r"\.(" + "|".join(LIBRARY_PATHS) + r")\b")
-_VARIABLE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")  # `$NAME` and `${NAME}`
 
 HUMAN_WHY = (
     "`content-agent {name}` records a person's decision under their name, so a person types it. Ask the person "
@@ -183,9 +181,9 @@ OWNED_WHY = "{rel} is written by the scripts only: {why}."
 SHELL_WHY = ("this command could change {rel}, which only the scripts (or the agent that owns it) write. To read "
              "it use the Read tool, `cat`, `jq` or a `content-agent ... --json` command, and pipe that into your "
              "own program when you need one (`cat FILE | python3 -c ...`).")
-LOST_WHY = ("after a `cd` into a folder the line computes (a substitution, a variable or a pattern that does not "
-            "match one folder), the guard cannot tell where `{word}` is, and from a niche folder it could be a file "
-            "only the scripts write. `cd` into a folder written out plainly, or use full paths.")
+LOST_WHY = ("the guard cannot tell where `{word}` is (it holds a variable or a substitution, or it follows a `cd` "
+            "into a folder the line computes), and next to a niche folder this command could change a file only the "
+            "scripts write. Spell the path out, and `cd` only into a folder written out plainly.")
 LIBRARY_WHY = ("this code reaches `{name}`, a file of the scripts, through their library, and only the content-agent "
                "commands write it. To read it use the Read tool, `cat`, `jq` or a `content-agent ... --json` command.")
 SCOPE_WHY = ("the {role} agent writes {scope} in a niche folder and nothing else (asked: {rel}). Return what you "
@@ -493,48 +491,14 @@ def _owned_in_shell(word: str, cwd: str | None, folders: guard_globs.Folders) ->
     return None
 
 
-def _values(named: tuple) -> dict:
-    """The values each variable is given on the command line itself."""
-    known: dict = {}
-    for variable, value, _ in named:
-        known.setdefault(variable, []).append(value)
-    return known
-
-
-def _step(form: str, values: dict) -> list[str]:
-    """A form with its first known variable filled in: one form per value the variable is given."""
-    names = ((found, found.group(1) or found.group(2)) for found in _VARIABLE.finditer(form))
-    found, name = next(((found, name) for found, name in names if name in values), (None, ""))
-    if found is None:
-        return [form]
-    return [form[:found.start()] + value + form[found.end():] for value in values[name]]
-
-
-def _filled(word: str, here: str | None, known: dict) -> list[str]:
-    """The forms of a word once the variables the line itself gives a value are filled in, with `$HOME`
-    and `$PWD`: in `N=quran; rm $N/*.json` the last word is `quran/*.json`. Other variables stay."""
-    if "$" not in word or "\n" in word or len(word) > LONGEST_PATH:
-        return []
-    values = {"HOME": [os.path.expanduser("~")], **({"PWD": [here]} if here else {}), **known}
-    forms = [word]
-    for _ in range(MAX_FILL_STEPS):
-        grown = [filled for form in forms for filled in _step(form, values)][:MAX_FILLED]
-        if grown == forms:
-            break
-        forms = grown
-    return [form for form in forms if form != word]
-
-
 def _files_rule(reading: guard_shell.Reading) -> tuple[str, str]:
-    """Refuses a command that could write to a protected file named in a word it writes to: as the
-    word stands, or with the variables the line gives a value filled in."""
+    """Refuses a command that could write to a protected file named in a word it writes to, as the word
+    stands. A variable or a substitution in it is never filled in: see `_lost_rule`."""
     folders = guard_globs.Folders()
-    known = _values(reading.named)
     for word, here in reading.written:
-        for form in (word, *_filled(word, here, known)):
-            rel = _owned_in_shell(form, here, folders)
-            if rel:
-                return _deny(SHELL_WHY.format(rel=rel))
+        rel = _owned_in_shell(word, here, folders)
+        if rel:
+            return _deny(SHELL_WHY.format(rel=rel))
     return ALLOWED
 
 
@@ -572,11 +536,19 @@ def _near_niche(cwd: str) -> bool:
     return len(looked) > MAX_CHILDREN or any(os.path.isfile(os.path.join(path, NICHE_FILE)) for path in looked)
 
 
+def _unplaced(word: str, here: str | None) -> bool:
+    """True for a file word whose place the text does not give: written after a `cd` the guard cannot
+    follow, or holding a variable or a substitution (whose value is never guessed). An option and a
+    text with spaces in it (a whole line the reader gave up on) are not file words."""
+    if not word or word.startswith("-") or any(char.isspace() for char in word) or len(word) > LONGEST_PATH:
+        return False
+    return guard_shell.dynamic(word) or (here is None and not word.startswith(ROOTED))
+
+
 def _lost_rule(reading: guard_shell.Reading, cwd: str) -> tuple[str, str]:
     """After a `cd` the guard cannot follow (`cd $(...)`, a pattern that matches no single folder), a
     relative word could name any file of a niche the line starts in or next to: it is refused there."""
-    lost = next((word for word, here in reading.written if here is None and word and not word.startswith(("-", *ROOTED))
-                 and not any(char.isspace() for char in word) and len(word) <= LONGEST_PATH), None)  # not a text
+    lost = next((word for word, here in reading.written if _unplaced(word, here)), None)
     return _deny(LOST_WHY.format(word=lost)) if lost and _near_niche(cwd) else ALLOWED
 
 

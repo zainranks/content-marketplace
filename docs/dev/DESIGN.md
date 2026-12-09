@@ -590,8 +590,8 @@ DataForSEO tools. It keeps four promises:
 `guard_shell.py` reads a command line the way the shell runs it (wrappers, `sh -c`, substitutions,
 here-documents, comments, loops, `cd` and subshells, the plugin's wrapper scripts as the commands they
 run). `guard_globs.py` expands brace lists and patterns against the files that exist, bounded. A file
-counts as named when the line spells it, when a pattern, a brace list or a variable set on the line
-reaches it, when it lies below a folder handed to `rm -r`, `mv` or a `find` that changes things, when
+counts as named when the line spells it, when a pattern or a brace list reaches it, when it lies below
+a folder handed to `rm -r`, `mv`, `ln` or a `find` that changes things, when
 a copy lands on its name, or when a folder option (`git -C DIR`) leads to it. Where a content-agent
 call cannot be read word for word, the line may not name a person's command. A failure of the reader
 or of the matcher judges the line by its words; any other failure of the guard lets the call through
@@ -614,13 +614,13 @@ evaluate the shell: it asks for the call written plainly. The value of `--niche`
 and only when every expansion in the text it stands in is quoted (`--niche "$NICHE"`): an unquoted
 `$n` may split into several words, one of them a command.
 
-After a `cd` the guard cannot follow (`cd $(...)`, a variable the line does not plainly set once, a
-pattern that does not match exactly one folder), a relative file word is refused when the line starts in
-a niche folder or in a folder that holds one (a folder with more subfolders than the guard looks at
-counts as holding one). A line with `read`, `printf -v`, `eval`, `declare`, `unset` and the like gives
-no variable a value the guard relies on. `xargs` running a program that writes is judged by what
-a `find` or `ls` earlier in its pipe lists; fed by anything else, everything below the working folder
-counts as reached.
+The guard never works out the value of a variable or a substitution. A file word that holds one, and a
+relative file word after a `cd` into one (or into a pattern that does not match exactly one folder),
+is refused when the line starts in a niche folder, inside one, or in a folder that holds one. A folder
+with more subfolders than the guard looks at counts as holding one. Away from niche folders such words
+are judged by the names they spell. `xargs` running a program that writes is judged by what a `find`
+or `ls` earlier in its pipe lists. When something else feeds it, or when it runs behind a program the
+guard does not know, everything below the working folder counts as reached.
 
 ### Known limits
 

@@ -125,7 +125,7 @@ def test_a_pattern_through_a_link_is_followed(site):
     assert refused("truncate -s 0 map-link.*", site)
 
 
-# ------------------------------------------------------------------ variables the line itself sets
+# ------------------------------------------------------------------ variables: never filled in
 
 @pytest.mark.parametrize("command", [
     'N=quran; rm "$N"/*.json',
@@ -137,19 +137,25 @@ def test_a_pattern_through_a_link_is_followed(site):
     "D=quran/decisions; rm ${D}/appr*",
     "export N=quran && rm -rf $N/reviews",
 ])
-def test_a_variable_set_on_the_same_line_is_filled_in(site, command):
+def test_a_variable_in_a_word_written_next_to_a_niche_is_refused(site, command):
     assert refused(command, site)
 
 
 @pytest.mark.parametrize("command", [
     'N=quran; rm "$N"/drafts/*.md',
     'N=docs; rm "$N"/*.json',
-    'N=quran; cat "$N"/*.json',
     'rm "$HOME"/no-folder-of-this-name-here/*.json',
     'N=$N/x; rm "$N"/*.tmp',
 ])
-def test_a_filled_in_variable_that_reaches_none_of_them_is_fine(site, command):
-    assert bash(command, site) == ("allow", "")
+def test_a_variable_in_a_word_written_away_from_a_niche_is_fine(site, command):
+    elsewhere = site / "elsewhere"
+    elsewhere.mkdir()
+    assert bash(command, elsewhere) == ("allow", "")
+    assert refused(command, site)
+
+
+def test_reading_through_a_variable_next_to_a_niche_is_fine(site):
+    assert bash('N=quran; cat "$N"/*.json', site) == ("allow", "")
 
 
 # ------------------------------------------------------------------ whole folders

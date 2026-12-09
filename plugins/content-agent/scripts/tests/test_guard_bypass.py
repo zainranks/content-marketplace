@@ -219,6 +219,7 @@ def test_review_an_unknown_working_folder_inside_a_niche_fails_closed(niche, com
 
 @pytest.mark.parametrize("command", [
     "cat list.txt | mywrap xargs rm",
+    "mywrap xargs rm < list.txt",
     "find . -name '*.md' | /usr/local/bin/runner -q xargs rm",
 ])
 def test_review2_xargs_behind_an_unknown_wrapper_in_a_pipe_fails_closed(niche, command):
