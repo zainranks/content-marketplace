@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from contentlib import mdparse, textutils
+from contentlib import mdparse, standards_guide, textutils
 from contentlib import writing_standards as ws
 from contentlib.checkresult import FAIL, NEEDS_JUDGMENT, PASS, WARN, make_result, ratio
 from contentlib.mdparse import Block, Draft, Section
@@ -223,6 +223,7 @@ def _comparison_table(draft: Draft, brief: dict) -> list[str]:
 
 STRUCTURE_RULES: tuple[Rule, ...] = (
     _one_h1, _no_skipped_levels, _bridge_paragraphs, _headings_do_not_answer, _take_away, _keyword_in_first_h2,
+    standards_guide.main_keyword_in_first_paragraph, standards_guide.secondary_keywords_in_h2,
     _closing_order, _sources_rules, _hard_cta, _faq, _conclusion, _comparison_table,
 )
 

@@ -29,7 +29,7 @@ meta_description: "وصف"
 
 <!-- section: steps -->
 ## خطوات {KEYWORD}
-{filler(25)}
+{KEYWORD} تبدأ بخطوات واضحة. {filler(20)}
 
 ### الخطوة الأولى
 {filler(30, 1)}
@@ -134,7 +134,7 @@ def test_a_skipped_heading_level_fails():
 
 
 def test_an_h2_with_h3s_needs_a_bridge_paragraph():
-    text = swap(f"{filler(25)}\n\n### الخطوة الأولى", "### الخطوة الأولى")
+    text = swap(f"{KEYWORD} تبدأ بخطوات واضحة. {filler(20)}\n\n### الخطوة الأولى", "### الخطوة الأولى")
     assert "الفقرة الرابطة" in problems(structure(text))
 
 
