@@ -5,6 +5,10 @@ writes decisions/map.csv and records an automatic `map` approval tied to that fi
 Pillar = sheet tab, cluster = sheet cluster. Pages decided drop / not a fit are left out; a page merged
 into another disappears, its URL goes to the survivor's references (and to a redirect suggestion when it
 was live). The survivor is the page whose own URL ranks best in the shared SERP, else the merge target.
+
+A secondary keyword stays on its sheet page unless a person decided otherwise on its row: `separate page`
+or `different page type` makes it a page of its own (same tab and cluster), `merge → X` puts it on page X
+only, and drop / not a fit leaves it out. A keyword is never targeted by two pages.
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ PILLAR_FALLBACK, CLUSTER_FALLBACK = "pillar", "cluster"
 NOT_RANKED = float("inf")
 MAX_MERGE_DEPTH = 50
 SHOWN_PAGES = 10  # differing pages named in a refusal
+OWN_PAGE_KINDS = (decisions.SEPARATE, decisions.DIFFERENT_TYPE)  # a secondary row decided as a page of its own
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,9 @@ class _Page:
     @property
     def live(self) -> bool:
         return bool(self.sheet.get("url_kind") == "existing" and self.sheet.get("url"))
+
+
+Verdicts = dict[str, decisions.Decision]  # normalized keyword -> the decision a person approved on its row
 
 
 def _load(niche: Niche) -> tuple[list[dict], list[dict], dict[str, dict]]:
@@ -64,6 +72,52 @@ def _resolve(page: dict, records: list[dict], rows: dict[str, dict]) -> _Page:
         "(write the suggestion there to accept it); any other text is not recognised. "
         "Fix: put one of those back in the keyword cell, then have a person approve validation again."
     )
+
+
+def _verdicts(rows: dict[str, dict]) -> Verdicts:
+    found = {key: decisions.parse_decision(row.get("decision")) for key, row in rows.items()}
+    return {key: decision for key, decision in found.items() if decision is not None}
+
+
+def _secondary_page(parent: dict, keyword: str, records: list[dict], row: dict) -> _Page:
+    """A sheet secondary a person made a page of its own: it lives in its sheet page's tab and cluster."""
+    key = normalize_text(keyword)
+    sheet = {**parent, "page_ref": f"{parent['page_ref']}/{keyword}", "main_keyword": keyword, "secondary": [],
+             "url": "", "url_kind": None, "client_doc": "", "references": [], "notes": {}}
+    record = next((r for r in records if normalize_text(r.get("keyword", "")) == key), {})
+    return _Page(sheet, row["keyword"].strip(), decisions.parse_decision(row.get("decision")),
+                 tuple(record.get("results") or ()))
+
+
+def _pages(sheet_pages: list[dict], records: list[dict], rows: dict[str, dict]) -> list[_Page]:
+    """Every imported page in sheet order, each followed by its secondaries decided as pages of their own."""
+    verdicts = _verdicts(rows)
+    taken = {normalize_text(p["main_keyword"]) for p in sheet_pages}
+    pages: list[_Page] = []
+    for sheet in sheet_pages:
+        pages.append(_resolve(sheet, records, rows))
+        for keyword in sheet["secondary"]:
+            key = normalize_text(keyword)
+            decision = verdicts.get(key)
+            if decision is not None and decision.kind in OWN_PAGE_KINDS and key not in taken:
+                taken.add(key)
+                pages.append(_secondary_page(sheet, keyword, records, rows[key]))
+    return pages
+
+
+def _leaving(page: _Page, verdicts: Verdicts) -> set[str]:
+    """Sheet secondaries of a page that a person sent elsewhere: to a page of their own or merged into another."""
+    own = {normalize_text(page.keyword), normalize_text(page.sheet["main_keyword"])}
+    leaving = set()
+    for keyword in page.sheet["secondary"]:
+        key = normalize_text(keyword)
+        decision = verdicts.get(key)
+        if decision is None:
+            continue
+        if decision.kind in OWN_PAGE_KINDS or (decision.kind == decisions.MERGE
+                                               and normalize_text(decision.target) not in own):
+            leaving.add(key)
+    return leaving
 
 
 def _unresolved(page: _Page, current: _Page, why: str) -> UserFixableError:
@@ -124,11 +178,17 @@ def _unique(values: list[str], exclude: str) -> list[str]:
     return out
 
 
-def _secondaries(survivor: _Page, group: list[_Page], plan: dict, dismissed: set[str]) -> list[str]:
-    losers = [p for p in group if p is not survivor]
-    found = [*plan["secondary_keywords"], *survivor.sheet["secondary"]]
-    for loser in losers:
-        found += [loser.keyword, *loser.sheet["secondary"]]
+def _secondaries(survivor: _Page, group: list[_Page], plans: dict[str, dict], verdicts: Verdicts,
+                 dismissed: set[str]) -> list[str]:
+    """What was merged into any page of the group, the merged-away pages themselves and the sheet secondaries
+    no person sent elsewhere; dropped keywords left out."""
+    found: list[str] = []
+    for member in [survivor, *(p for p in group if p is not survivor)]:
+        plan = plans.get(normalize_text(member.keyword)) or {}
+        leaving = _leaving(member, verdicts)
+        found += [] if member is survivor else [member.keyword]
+        found += [*plan.get("secondary_keywords", []),
+                  *(k for k in member.sheet["secondary"] if normalize_text(k) not in leaving)]
     return _unique([k for k in found if normalize_text(k) not in dismissed], survivor.keyword)
 
 
@@ -173,11 +233,10 @@ def _hubs(rows: list[dict]) -> set[str]:
     return {row["page_id"] for row in best.values()}
 
 
-def _row(survivor: _Page, group: list[_Page], plan: dict, page_id: str, dismissed: set[str]) -> dict:
+def _row(survivor: _Page, group: list[_Page], plan: dict, page_id: str, secondaries: list[str]) -> dict:
     sheet = survivor.sheet
     url = sheet.get("url") or ""
-    row = mapdraft._plan_row({**plan, "secondary_keywords": _secondaries(survivor, group, plan, dismissed)},
-                             page_id, url if survivor.live else "")
+    row = mapdraft._plan_row({**plan, "secondary_keywords": secondaries}, page_id, url if survivor.live else "")
     return {**{column: "" for column in MAP_COLUMNS}, **row, "source": IMPORT_SOURCE, "role": SUPPORTING,
             "page_role": sheet.get("page_role") or "", "client_doc": sheet.get("client_doc") or "",
             "planned_url": "" if survivor.live else url, "references": join_cell(_references(survivor, group))}
@@ -195,9 +254,10 @@ def _plan_of(survivor: _Page, group: list[_Page], plans: dict[str, dict]) -> dic
 def _build(niche: Niche) -> tuple[list[dict], list[dict]]:
     plan = decisions.approved_plan(niche)
     sheet_pages, records, rows = _load(niche)
-    pages = [_resolve(p, records, rows) for p in sheet_pages]
+    pages = _pages(sheet_pages, records, rows)
     plans = {normalize_text(p["main_keyword"]): p for p in plan.pages}
     dismissed = {normalize_text(k) for k in plan.dismissed}
+    verdicts = _verdicts(rows)
     groups = [(_survivor(g), g) for g in _groups(pages)]
     layout = _layout([s for s, _ in groups])
     used: set[str] = set()
@@ -205,7 +265,8 @@ def _build(niche: Niche) -> tuple[list[dict], list[dict]]:
     for survivor, group in groups:
         base = survivor.sheet["main_keyword"] if survivor.live else survivor.keyword
         row = _row(survivor, group, _plan_of(survivor, group, plans),
-                   unique_id(slugify_ascii(base) or mapdraft.FALLBACK_SLUG, used), dismissed)
+                   unique_id(slugify_ascii(base) or mapdraft.FALLBACK_SLUG, used),
+                   _secondaries(survivor, group, plans, verdicts, dismissed))
         pillar_id, pillar_title, cluster_id, cluster_title = layout[survivor.sheet["page_ref"]]
         out.append({**row, "pillar_id": pillar_id, "pillar_title": pillar_title, "cluster_id": cluster_id,
                     "cluster_title": cluster_title})
