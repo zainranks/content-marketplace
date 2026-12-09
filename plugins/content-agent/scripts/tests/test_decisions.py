@@ -130,7 +130,7 @@ def test_approved_pages_folds_merges_and_applies_human_overrides(tmp_path):
                            "classified_at": "2026-12-01"},
     }]
     niche = make_niche(tmp_path, rows, records)
-    gates.approve(niche.paths, "validation", by="Khaled")
+    gates.approve(niche.paths, "validation", by="Sam")
 
     pages = decisions.approved_pages(niche)
 
@@ -159,7 +159,7 @@ def test_a_plan_remembers_what_the_serp_showed_apart_from_what_a_person_chose(tm
         row("سورة الملك", "keep", status="mixed", final_type="blog_post", final_format="guide"),
     ]
     niche = make_niche(tmp_path, rows)
-    gates.approve(niche.paths, "validation", by="Khaled")
+    gates.approve(niche.paths, "validation", by="Sam")
 
     text_page, video, mixed = (page["classification"] for page in decisions.approved_pages(niche))
 
@@ -173,7 +173,7 @@ def test_a_row_that_accepted_the_suggested_main_keyword_keeps_the_serp_facts_of_
     records = [{"keyword": "online quran course", "input_type": "main", "classification": measured,
                 "main_keyword_candidate": {"candidate": "quran course online"}}]
     niche = make_niche(tmp_path, [row("quran course online", "keep")], records)
-    gates.approve(niche.paths, "validation", by="Khaled")
+    gates.approve(niche.paths, "validation", by="Sam")
     [page] = decisions.approved_pages(niche)
     assert page["main_keyword"] == "quran course online"
     assert page["classification"]["serp_features"] == ["people_also_ask"]
@@ -182,7 +182,7 @@ def test_a_row_that_accepted_the_suggested_main_keyword_keeps_the_serp_facts_of_
 
 def test_approved_pages_refuses_a_file_with_problems(tmp_path):
     niche = make_niche(tmp_path, [row("a", "keep"), row("b", "")])
-    gates.approve(niche.paths, "validation", by="Khaled")
+    gates.approve(niche.paths, "validation", by="Sam")
     with pytest.raises(UserFixableError, match="empty"):
         decisions.approved_pages(niche)
 
@@ -207,7 +207,7 @@ def test_the_approved_plan_separates_new_pages_joins_and_dismissed_keywords(tmp_
     (tmp_path / "niche.md").write_text(NICHE_MD, encoding="utf-8")
     niche = load_niche(tmp_path)
     write_csv(niche.paths.decisions / "gap.csv", rows, decisions.VALIDATION_COLUMNS)
-    gates.approve(niche.paths, "gap", by="Khaled")
+    gates.approve(niche.paths, "gap", by="Sam")
 
     plan = decisions.approved_plan(niche, "gap", frozenset({"فضل سوره الملك"}))
 
@@ -259,5 +259,5 @@ def test_the_approved_plan_accepts_prefilled_decisions(tmp_path):
             row("تفسير سورة الملك", "separate page", needs_review="yes", review_reason="role_unknown",
                 suggested_decision="separate page")]
     niche = make_niche(tmp_path, rows)
-    gates.approve(niche.paths, "validation", by="Khaled")
+    gates.approve(niche.paths, "validation", by="Sam")
     assert [p["main_keyword"] for p in decisions.approved_pages(niche)] == ["فضل سورة الملك", "تفسير سورة الملك"]

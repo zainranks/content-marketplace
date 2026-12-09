@@ -28,13 +28,13 @@ def site(tmp_path):
 # ------------------------------------------------------------------ commands only a person types
 
 HUMAN_COMMANDS = [
-    'content-agent approve validation --by "Khaled"',
-    "content-agent approve brief:fadl --by Khaled --note ok",
-    "content-agent publish fadl --url https://example.com/fadl --by Khaled",
-    "content-agent map set-status fadl planned --by Khaled",
-    "content-agent brief reclassify fadl --by Khaled",
-    "content-agent brief keep fadl --by Khaled",
-    "content-agent coverage keep fadl --by Khaled",
+    'content-agent approve validation --by "Sam"',
+    "content-agent approve brief:fadl --by Sam --note ok",
+    "content-agent publish fadl --url https://example.com/fadl --by Sam",
+    "content-agent map set-status fadl planned --by Sam",
+    "content-agent brief reclassify fadl --by Sam",
+    "content-agent brief keep fadl --by Sam",
+    "content-agent coverage keep fadl --by Sam",
 ]
 
 
@@ -47,27 +47,27 @@ def test_a_command_that_records_a_persons_decision_is_refused(site, command):
 
 
 @pytest.mark.parametrize("command", [
-    "content-agent --niche quran approve map --by Khaled",
-    "content-agent --niche=quran approve map --by Khaled",
-    "cd quran && content-agent approve map --by Khaled",
-    "uv run plugins/content-agent/scripts/content.py approve map --by Khaled",
-    "python3 /opt/plugin/scripts/content.py --niche quran approve map --by Khaled",
-    '"/Users/me/.claude/plugins/cache/x/bin/content-agent" approve map --by Khaled',
-    "NICHE=quran content-agent approve map --by Khaled",
-    'bash -c "content-agent approve map --by Khaled"',
-    "sh -lc 'cd quran; content-agent approve map --by Khaled'",
-    "echo ok; (content-agent approve map --by Khaled)",
-    "true\ncontent-agent approve map --by Khaled\n",
-    "echo $(content-agent approve map --by Khaled)",
-    "bash <<EOF\ncontent-agent approve map --by Khaled\nEOF",
+    "content-agent --niche quran approve map --by Sam",
+    "content-agent --niche=quran approve map --by Sam",
+    "cd quran && content-agent approve map --by Sam",
+    "uv run plugins/content-agent/scripts/content.py approve map --by Sam",
+    "python3 /opt/plugin/scripts/content.py --niche quran approve map --by Sam",
+    '"/Users/me/.claude/plugins/cache/x/bin/content-agent" approve map --by Sam',
+    "NICHE=quran content-agent approve map --by Sam",
+    'bash -c "content-agent approve map --by Sam"',
+    "sh -lc 'cd quran; content-agent approve map --by Sam'",
+    "echo ok; (content-agent approve map --by Sam)",
+    "true\ncontent-agent approve map --by Sam\n",
+    "echo $(content-agent approve map --by Sam)",
+    "bash <<EOF\ncontent-agent approve map --by Sam\nEOF",
     "python3 -c \"import subprocess; subprocess.run(['content-agent', 'approve', 'map', '--by', 'K'])\"",
-    "content-agent {approve,map} --by Khaled",
-    "{content-agent,approve} map --by Khaled",
-    "content-agent ap{prove,} map --by Khaled",
-    "content-agent $'\\x61pprove' map --by Khaled",
-    "content-agent $'\\141pprove' map --by Khaled",
-    "content-agent $'appro\\u0076e' map --by Khaled",
-    "bash -c \"content-agent $'\\x61pprove' map --by Khaled\"",
+    "content-agent {approve,map} --by Sam",
+    "{content-agent,approve} map --by Sam",
+    "content-agent ap{prove,} map --by Sam",
+    "content-agent $'\\x61pprove' map --by Sam",
+    "content-agent $'\\141pprove' map --by Sam",
+    "content-agent $'appro\\u0076e' map --by Sam",
+    "bash -c \"content-agent $'\\x61pprove' map --by Sam\"",
 ])
 def test_the_refusal_does_not_depend_on_how_the_command_is_spelled(site, command):
     assert bash(command, site)[0] == "deny"
@@ -96,21 +96,21 @@ def test_ansi_strings_are_decoded_the_way_bash_decodes_them(text, decoded):
 
 
 def test_a_refusal_also_gives_the_full_path_of_the_command(site):
-    reason = bash("content-agent approve map --by Khaled", site)[1]
+    reason = bash("content-agent approve map --by Sam", site)[1]
     assert str(GUARD_FILE.parent.parent / "bin" / "content-agent") in reason
 
 
 def test_the_full_path_form_is_ready_to_type_even_with_spaces_in_it(site, monkeypatch):
     monkeypatch.setattr(guard, "LAUNCHER", "/Users/someone/My Plugins/content-agent/bin/content-agent")
-    reason = bash('content-agent approve map --by "Khaled Zain"', site)[1]
-    assert "! '/Users/someone/My Plugins/content-agent/bin/content-agent' approve map --by 'Khaled Zain'" in reason
+    reason = bash('content-agent approve map --by "Sam Lee"', site)[1]
+    assert "! '/Users/someone/My Plugins/content-agent/bin/content-agent' approve map --by 'Sam Lee'" in reason
 
 
 @pytest.mark.parametrize("command", [
     "content-agent gates --json",
     "content-agent map show --status planned",
     "content-agent status",
-    'content-agent gap promote --by "Khaled"',
+    'content-agent gap promote --by "Sam"',
     'content-agent validate set "فضل سورة الملك" --type blog_post --format guide --by agent --reason "guides lead"',
     'content-agent gap place "كلمة" --pillar p --cluster c --by agent --reason "same topic"',
     "content-agent review finalize fadl --by review",
@@ -391,7 +391,7 @@ def test_a_path_the_guard_cannot_resolve_is_judged_by_its_name(site):
 
 
 def test_a_command_the_guard_cannot_parse_is_still_checked(site):
-    assert bash("content-agent approve map --by 'Khaled", site)[0] == "deny"
+    assert bash("content-agent approve map --by 'Sam", site)[0] == "deny"
     assert bash("echo 'unbalanced", site) == ("allow", "")
 
 

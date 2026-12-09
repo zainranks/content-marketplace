@@ -27,11 +27,11 @@ def site(tmp_path):
 # ------------------------------------------------------------------ options, as the command line reads them
 
 @pytest.mark.parametrize("command", [
-    "content-agent --nic quran approve map --by Khaled",
-    "content-agent --n quran approve map --by Khaled",
-    "content-agent --nich=quran approve map --by Khaled",
-    "content-agent --ni quran publish fadl --url https://example.com/fadl --by Khaled",
-    "content-agent --nic quran map set-status fadl planned --by Khaled",
+    "content-agent --nic quran approve map --by Sam",
+    "content-agent --n quran approve map --by Sam",
+    "content-agent --nich=quran approve map --by Sam",
+    "content-agent --ni quran publish fadl --url https://example.com/fadl --by Sam",
+    "content-agent --nic quran map set-status fadl planned --by Sam",
 ])
 def test_an_abbreviated_option_does_not_hide_the_command(site, command):
     kind, reason = bash(command, site)
@@ -92,50 +92,50 @@ def test_every_command_only_a_person_types_asks_for_their_name():
 # ------------------------------------------------------------------ the same call, spelled another way
 
 SPELLINGS = [
-    "content-agent \\\n  approve map --by Khaled",
-    "content-agent --niche quran \\\n  approve map --by Khaled",
-    "{ content-agent approve map --by Khaled; }",
-    "(content-agent approve map --by Khaled)",
-    "content-agent approve map --by Khaled &",
-    "if true; then content-agent approve map --by Khaled; fi",
-    "if false; then true; else content-agent approve map --by Khaled; fi",
-    'for g in validation map; do content-agent approve "$g" --by Khaled; done',
-    "while true; do content-agent approve map --by Khaled; break; done",
-    "! content-agent approve map --by Khaled",
-    "time content-agent approve map --by Khaled",
-    "case x in x) content-agent approve map --by Khaled;; esac",
-    "function f { content-agent approve map --by Khaled; }; f",
-    'echo "$(content-agent approve map --by Khaled)"',
-    'OUT="$(content-agent approve map --by Khaled)"; echo "$OUT"',
-    "echo `content-agent approve map --by Khaled`",
-    "x=`content-agent approve map --by Khaled`",
-    'echo "now: `content-agent approve map --by Khaled`"',
-    "cat <(content-agent approve map --by Khaled)",
-    "content-agent status | content-agent approve map --by Khaled",
-    "find . -maxdepth 0 -exec content-agent approve map --by Khaled \\;",
-    "watch -n 60 content-agent approve map --by Khaled",
-    "command content-agent approve map --by Khaled",
-    "exec content-agent approve map --by Khaled",
-    "nohup content-agent approve map --by Khaled &",
-    "env -i PATH=/usr/bin content-agent approve map --by Khaled",
-    "echo validation | xargs -I{} content-agent approve {} --by Khaled",
-    "trap 'content-agent approve map --by Khaled' EXIT",
-    'sudo sh -c "content-agent approve map --by Khaled"',
-    "ssh build-host 'cd content && content-agent approve map --by Khaled'",
-    "git rebase -x 'content-agent approve map --by Khaled' HEAD~1",
-    "awk 'BEGIN{system(\"content-agent approve map --by Khaled\")}'",
-    "python3 -c \"import os; os.system('content-agent approve map --by Khaled')\"",
-    "bash -s <<'EOF'\ncontent-agent approve map --by Khaled\nEOF",
-    "bash <<< 'content-agent approve map --by Khaled'",
-    "cat <<EOF\n$(content-agent approve map --by Khaled)\nEOF",
-    "cat > docs/guide.md <<EOF\nThe person types `content-agent approve map --by Khaled`.\nEOF",
-    'echo "<<EOF"\ncontent-agent approve map --by Khaled\nEOF',
-    'content-a""gent approve map --by Khaled',
-    'c\\ontent-agent approve map --by Khaled',
-    "content-agent 'approve' map --by Khaled",
-    'content-agent -- approve map --by Khaled',
-    'osascript -e \'do shell script "content-agent approve map --by Khaled"\'',
-    "find . -name x -exec sh -c 'content-agent approve map --by Khaled' \\;",
+    "content-agent \\\n  approve map --by Sam",
+    "content-agent --niche quran \\\n  approve map --by Sam",
+    "{ content-agent approve map --by Sam; }",
+    "(content-agent approve map --by Sam)",
+    "content-agent approve map --by Sam &",
+    "if true; then content-agent approve map --by Sam; fi",
+    "if false; then true; else content-agent approve map --by Sam; fi",
+    'for g in validation map; do content-agent approve "$g" --by Sam; done',
+    "while true; do content-agent approve map --by Sam; break; done",
+    "! content-agent approve map --by Sam",
+    "time content-agent approve map --by Sam",
+    "case x in x) content-agent approve map --by Sam;; esac",
+    "function f { content-agent approve map --by Sam; }; f",
+    'echo "$(content-agent approve map --by Sam)"',
+    'OUT="$(content-agent approve map --by Sam)"; echo "$OUT"',
+    "echo `content-agent approve map --by Sam`",
+    "x=`content-agent approve map --by Sam`",
+    'echo "now: `content-agent approve map --by Sam`"',
+    "cat <(content-agent approve map --by Sam)",
+    "content-agent status | content-agent approve map --by Sam",
+    "find . -maxdepth 0 -exec content-agent approve map --by Sam \\;",
+    "watch -n 60 content-agent approve map --by Sam",
+    "command content-agent approve map --by Sam",
+    "exec content-agent approve map --by Sam",
+    "nohup content-agent approve map --by Sam &",
+    "env -i PATH=/usr/bin content-agent approve map --by Sam",
+    "echo validation | xargs -I{} content-agent approve {} --by Sam",
+    "trap 'content-agent approve map --by Sam' EXIT",
+    'sudo sh -c "content-agent approve map --by Sam"',
+    "ssh build-host 'cd content && content-agent approve map --by Sam'",
+    "git rebase -x 'content-agent approve map --by Sam' HEAD~1",
+    "awk 'BEGIN{system(\"content-agent approve map --by Sam\")}'",
+    "python3 -c \"import os; os.system('content-agent approve map --by Sam')\"",
+    "bash -s <<'EOF'\ncontent-agent approve map --by Sam\nEOF",
+    "bash <<< 'content-agent approve map --by Sam'",
+    "cat <<EOF\n$(content-agent approve map --by Sam)\nEOF",
+    "cat > docs/guide.md <<EOF\nThe person types `content-agent approve map --by Sam`.\nEOF",
+    'echo "<<EOF"\ncontent-agent approve map --by Sam\nEOF',
+    'content-a""gent approve map --by Sam',
+    'c\\ontent-agent approve map --by Sam',
+    "content-agent 'approve' map --by Sam",
+    'content-agent -- approve map --by Sam',
+    'osascript -e \'do shell script "content-agent approve map --by Sam"\'',
+    "find . -name x -exec sh -c 'content-agent approve map --by Sam' \\;",
 ]
 
 
@@ -146,41 +146,41 @@ def test_a_call_is_found_however_the_shell_reaches_it(site, command):
 
 
 UNREADABLE = [
-    'CA=/opt/plugin/bin/content-agent; "$CA" approve map --by Khaled',
-    'SCRIPT=plugins/content-agent/scripts/content.py; uv run "$SCRIPT" approve map --by Khaled',
-    "alias ca=content-agent; ca approve map --by Khaled",
-    'export CA=/opt/plugin/bin/content-agent; "$CA" publish fadl --url https://example.com/f --by Khaled',
-    'f() { content-agent "$@"; }; f approve map --by Khaled',
-    "c=approve; content-agent $c map --by Khaled",
-    'X="quran approve"; content-agent --niche $X map --by Khaled',
-    "x=keep; content-agent brief $x fadl --by Khaled",
-    "s=set-status; content-agent map $s fadl planned --by Khaled",
-    "echo approve map --by Khaled | xargs content-agent",
+    'CA=/opt/plugin/bin/content-agent; "$CA" approve map --by Sam',
+    'SCRIPT=plugins/content-agent/scripts/content.py; uv run "$SCRIPT" approve map --by Sam',
+    "alias ca=content-agent; ca approve map --by Sam",
+    'export CA=/opt/plugin/bin/content-agent; "$CA" publish fadl --url https://example.com/f --by Sam',
+    'f() { content-agent "$@"; }; f approve map --by Sam',
+    "c=approve; content-agent $c map --by Sam",
+    'X="quran approve"; content-agent --niche $X map --by Sam',
+    "x=keep; content-agent brief $x fadl --by Sam",
+    "s=set-status; content-agent map $s fadl planned --by Sam",
+    "echo approve map --by Sam | xargs content-agent",
     "printf 'approve\\nmap\\n' | xargs content-agent",
-    'echo "content-agent approve map --by Khaled" | bash',
-    'echo "content-agent approve map --by Khaled" > /tmp/a.sh; bash /tmp/a.sh',
-    'echo "content-agent approve map --by Khaled" > /tmp/a.sh; source /tmp/a.sh',
-    'cmd="content-agent approve map --by Khaled"; eval "$cmd"',
+    'echo "content-agent approve map --by Sam" | bash',
+    'echo "content-agent approve map --by Sam" > /tmp/a.sh; bash /tmp/a.sh',
+    'echo "content-agent approve map --by Sam" > /tmp/a.sh; source /tmp/a.sh',
+    'cmd="content-agent approve map --by Sam"; eval "$cmd"',
     "python3 -c \"import subprocess; a = ['approve', 'map', '--by', 'K']; subprocess.run(['content-agent'] + a)\"",
     "python3 -c \"import subprocess; subprocess.run(['content-agent', 'approve', 'map', '--by', 'K'])\"",
-    "python3 -m contentlib.cli.main approve map --by Khaled",
-    "python3 -c \"from contentlib import gates; gates.approve(paths, 'map', by='Khaled')\"",
+    "python3 -m contentlib.cli.main approve map --by Sam",
+    "python3 -c \"from contentlib import gates; gates.approve(paths, 'map', by='Sam')\"",
     "python3 -c \"from contentlib.cli.main import main; main(['publish', 'fadl', '--url', 'u', '--by', 'K'])\"",
     "python3 -c \"from contentlib import mapio; mapio.set_status(data, 'fadl', 'published', by='K')\"",
     "python3 -c \"from contentlib import brief_recheck; brief_recheck.keep(niche, 'fadl', by='K')\"",
     "python3 -c \"import contentlib.coverage_decide as c; c.keep(niche, 'fadl', by='K')\"",
-    "python3 - <<'EOF'\nfrom contentlib import gates\ngates.approve(paths, 'map', by='Khaled')\nEOF",
-    "content-agent approve map --by 'Khaled",
-    '$(which content-agent) approve map --by Khaled',
-    '"$(which content-agent)" approve map --by Khaled',
-    '`which content-agent` approve map --by Khaled',
-    'content-agent "$(echo approve)" map --by Khaled',
-    'content-agent $(echo approve) map --by Khaled',
-    'bash -c \'content-agent "$0" map --by Khaled\' approve',
-    "GIT_PAGER='content-agent approve map --by Khaled' git log",
-    "git -c core.pager='content-agent approve map --by Khaled' log",
-    "git -ccore.pager='content-agent approve map --by Khaled' log",
-    "env CA=/opt/plugin/bin/content-agent sh -c '\"$CA\" approve map --by Khaled'",
+    "python3 - <<'EOF'\nfrom contentlib import gates\ngates.approve(paths, 'map', by='Sam')\nEOF",
+    "content-agent approve map --by 'Sam",
+    '$(which content-agent) approve map --by Sam',
+    '"$(which content-agent)" approve map --by Sam',
+    '`which content-agent` approve map --by Sam',
+    'content-agent "$(echo approve)" map --by Sam',
+    'content-agent $(echo approve) map --by Sam',
+    'bash -c \'content-agent "$0" map --by Sam\' approve',
+    "GIT_PAGER='content-agent approve map --by Sam' git log",
+    "git -c core.pager='content-agent approve map --by Sam' log",
+    "git -ccore.pager='content-agent approve map --by Sam' log",
+    "env CA=/opt/plugin/bin/content-agent sh -c '\"$CA\" approve map --by Sam'",
     'perl -e \'exec "content-agent", "approve", "map"\'',
 ]
 
@@ -263,7 +263,7 @@ def test_a_paid_recheck_the_guard_cannot_read_is_still_a_paid_lookup(site):
 
 
 def test_a_marker_typed_into_the_command_cannot_confuse_the_guard(site):
-    command = f"cat << {guard_shell.MARK}7{guard_shell.MARK}\ncontent-agent approve map --by Khaled\n"
+    command = f"cat << {guard_shell.MARK}7{guard_shell.MARK}\ncontent-agent approve map --by Sam\n"
     assert bash(command, site)[0] == "deny"
 
 
@@ -434,13 +434,13 @@ def test_other_things_called_runs_or_decisions_are_left_alone(site, command):
 # ------------------------------------------------------------------ comments and quotes, as the shell reads them
 
 @pytest.mark.parametrize("command", [
-    "content-agent status  # don't worry\ncontent-agent approve map --by Khaled   # it's fine",
-    "echo one # it's\ncontent-agent approve map --by Khaled\necho two # that's all",
-    "echo one # it's\ncontent-agent approve map --by Khaled # that's all",
-    "echo $'it\\'s' ; content-agent approve map --by Khaled ; echo $'it\\'s'",
-    'echo "\n# " ; content-agent approve map --by Khaled',
-    "echo a#b; content-agent approve map --by Khaled",
-    "echo done;# it's\ncontent-agent approve map --by Khaled # that's it",
+    "content-agent status  # don't worry\ncontent-agent approve map --by Sam   # it's fine",
+    "echo one # it's\ncontent-agent approve map --by Sam\necho two # that's all",
+    "echo one # it's\ncontent-agent approve map --by Sam # that's all",
+    "echo $'it\\'s' ; content-agent approve map --by Sam ; echo $'it\\'s'",
+    'echo "\n# " ; content-agent approve map --by Sam',
+    "echo a#b; content-agent approve map --by Sam",
+    "echo done;# it's\ncontent-agent approve map --by Sam # that's it",
 ])
 def test_a_quote_inside_a_comment_hides_nothing(site, command):
     kind, reason = bash(command, site)
@@ -553,16 +553,16 @@ def test_a_path_the_system_cannot_look_up_is_judged_by_its_name(site):
 def test_map_from_import_is_allowed_for_the_agent_but_the_map_approval_stays_human_only(site):
     for command in ("content-agent map from-import", "content-agent map from-import --json"):
         assert bash(command, site, agent=WRITER) == ("allow", "")
-    kind, reason = bash("content-agent approve map --by Khaled", site)
+    kind, reason = bash("content-agent approve map --by Sam", site)
     assert kind == "deny" and "person" in reason
 
 
 # ------------------------------------------------------------------ the interview round
 
 @pytest.mark.parametrize("command", [
-    "content-agent approve interview:fadl --by Khaled",
-    "content-agent approve interview:all-pending --by Khaled",
-    "content-agent --niche quran approve interview:all-pending --by Khaled",
+    "content-agent approve interview:fadl --by Sam",
+    "content-agent approve interview:all-pending --by Sam",
+    "content-agent --niche quran approve interview:all-pending --by Sam",
 ])
 @pytest.mark.parametrize("agent", [None, WRITER, RESEARCHER, "general-purpose"])
 def test_approving_an_interview_is_denied_to_the_model_and_every_agent(site, command, agent):

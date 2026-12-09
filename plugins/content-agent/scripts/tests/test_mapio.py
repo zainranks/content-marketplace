@@ -122,19 +122,19 @@ def test_set_status_moves_a_page_forward_and_records_history_without_mutating_th
     original = sample_map()
     snapshot = copy.deepcopy(original)
     updated = mapio.set_status(
-        original, "fadl-surah-al-mulk", "briefed", by="Khaled", note="brief ok", today="2026-12-04"
+        original, "fadl-surah-al-mulk", "briefed", by="Sam", note="brief ok", today="2026-12-04"
     )
     assert original == snapshot
     moved = mapio.find_page(updated, "fadl-surah-al-mulk")
     assert moved["status"] == "briefed"
     assert moved["history"][-1] == {
-        "at": "2026-12-04", "from": "planned", "to": "briefed", "by": "Khaled", "note": "brief ok",
+        "at": "2026-12-04", "from": "planned", "to": "briefed", "by": "Sam", "note": "brief ok",
     }
 
 
 def test_set_status_rejects_skipping_a_stage():
     with pytest.raises(UserFixableError, match="planned.*published|briefed"):
-        mapio.set_status(sample_map(), "fadl-surah-al-mulk", "published", by="Khaled", url="https://x.com/a")
+        mapio.set_status(sample_map(), "fadl-surah-al-mulk", "published", by="Sam", url="https://x.com/a")
 
 
 def test_set_status_needs_a_url_to_publish():

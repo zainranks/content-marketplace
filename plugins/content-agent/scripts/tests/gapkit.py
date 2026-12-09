@@ -69,5 +69,5 @@ def approved_gap(root: Path) -> tuple[Niche, FakeDfs, Fetcher]:
     niche, fake, fetcher = built_niche(root)
     gap.fetch(niche, fetcher, approve_cost=True)
     edit_gap(niche, STORY, pillar_id=PILLAR_ID, cluster_id=STORY_CLUSTER)
-    gates.approve(niche.paths, "gap", by="Khaled")
+    gates.approve(niche.paths, "gap", by="Sam")
     return niche, fake, fetcher

@@ -168,13 +168,13 @@ def test_the_validation_gate_stays_closed_while_a_decision_is_open(tmp_path, cap
     use_fake_dfs(monkeypatch, fake)
     run_cli(capsys, niche, "validate", "run")
 
-    code, _, err = run_cli(capsys, niche, "approve", "validation", "--by", "Zain")
+    code, _, err = run_cli(capsys, niche, "approve", "validation", "--by", "Sam")
     assert code == 2 and "not ready" in err and "مختلطة" in err
 
     path = niche.paths.decisions / "validation.csv"
     decided = [{**row, "decision": "not a fit"} for row in read_csv(path)]
     write_csv(path, decided, list(decided[0]))
-    code, out, _ = run_cli(capsys, niche, "approve", "validation", "--by", "Zain")
+    code, out, _ = run_cli(capsys, niche, "approve", "validation", "--by", "Sam")
     assert code == 0 and "Approved" in out
 
 

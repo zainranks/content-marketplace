@@ -107,11 +107,11 @@ def test_approve_and_gates_commands_record_a_named_approval(tmp_path, capsys, mo
     monkeypatch.setattr(gates, "_PRECHECKS", {})  # what a gate checks first is tested with the module that owns it
     folder = init_niche(tmp_path, capsys)
     (folder / "decisions" / "gap.csv").write_text("keyword,decision\nx,add\n", encoding="utf-8")
-    code, _, err = run(capsys, "--niche", str(folder), "approve", "gap", "--by", "Khaled")
+    code, _, err = run(capsys, "--niche", str(folder), "approve", "gap", "--by", "Sam")
     assert code == 0, err
     code, out, _ = run(capsys, "--niche", str(folder), "gates", "--json")
     gates_state = json.loads(out)
-    assert gates_state["gap"]["by"] == "Khaled" and gates_state["validation"] is None
+    assert gates_state["gap"]["by"] == "Sam" and gates_state["validation"] is None
 
 
 def every_parser(parser):

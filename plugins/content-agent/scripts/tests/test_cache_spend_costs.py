@@ -42,9 +42,9 @@ def test_cache_keeps_kinds_in_separate_folders(tmp_path):
 
 def test_spend_summary_totals_calls_and_cost_per_kind(tmp_path):
     path = tmp_path / "spend.jsonl"
-    spend.record(path, "serp", "kw one", 0.0035, user="zain")
-    spend.record(path, "serp", "kw two", 0.0035, user="zain")
-    spend.record(path, "overview", "batch", 0.0102, user="zain")
+    spend.record(path, "serp", "kw one", 0.0035, user="sam")
+    spend.record(path, "serp", "kw two", 0.0035, user="sam")
+    spend.record(path, "overview", "batch", 0.0102, user="sam")
     summary = spend.summary(path)
     assert summary["by_kind"]["serp"] == {"calls": 2, "cost": 0.007}
     assert summary["total_cost"] == 0.0172 and summary["total_calls"] == 3

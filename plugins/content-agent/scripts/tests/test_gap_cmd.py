@@ -92,7 +92,7 @@ def test_fetch_reports_a_competitor_request_that_failed(tmp_path, capsys, monkey
 
 def test_the_gap_gate_stays_closed_until_every_new_page_has_a_place(tmp_path, capsys, monkeypatch):
     niche, _ = fetched(tmp_path, capsys, monkeypatch)
-    code, _, err = run_cli(capsys, niche, "approve", "gap", "--by", "Khaled")
+    code, _, err = run_cli(capsys, niche, "approve", "gap", "--by", "Sam")
     assert code == 2 and "not ready" in err and STORY in err and "pillar_id" in err
 
     code, out, _ = run_cli(capsys, niche, "gap", "place", STORY, "--pillar", PILLAR_ID, "--cluster", STORY_CLUSTER,
@@ -100,7 +100,7 @@ def test_the_gap_gate_stays_closed_until_every_new_page_has_a_place(tmp_path, ca
     assert code == 0 and STORY in out and f"{PILLAR_ID} / {STORY_CLUSTER}" in out
     assert "every new page has a place" in out.lower() and "approve gap" in out
 
-    code, out, _ = run_cli(capsys, niche, "approve", "gap", "--by", "Khaled")
+    code, out, _ = run_cli(capsys, niche, "approve", "gap", "--by", "Sam")
     assert code == 0 and "Approved" in out
 
 
@@ -119,28 +119,28 @@ def test_place_explains_a_wrong_place_and_exits_2(tmp_path, capsys, monkeypatch)
 def test_promote_waits_for_the_approval_then_says_what_entered_the_map(tmp_path, capsys, monkeypatch):
     niche, _ = fetched(tmp_path, capsys, monkeypatch)
     edit_gap(niche, STORY, pillar_id=PILLAR_ID, cluster_id=STORY_CLUSTER)
-    code, _, err = run_cli(capsys, niche, "gap", "promote", "--by", "Khaled")
+    code, _, err = run_cli(capsys, niche, "gap", "promote", "--by", "Sam")
     assert code == 5 and "approve gap" in err
 
-    run_cli(capsys, niche, "approve", "gap", "--by", "Khaled")
-    code, out, _ = run_cli(capsys, niche, "gap", "promote", "--by", "Khaled")
+    run_cli(capsys, niche, "approve", "gap", "--by", "Sam")
+    code, out, _ = run_cli(capsys, niche, "gap", "promote", "--by", "Sam")
     assert code == 0 and "2 new page(s)" in out and KIDS_ID in out and STORY_ID in out and "proposed" in out
     assert TABARAK in out and FADL_ID in out
     assert "decisions/map.csv" in out and "approve map" in out and "content-agent map build" in out
     assert mapio.find_page(mapio.load_map(niche.paths.topical_map), KIDS_ID)["status"] == "proposed"
 
-    code, out, _ = run_cli(capsys, niche, "gap", "promote", "--by", "Khaled", "--json")
+    code, out, _ = run_cli(capsys, niche, "gap", "promote", "--by", "Sam", "--json")
     assert code == 0 and json.loads(out) == {"added": [], "joined": {}, "dismissed": []}
-    code, out, _ = run_cli(capsys, niche, "gap", "promote", "--by", "Khaled")
+    code, out, _ = run_cli(capsys, niche, "gap", "promote", "--by", "Sam")
     assert code == 0 and "nothing new" in out.lower()
 
 
 def test_promote_says_which_keywords_will_not_be_proposed_again(tmp_path, capsys, monkeypatch):
     niche, _ = fetched(tmp_path, capsys, monkeypatch)
     edit_gap(niche, STORY, decision="not a fit")
-    run_cli(capsys, niche, "approve", "gap", "--by", "Khaled")
+    run_cli(capsys, niche, "approve", "gap", "--by", "Sam")
 
-    code, out, _ = run_cli(capsys, niche, "gap", "promote", "--by", "Khaled")
+    code, out, _ = run_cli(capsys, niche, "gap", "promote", "--by", "Sam")
 
     assert code == 0 and "1 keyword(s) dismissed" in out and STORY in out
 

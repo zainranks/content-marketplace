@@ -79,7 +79,7 @@ def run_guard(text: str, env: dict | None = None) -> subprocess.CompletedProcess
 
 
 def test_the_wrapper_refuses_asks_and_allows_like_the_guard():
-    refused = run_guard(event("content-agent approve map --by Khaled"))
+    refused = run_guard(event("content-agent approve map --by Sam"))
     assert refused.returncode == 2 and refused.stderr.startswith("content-agent guard:") and refused.stdout == ""
     asked = run_guard(event("content-agent validate run --approve-cost"))
     assert asked.returncode == 0

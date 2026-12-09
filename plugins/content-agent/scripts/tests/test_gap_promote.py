@@ -146,7 +146,7 @@ def test_place_refuses_what_the_approval_would_refuse(tmp_path):
 
 def test_placing_a_page_reopens_an_approved_gap_file(tmp_path):
     niche, _, _ = approved_gap(tmp_path)
-    gap_promote.place(niche, STORY, PILLAR_ID, MAIN_CLUSTER, by="Khaled", reason="it belongs with the main pages")
+    gap_promote.place(niche, STORY, PILLAR_ID, MAIN_CLUSTER, by="Sam", reason="it belongs with the main pages")
     assert gates.approval(niche.paths, "gap") is None
 
 
@@ -154,7 +154,7 @@ def test_placing_a_page_reopens_an_approved_gap_file(tmp_path):
 def test_promote_waits_for_the_gap_approval(tmp_path):
     niche, _, _ = fetched(tmp_path)
     with pytest.raises(GateNotApproved):
-        gap_promote.promote(niche, by="Khaled")
+        gap_promote.promote(niche, by="Sam")
     with pytest.raises(UserFixableError, match="--by"):
         gap_promote.promote(niche, by=" ")
 
@@ -162,7 +162,7 @@ def test_promote_waits_for_the_gap_approval(tmp_path):
 def test_promote_adds_the_new_pages_as_proposed_and_joins_the_merged_keywords(tmp_path):
     niche, _, _ = approved_gap(tmp_path)
 
-    summary = gap_promote.promote(niche, by="Khaled")
+    summary = gap_promote.promote(niche, by="Sam")
 
     data = mapio.load_map(niche.paths.topical_map)
     kids = mapio.find_page(data, KIDS_ID)
@@ -170,7 +170,7 @@ def test_promote_adds_the_new_pages_as_proposed_and_joins_the_merged_keywords(tm
     assert kids["search_volume"] == 1300 and kids["keyword_difficulty"] == 10
     found = kids["classification"]
     assert (found["content_type"], found["featured_snippet"]) == ("blog_post", "none") and found["confidence"] > 0
-    assert [(e["from"], e["to"], e["by"]) for e in kids["history"]] == [("", "proposed", "Khaled")]
+    assert [(e["from"], e["to"], e["by"]) for e in kids["history"]] == [("", "proposed", "Sam")]
     assert "rival-one.com" in kids["history"][0]["note"]
     assert HUB_ID in kids["links_to"] and KIDS_ID in mapio.find_page(data, HUB_ID)["links_to"]
     assert places(data)[KIDS_ID] == (PILLAR_ID, MAIN_CLUSTER)
@@ -184,7 +184,7 @@ def test_promote_mirrors_the_change_into_the_map_file_and_reopens_its_gate(tmp_p
     niche, _, _ = approved_gap(tmp_path)
     assert gates.approval(niche.paths, "map") is not None
 
-    gap_promote.promote(niche, by="Khaled")
+    gap_promote.promote(niche, by="Sam")
 
     rows = map_rows(niche)
     kids, story = rows[KIDS_ID], rows[STORY_ID]
@@ -199,10 +199,10 @@ def test_promote_mirrors_the_change_into_the_map_file_and_reopens_its_gate(tmp_p
 
 def test_promote_can_be_repeated_without_duplicating_anything(tmp_path):
     niche, _, _ = approved_gap(tmp_path)
-    gap_promote.promote(niche, by="Khaled")
+    gap_promote.promote(niche, by="Sam")
     before = read_text(niche.paths.topical_map), read_text(niche.paths.decisions / "map.csv")
 
-    again = gap_promote.promote(niche, by="Khaled")
+    again = gap_promote.promote(niche, by="Sam")
 
     assert again == {"added": [], "joined": {}, "dismissed": []}
     assert (read_text(niche.paths.topical_map), read_text(niche.paths.decisions / "map.csv")) == before
@@ -211,10 +211,10 @@ def test_promote_can_be_repeated_without_duplicating_anything(tmp_path):
 def test_a_promote_that_stopped_halfway_is_completed_by_the_next_one(tmp_path):
     niche, _, _ = approved_gap(tmp_path)
     untouched = read_text(niche.paths.decisions / "map.csv")
-    gap_promote.promote(niche, by="Khaled")
+    gap_promote.promote(niche, by="Sam")
     (niche.paths.decisions / "map.csv").write_text(untouched, encoding="utf-8")  # the mirror never got written
 
-    gap_promote.promote(niche, by="Khaled")
+    gap_promote.promote(niche, by="Sam")
 
     rows = map_rows(niche)
     assert KIDS_ID in rows and STORY_ID in rows and TABARAK in rows[FADL_ID]["secondary_keywords"]
@@ -224,9 +224,9 @@ def test_dismissed_keywords_are_remembered_and_not_proposed_again(tmp_path):
     niche, _, fetcher = fetched(tmp_path)
     edit_gap(niche, KIDS, decision="not a fit")
     edit_gap(niche, STORY, decision="drop (wrong intent)")
-    gates.approve(niche.paths, "gap", by="Khaled")
+    gates.approve(niche.paths, "gap", by="Sam")
 
-    summary = gap_promote.promote(niche, by="Khaled")
+    summary = gap_promote.promote(niche, by="Sam")
 
     assert summary == {"added": [], "joined": {FADL_ID: [TABARAK]}, "dismissed": [KIDS, STORY]}
     assert gap.dismissed(niche) == [KIDS, STORY]
@@ -237,11 +237,11 @@ def test_dismissed_keywords_are_remembered_and_not_proposed_again(tmp_path):
 def test_promote_refuses_a_place_that_no_longer_exists(tmp_path):
     niche, _, _ = fetched(tmp_path)
     edit_gap(niche, STORY, pillar_id="gone", cluster_id=STORY_CLUSTER)
-    gates.approve(niche.paths, "gap", by="Khaled")  # recorded without the check the command runs
+    gates.approve(niche.paths, "gap", by="Sam")  # recorded without the check the command runs
     before = read_text(niche.paths.topical_map)
 
     with pytest.raises(UserFixableError, match="gone"):
-        gap_promote.promote(niche, by="Khaled")
+        gap_promote.promote(niche, by="Sam")
 
     assert read_text(niche.paths.topical_map) == before
 
@@ -250,14 +250,14 @@ def test_promote_needs_the_map_file_it_mirrors_into(tmp_path):
     niche, _, _ = approved_gap(tmp_path)
     (niche.paths.decisions / "map.csv").unlink()
     with pytest.raises(UserFixableError, match="map.csv"):
-        gap_promote.promote(niche, by="Khaled")
+        gap_promote.promote(niche, by="Sam")
     assert mapio.find_page(mapio.load_map(niche.paths.topical_map), KIDS_ID) is None
 
 
 # ---- the map afterwards
 def test_the_next_approved_map_build_turns_proposed_pages_into_planned(tmp_path):
     niche, _, _ = approved_gap(tmp_path)
-    gap_promote.promote(niche, by="Khaled")
+    gap_promote.promote(niche, by="Sam")
     proposed = mapio.find_page(mapio.load_map(niche.paths.topical_map), KIDS_ID)
     gates.approve(niche.paths, "map", by="Mona")
 
@@ -266,7 +266,7 @@ def test_the_next_approved_map_build_turns_proposed_pages_into_planned(tmp_path)
     kids = mapio.find_page(built, KIDS_ID)
     assert kids["status"] == "planned" and kids["source"] == "gap"
     assert [(e["from"], e["to"], e["by"]) for e in kids["history"]] == [
-        ("", "proposed", "Khaled"), ("proposed", "planned", "Mona")]
+        ("", "proposed", "Sam"), ("proposed", "planned", "Mona")]
     assert kids["classification"] == proposed["classification"]  # what the gap measured is kept
     assert mapio.find_page(built, FADL_ID)["secondary_keywords"] == [SLEEP, TABARAK]
     assert mapio.find_page(built, FADL_ID)["history"] == []  # pages that were already planned do not move
@@ -274,7 +274,7 @@ def test_the_next_approved_map_build_turns_proposed_pages_into_planned(tmp_path)
 
 def test_a_new_map_draft_keeps_the_gap_pages_and_the_joined_keywords(tmp_path):
     niche, _, _ = approved_gap(tmp_path)
-    gap_promote.promote(niche, by="Khaled")
+    gap_promote.promote(niche, by="Sam")
 
     mapbuild.write_draft(niche)
 
@@ -287,7 +287,7 @@ def test_a_new_map_draft_keeps_the_gap_pages_and_the_joined_keywords(tmp_path):
 
 def test_keywords_dropped_in_the_map_file_are_not_proposed_again(tmp_path):
     niche, _, fetcher = approved_gap(tmp_path)
-    gap_promote.promote(niche, by="Khaled")
+    gap_promote.promote(niche, by="Sam")
     rows = [{**row, "decision": "drop"} if row["page_id"] == KIDS_ID else row for row in map_rows(niche).values()]
     write_csv(niche.paths.decisions / "map.csv", rows, mapbuild.MAP_COLUMNS)
     gates.approve(niche.paths, "map", by="Mona")
@@ -303,5 +303,5 @@ def test_keywords_dropped_in_the_map_file_are_not_proposed_again(tmp_path):
 def test_promote_records_the_approved_gap_file_it_applied(tmp_path):
     niche, _, _ = approved_gap(tmp_path)
     assert applied.is_due(niche, "gap_promote") is True
-    gap_promote.promote(niche, by="Khaled")
+    gap_promote.promote(niche, by="Sam")
     assert applied.is_due(niche, "gap_promote") is False
