@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Run every command from the repo root of the worktree: `/Users/khaledzain/Desktop/Content system/content-marketplace/.claude/worktrees/content-agent-v1`. Tests: `uv run pytest plugins/content-agent/scripts/tests -q`; lint: `uv run ruff check plugins`.
+- Run every command from the repo root of the worktree: `<repo root of the worktree>`. Tests: `uv run pytest plugins/content-agent/scripts/tests -q`; lint: `uv run ruff check plugins`.
 - Functions < 50 lines, files ≤ 800 lines (aim 200–400), nesting ≤ 4, named constants for every threshold (in `config.py` or the module's top), no `print` debugging.
 - Every user-facing error is a `UserFixableError` with the fix in the message; Arabic for report/check text (match neighbors), English for CLI errors (match neighbors).
 - TDD: failing test first, then code. Reuse fixtures/kits in `scripts/tests/` (`support.py`, `briefkit.py`, `review_fixtures.py`, `netfakes.py`, `guardkit.py`, `mapkit.py`).
@@ -25,7 +25,7 @@
 
 ## Review Focus
 
-1. A mastersheet tab whose URL column is shifted (URL under the wrong header, as in Buruj `Memorize`/`Dua`) or whose secondaries mix `|`, `,` and newlines — import must still map every row correctly (Task 6 tests).
+1. A mastersheet tab whose URL column is shifted (URL under the wrong header, as in the client sample `Memorize`/`Dua`) or whose secondaries mix `|`, `,` and newlines — import must still map every row correctly (Task 6 tests).
 2. A person edits `answers.json` after `approve interview:<id>` — `brief finalize` and `review run` must refuse until re-approved (Task 14 tests).
 3. A money page whose captured template has a section the draft omits, adds, or reorders — review must FAIL with the section named, and competitor-length / answer-first must not run on it (Tasks 2, 11 tests).
 4. A SERP where fewer than 4 pages could be read, or one page is 10× longer than the rest — length target must not collapse or explode (Task 1 tests).
@@ -175,7 +175,7 @@ def test_structure_warns_without_list_or_table(): ...
 **Files:**
 - Create: `plugins/content-agent/scripts/contentlib/mastersheet.py`
 - Modify: `pyproject.toml` and the inline `# /// script` dependencies at the top of `plugins/content-agent/scripts/content.py` (add `openpyxl>=3.1`); `bin/content-agent` readiness check string (add `openpyxl`)
-- Create: `scripts/tests/fixtures/mastersheet/` (small `.xlsx` built in a conftest helper with openpyxl — do not commit the Buruj file)
+- Create: `scripts/tests/fixtures/mastersheet/` (small `.xlsx` built in a conftest helper with openpyxl — do not commit the the client sample file)
 - Test: `scripts/tests/test_mastersheet.py`
 
 **Interfaces:**
@@ -183,7 +183,7 @@ def test_structure_warns_without_list_or_table(): ...
 - `read_mastersheet(source: str, domain: str, *, tabs: tuple[str, ...] = (), skip_tabs: tuple[str, ...] = DEFAULT_SKIP_TABS, existing_marker: tuple[str, ...] = DEFAULT_EXISTING_MARKER, fetch: Callable[[str], bytes] | None = None) -> tuple[list[SheetRow], list[str]]` (rows, report lines).
 - `DEFAULT_SKIP_TABS = ("redirection", "All old Urls", "Template", "Sheet2", "Writer")`; `DEFAULT_EXISTING_MARKER = ("existing", "existing page", "صفحة موجودة")` (case-insensitive, whole-cell match after strip).
 
-- [ ] **Step 1: Failing tests** (fixture tabs modelled on Buruj):
+- [ ] **Step 1: Failing tests** (fixture tabs modelled on the client sample):
 
 ```python
 def test_headers_vary_but_columns_are_found(): # Topic/KW/URLs vs Page/KWs/Live Url
@@ -376,14 +376,14 @@ def test_unshared_google_sheet_url_gives_download_instruction():  # fetch raises
 - [ ] **Step 4: Run, expect PASS**; `claude plugin validate .` if available.
 - [ ] **Step 5: Commit** — `feat: add the autopilot and mastersheet skills`
 
-### Task 16: End-to-end on a Buruj sample (verification, small real spend)
+### Task 16: End-to-end on a the client sample sample (verification, small real spend)
 
 **Files:**
-- Create: `examples/buruj-sample/niche.md` (en, US location unless the person says otherwise, `writing_standards: seo-acuity`, `page_roles`/`tab_roles` per spec), a 6-row `.xlsx` cut from `~/Downloads/Buruj Master Sheet.xlsx` (2 Courses rows, 4 blog rows; mark one blog row and one course row `existing`)
-- Output: `.superpowers/e2e/buruj-report.md` (not committed)
+- Create: `examples/client-sample/niche.md` (en, US location unless the person says otherwise, `writing_standards: seo-acuity`, `page_roles`/`tab_roles` per spec), a 6-row `.xlsx` cut from `~/Downloads/the client sample Master Sheet.xlsx` (2 Courses rows, 4 blog rows; mark one blog row and one course row `existing`)
+- Output: `.superpowers/e2e/client-report.md` (not committed)
 
 - [ ] **Step 1:** Run the import-mastersheet flow with `--estimate` first; report the estimate to the controller and stop for the person's cost OK if above the limit.
 - [ ] **Step 2:** Capture one course template; the person approves it.
 - [ ] **Step 3:** Autopilot on 3 informational pages (2 new, 1 existing) and 1 money page (existing).
 - [ ] **Step 4:** Verify and record: human touches = validation, template, one interview line, final read; every informational draft ≥ brief `min_words`; `answer_first` PASS; money draft `exact_sections` PASS; total spend from `content-agent status`.
-- [ ] **Step 5:** Commit only the example niche config and sample sheet — `test: add a Buruj sample niche for the autopilot flow`
+- [ ] **Step 5:** Commit only the example niche config and sample sheet — `test: add a the client sample sample niche for the autopilot flow`

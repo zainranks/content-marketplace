@@ -179,7 +179,7 @@ def test_export_of_a_new_page_has_no_update_line(niche):
 
 
 def test_export_of_an_imported_live_page_keeps_the_update_line_after_its_brief(niche):
-    url = "https://burujacademy.com/blog/islamic-homeschool-curriculum/"
+    url = "https://example-academy.com/blog/islamic-homeschool-curriculum/"
     save(niche, fadl="written")
     data = mapio.load_map(niche.paths.topical_map)
     live = {"existing_url": url, "history": [

@@ -1,6 +1,6 @@
 from contentlib import currentpage
 
-URL = "https://burujacademy.com/blog/islamic-homeschool-curriculum/"
+URL = "https://example-academy.com/blog/islamic-homeschool-curriculum/"
 IMPORTED_HISTORY = [
     {"at": "2026-12-08", "from": "needs_rewrite", "to": "briefed", "by": "auto (interview approved by Khaled)",
      "note": "brief approved"},

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-DOMAIN = "buruj.com"
+DOMAIN = "example-academy.com"
 DOC = "https://docs.google.com/document/d/abc123/edit"
 
 
