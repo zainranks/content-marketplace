@@ -523,11 +523,11 @@ in `spend.jsonl`. `--json` prints machine-readable output for agents.
 | `validate estimate` · `validate run [--approve-cost] [--refresh] [--limit N]` | plan §4-B end to end; `--refresh` buys the SERPs again and retries unknown volumes | validate |
 | `validate onpage [--approve-cost]` | tier C signals for uncertain keywords | validate |
 | `validate queue [--json]` · `validate set KW --type T [--format F] [--angle A] --by N --reason R` | agent review of uncertain cases | validate |
-| `validate classify KW [--json]` · `validate groups [--json]` · `validate report` · `validate promote-suggestions` | single keyword, grouping, rebuild reports, accept suggestions | validate |
+| `validate classify KW [--refresh] [--json]` · `validate groups [--json]` · `validate report` · `validate promote-suggestions` | single keyword, grouping, rebuild reports, accept suggestions | validate |
 | `validate ideas [--seeds N] [--per-seed N] [--estimate] [--approve-cost] [--refresh] [--json]` | plan §9 Labs Related Keywords + Keyword Suggestions around each `main` keyword (2 requests per seed, cached 30 days); ideas at or above `min_search_volume` join `decisions/suggestions.csv` (kept in `runs/validation/ideas.json`) | ideas |
 | `validate competitors [--limit N] [--json]` | the domains that rank most often in the stored SERPs (free); stands in for Labs SERP Competitors | validate |
 | `calibrate init [--count 50]` · `calibrate score` | plan §5.7 | validate |
-| `approve GATE --by NAME [--note T]` · `gates [--json]` | human approvals (`validation`, `map`, `gap`, `brief:<id>`) | core |
+| `approve GATE --by NAME [--note T]` · `gates [--json]` | human approvals; GATE is `validation`, `map`, `gap`, `brief:<id>`, `interview:<id>`, `interview:all-pending` or `template:<name>` | core |
 | `map draft` · `map build [--allow-remove]` · `map validate` · `map show [--json] [--status S] [--pillar P]` · `map next [--json]` · `map set-status PAGE STATUS --by N [--note T] [--url U]` | plan §4-C | map |
 | `export PAGE` · `publish PAGE --url URL --by NAME [--other-domain]` | publish-ready file; record the live URL (another domain only with `--other-domain`; again on a published page corrects the URL) | map |
 | `gap estimate` · `gap fetch [--approve-cost] [--refresh] [--limit N]` | plan §4-D: competitor keywords the map lacks, validated against the map | validate |
@@ -535,7 +535,11 @@ in `spend.jsonl`. `--json` prints machine-readable output for agents.
 | `gap place KW --pillar P --cluster C --by N --reason R` · `gap promote --by NAME [--json]` | give a new page its place; apply the approved `gap.csv` (pages enter the map as `proposed`) | validate |
 | `brief data PAGE [--approve-cost] [--refresh] [--json]` · `brief check PAGE [--json]` · `brief render PAGE` | plan §4-E | brief |
 | `brief reclassify PAGE --by NAME [--note T]` · `brief keep PAGE --by NAME [--note T]` | a person's answer to the classification re-check (5.6) | brief |
-| `review run PAGE [--json]` · `review finalize PAGE [--json]` · `review score PAGE [--json]` | plan §4-G | review |
+| `import mastersheet SOURCE [--tabs "A,B"] [--replace] [--json]` | read an agency mastersheet (.xlsx or Google Sheets link) into `keywords-input.csv` and the import files | import |
+| `map from-import [--replace] [--json]` | build `decisions/map.csv` from the imported mastersheet and the approved validation (`--replace` overwrites a map.csv a person edited or approved) | map |
+| `template capture URL --name NAME` · `template list` | copy the sections of a client service page into a template; a person approves it with `approve template:<name>` | import |
+| `brief questions PAGE... [--json]` · `brief finalize PAGE [--json]` | every interview question for the pages (free); check the brief against the approved answers and approve it automatically (§5) | brief |
+| `review run PAGE [--json]` · `review finalize PAGE [--by NAME] [--json]` · `review score PAGE [--json]` | plan §4-G | review |
 | `factcheck PAGE [--json]` | fact-check a draft | factcheck |
 | `coverage audit [--recheck-serp] [--approve-cost] [--json]` | plan §4-H + intent shift (5.9) | coverage |
 | `coverage keep PAGE --by NAME [--note T]` | a person's answer to an Intent Shift finding: the page stays as it is | coverage |

@@ -38,9 +38,19 @@ does not stop the batch.
 ## 1. Choose the pages
 
 From the argument: page ids; `--tab <tab>` or `--cluster <id>` (the pages of that tab or cluster);
-or `--next N` (the next N pages, `planned` and `needs_rewrite`, by map priority). Use
-`content-agent map next --json` and `content-agent map show --status planned --json` (and
-`--status needs_rewrite`). Say the list back in one line.
+or `--next N` (the next N pages, `planned` and `needs_rewrite`, by map priority). There is no CLI flag
+for these three, so resolve them yourself from the map:
+
+- Run `content-agent map show --status planned --json` and `content-agent map show --status needs_rewrite --json`.
+  Each page carries `id`, `status`, `priority` (1 = build first), `pillar_id` and `cluster_id`, and the
+  list is already sorted by `priority`.
+- `--tab <tab>`: a tab is a pillar. Find the pillar whose title is the tab name (Read `topical-map.json`,
+  field `pillars[].title`), then add `--pillar <pillar_id>` to the two `map show` commands.
+- `--cluster <id>`: keep the pages whose `cluster_id` equals the id.
+- `--next N`: merge the two lists, sort by `priority`, take the first N. (`content-agent map next --json`
+  returns only the single best page.)
+
+Say the list back in one line.
 
 If `content-agent gates --json` shows the map or the validation unapproved, stop and name the gate:
 the person approves it.

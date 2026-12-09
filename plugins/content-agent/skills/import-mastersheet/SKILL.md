@@ -26,7 +26,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/working-rules.md` once per session and fo
 
 `content-agent import mastersheet <file-or-url> --json`
 
-Add `--tabs <tab> ...` when the person wants only some tabs, and `--replace` only when they want to
+Add `--tabs "<tab1>,<tab2>"` when the person wants only some tabs, and `--replace` only when they want to
 start over (it replaces the earlier import). The same sheet always gives the same result, so running
 it again is safe. Show the person what it reports: tabs read, pages found, rows skipped, pages marked
 as existing, anything it could not read.
@@ -68,8 +68,9 @@ redirects (existing URLs whose keyword now belongs to another page). Then `conte
 --json` for the totals.
 
 If it refuses because `decisions/map.csv` holds a person's edits or approval, it names the pages that
-differ. Show them to the person and stop: keeping the file and running `content-agent map build` is
-their call, and so is overwriting it with `map from-import --replace`. Never add `--replace` yourself.
+differ. Show them to the person and stop: keeping the file is their call (they edit it and approve it with
+`! content-agent approve map --by "<name>"`, and only then does `content-agent map build` run), and so is
+overwriting it with `map from-import --replace`. Never add `--replace` yourself.
 
 ## 6. Next step
 
