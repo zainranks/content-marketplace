@@ -611,7 +611,14 @@ A content-agent call with a word the line fills in (a variable, `$(...)`, backti
 input of `xargs`) is refused when that word decides the command, or when the call could be a gated one
 (a person's command, a command that takes `--approve-cost`, `map from-import`). The guard does not
 evaluate the shell: it asks for the call written plainly. The value of `--niche` is the one exception,
-because it cannot turn into a command or an option.
+and only when every expansion in the text it stands in is quoted (`--niche "$NICHE"`): an unquoted
+`$n` may split into several words, one of them a command.
+
+After a `cd` the guard cannot follow (`cd $(...)`, a variable the line does not plainly set once, a
+pattern that does not match exactly one folder), a relative file word is refused when the line starts in
+a niche folder or in a folder that holds one. `xargs` running a program that writes is judged by what
+a `find` or `ls` earlier in its pipe lists; fed by anything else, everything below the working folder
+counts as reached.
 
 ### Known limits
 
@@ -625,11 +632,12 @@ that anything able to write to the niche folder can forge. Some ways that are kn
   (`glob.glob('decisions/a*')`, `Dir.glob("*.json")`). Code that names `runs/` or a protected file is
   refused. Code that names `decisions/` is not, because editing `decisions/*.csv` from code is
   ordinary work.
-- A working folder the line computes: `cd $(...)` or `` cd `...` `` followed by a write to a name that
-  is not itself protected (`echo x > state.json`). A `cd` into a pattern that matches one folder, or
-  into a variable the same line sets, is followed.
-- `xargs` fed by anything other than `find` or `ls` (`cat list.txt | xargs rm`), and the output of a
-  command used as a path (`> $(echo topical-map.json)`).
+- A working folder the line computes, from a folder that neither is nor holds a niche
+  (`cd $(echo quran/runs) && echo x > state.json` run from the folder above the workspace).
+- `xargs` fed by a file list kept elsewhere (`cat list.txt | xargs rm` where the list names files outside
+  the working folder), and the output of a command used as a path (`> $(echo topical-map.json)`).
+- Whether the expansions of a line are quoted is judged for the whole text, not word by word: one
+  unquoted `$x` anywhere makes a `--niche "$NICHE"` in the same text count as unquoted (refused).
 - A link whose relative target is counted from the link's folder rather than the working folder, a
   pattern that matches more files than the bounds look at, and work prepared over several tool calls
   (a script written first and run later, a link or a hard link made in one call and written through

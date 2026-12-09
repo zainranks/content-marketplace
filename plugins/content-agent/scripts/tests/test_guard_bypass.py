@@ -156,6 +156,74 @@ def test_h4_find_and_xargs_outside_a_niche_stay_allowed(niche, tmp_path):
     assert verdict("cd lo* && rm *.log", other) == "allow"
 
 
+# ------------------------------------------------------------------ review of the fixes: word splitting, pipes, drift
+
+@pytest.mark.parametrize("command", [
+    "content-agent --niche $n status",  # n='x approve validation' splits into the command
+    "content-agent --niche=$n status",
+    "content-agent --json$x status",
+    'content-agent --niche "$a" $b status',
+    "bash -c 'content-agent --niche $n status'",
+    "cat <<E\n'\nE\ncontent-agent --niche $n status",
+    'echo "$n"; content-agent --niche $n status',
+    'content-agent "--$x" quran map from-import --replace',
+    "content-agent --niche quran* status",
+])
+def test_review_an_unquoted_word_before_the_command_may_split_into_one(niche, command):
+    kind, said = hook(command, niche)
+    assert kind == "deny", said
+
+
+@pytest.mark.parametrize("command", [
+    'content-agent --niche "$NICHE" map build',
+    'content-agent --niche "$HOME/content/quran" validate set "kw" --type blog_post --by agent --reason "x"',
+    'content-agent --niche="$NICHE" status --json',
+])
+def test_review_a_double_quoted_niche_stays_allowed(niche, command):
+    assert verdict(command, niche) == "allow"
+
+
+@pytest.mark.parametrize("command", [
+    "find . -name '*.json' | grep -v x | xargs rm",
+    "find . -name '*.json' | sudo xargs rm",
+    "find . -name '*.json' | nice -n 5 xargs -0 rm",
+    "find . -name '*.json' | xargs --unknown-option 1 rm",
+    "cat list.txt | xargs rm",
+    "echo topical-map.json | xargs truncate -s 0",
+])
+def test_review_xargs_reach_follows_the_whole_pipe_and_fails_closed(niche, command):
+    kind, said = hook(command, niche)
+    assert kind == "deny", said
+
+
+@pytest.mark.parametrize("command", [
+    "find . -name '*.md' -print0 | xargs --null grep -l fadl",
+    "grep -l xargs drafts/fadl.md",
+    "ls drafts | xargs -n1 echo",
+])
+def test_review_reading_through_xargs_stays_allowed(niche, command):
+    assert verdict(command, niche) == "allow"
+
+
+@pytest.mark.parametrize("command", [
+    "d=runs || d=decisions; cd $d && echo x > state.json",
+    "(d=decisions); d=runs; cd $d && cp /tmp/f.json approvals.json",
+    "cd `echo ru*` && echo x > s.json",
+    "cd $(echo ru*) && echo x > s.json",
+    "mkdir zz && cd z* && echo x > s.json",
+])
+def test_review_an_unknown_working_folder_inside_a_niche_fails_closed(niche, command):
+    kind, said = hook(command, niche)
+    assert kind == "deny", said
+
+
+def test_review_an_unknown_working_folder_outside_a_niche_stays_allowed(niche, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    assert verdict("cd $(mktemp -d) && echo x > notes.txt", other) == "allow"
+    assert verdict("cd `echo /tmp` && cp a.txt b.txt", other) == "allow"
+
+
 # ------------------------------------------------------------------ H5: a link to the niche made on the same line
 
 @pytest.mark.parametrize("tail", [

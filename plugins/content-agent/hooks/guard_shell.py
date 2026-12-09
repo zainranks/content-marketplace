@@ -38,6 +38,7 @@ SEPARATORS = PUNCTUATION | {"\n"}  # a line break outside quotes ends a command,
 BLANKS = " \t\r"  # what separates the words of one command
 TICK = "`"  # a backtick: it opens and closes a substitution; as a word, it stands for what that prints
 PIPES = frozenset({"|", "|&"})  # what is printed before one of these is the input of the command after it
+CONDITIONS = ("&&", "||")  # whether the command on either side runs depends on the other
 QUOTES = "\"'`"
 WORD_BREAKS = frozenset(" \t\n;&|)")  # after one of these, or at the very start, a `#` begins a comment
 ANSI_QUOTE = "$'"  # a `$'...'` string: the one quoting in which a backslash hides a single quote
@@ -78,6 +79,12 @@ WRITE_MARKS = {"awk": ("system", "getline", "|", ">")}  # in its program text: i
 FIND, REMOVER, MOVER, LINKER = "find", "rm", "mv", "ln"
 LISTERS = frozenset({FIND, "ls"})  # what they print is a list of files, which `xargs` can hand on
 FEEDER_VALUED = frozenset({"-I", "-n", "-P", "-L", "-s", "-E", "-d", "-a", "-J", "-R", "-S", "-j"})  # take a value
+FEEDER_FLAGS = frozenset({  # the long options of xargs that take no value
+    "--null", "--no-run-if-empty", "--verbose", "--interactive", "--exit", "--open-tty", "--show-limits",
+})
+PREFIXES = frozenset({  # programs that run the command after them (with their options and values)
+    "sudo", "env", "nice", "nohup", "time", "command", "stdbuf", "timeout", "ionice", "caffeinate", "doas",
+})
 COPIERS = frozenset({"cp", MOVER, "install", "ln", "rsync", "ditto"})  # what they put in a folder keeps its name
 REACHERS = frozenset({FIND, REMOVER, *COPIERS})  # they reach files that the line does not name
 RECURSIVE_OPTION = "--recursive"
@@ -101,6 +108,8 @@ _PLAIN = re.compile(r"[\w@%+:./~-]+\Z")
 _CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 _VARIABLE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")  # `$NAME` and `${NAME}`
 BRACE = "{"
+_QUOTING = re.compile(  # what quoting hides, read left to right, and the expansions it leaves outside
+    r"\\.|\$'(?:[^'\\]|\\.)*'|'[^']*'|\"(?:[^\"\\]|\\.)*\"|\$[A-Za-z_{(0-9@*#?!$-]|`", re.S)
 _COMMENT_START = re.compile(r"(?:^|[\s;&|()])#")  # a `#` that starts a word: a comment, outside quotes
 _BACKTICKS = re.compile(r"(?<!\\)`([^`]*)(?<!\\)`")
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(?:(['\"])([^'\"\n]+)\1|(\\?)([A-Za-z_][\w.-]*))")
@@ -124,6 +133,7 @@ class Reading(NamedTuple):
     written: tuple = ()  # (word, working folder or None) for every word a command could write to
     named: tuple = ()  # (variable, word, working folder or None) for every variable given a value
     claimed: frozenset = frozenset()  # the here-documents that a command reads
+    splitting: tuple = ()  # the calls read from a text with an unquoted expansion: a filled-in word may split
 
 
 class Command(NamedTuple):
@@ -132,7 +142,8 @@ class Command(NamedTuple):
     words: list
     targets: list
     feeds: list  # (text, True when the shell does not expand it) per here-document or here-string
-    source: tuple = ()  # the words of the command whose output a pipe feeds into this one
+    source: tuple = ()  # the words of the commands whose output a pipe feeds into this one
+    conditional: bool = False  # it stands next to `&&` or `||`: whether it runs depends on another
 
 
 def dynamic(word: str) -> bool:
@@ -185,9 +196,17 @@ def _braced(token: str) -> list[str]:
     return [token] if _spaced(token) else guard_globs.forms(token)
 
 
+def splits(text: str) -> bool:
+    """True when a text holds a `$` expansion or a backtick outside quotes: the shell splits what it
+    gives into several words, or drops it. A quote that never closes leaves the rest counted as outside."""
+    return any(found.group()[0] in "$`" and not found.group().startswith(ANSI_QUOTE)
+               for found in _QUOTING.finditer(text))
+
+
 def _merged(readings: list) -> Reading:
     return Reading(
         calls=tuple(call for reading in readings for call in reading.calls),
+        splitting=tuple(call for reading in readings for call in reading.splitting),
         unread=any(reading.unread for reading in readings),
         written=tuple(item for reading in readings for item in reading.written),
         named=tuple(item for reading in readings for item in reading.named),
@@ -346,7 +365,7 @@ def _commands(tokens: list[str], bodies: list) -> tuple[list[Command], frozenset
     substitution prints (or nothing) stands there, and the words after it are not read as its own."""
     found: list[Command] = []
     claimed: set[int] = set()
-    words, targets, feeds, source, ticked = [], [], [], (), False
+    words, targets, feeds, source, ticked, guarded = [], [], [], (), False, False
     index = 0
     while index < len(tokens):
         token, index = tokens[index], index + 1
@@ -357,9 +376,11 @@ def _commands(tokens: list[str], bodies: list) -> tuple[list[Command], frozenset
         scopes = [char for char in token if char in (SCOPE_IN, SCOPE_OUT)]
         if scopes or opened or TICK in token or not ("<" in token or ">" in token):
             words = [*words, TICK] if opened and words else words
-            found += [Command(words, targets, feeds, source), *(Command([char], [], []) for char in scopes)]
-            source = tuple(words) if token.strip() in PIPES else ()  # `|` may end its line
-            words, targets, feeds = [], [], []
+            joins = any(condition in token for condition in CONDITIONS)
+            found += [Command(words, targets, feeds, source, guarded or joins),
+                      *(Command([char], [], []) for char in scopes)]
+            source = (*source, *words) if token.strip() in PIPES else ()  # the whole pipe; `|` may end its line
+            words, targets, feeds, guarded = [], [], [], joins
             continue
         operand = tokens[index] if index < len(tokens) and not _is_punctuation(tokens[index]) else None
         index += operand is not None
@@ -367,7 +388,7 @@ def _commands(tokens: list[str], bodies: list) -> tuple[list[Command], frozenset
         claimed |= {value} if kind == "feed" else set()
         feeds += [bodies[value]] if kind == "feed" else [(value, False)] if kind == "string" else []
         targets += [value] if kind == "target" else []
-    found.append(Command(words, targets, feeds, source))
+    found.append(Command(words, targets, feeds, source, guarded))
     return [command for command in found if command.words or command.targets or command.feeds], frozenset(claimed)
 
 
@@ -489,12 +510,14 @@ def _sets_only(command: Command) -> bool:
     return not rest or _name(rest[0]) in NAMES_AND_VALUES
 
 
-def _known(known: dict, named: tuple) -> dict:
-    """The values the line has given its variables so far. A variable one command gives several values
-    (a loop) has none that can be relied on."""
+def _known(known: dict, named: tuple, sure: bool) -> dict:
+    """The values the line has given its variables so far. Only a plain assignment that always runs at
+    the top level (`sure`) gives a value that can be relied on, and only the first one: a variable given
+    a value twice, in a loop, in a subshell or after `&&` / `||` has none."""
     given: dict = {}
     for variable, value, _ in named:
-        given[variable] = value if given.get(variable, value) == value else None
+        reliable = sure and variable not in known and given.get(variable, value) == value
+        given[variable] = value if reliable else None
     return {**known, **given}
 
 
@@ -572,26 +595,40 @@ def _taken(name: str, args: list[str], given: list[str]) -> list[str]:
 
 
 def _piped_reach(source: tuple, rest: list[str]) -> list[str]:
-    """The files `xargs` hands to a program that does more than print when a `find` or an `ls` feeds
-    it through a pipe, as patterns: what that `find` finds, everything below the folders `ls` lists."""
-    program = _fed_program(rest) if rest and _name(rest[0]) in FEEDERS else []
-    if not program or only_text(_name(program[0]), program[1:]):
+    """The files `xargs` (also behind `sudo`, `env`, `nice` ...) hands to a program that does more than
+    print, as patterns: what a `find` anywhere earlier in the pipe finds, everything below the folders an
+    `ls` lists. Fed by anything else, its input is unknown: every word of the pipe, and everything below
+    the working folder, counts as reached."""
+    at = next((index for index, word in enumerate(rest) if _name(word) in FEEDERS), None)
+    if at is None or not all(_prefix(word) for word in rest[:at]):
         return []
-    at = next((index for index, word in enumerate(source) if _name(word) in LISTERS), None)
-    if at is None:
+    if all(not program or only_text(_name(program[0]), program[1:]) for program in _fed_programs(rest[at:])):
         return []
-    name, args = _name(source[at]), list(source[at + 1:])
+    lister = next((index for index, word in enumerate(source) if _name(word) in LISTERS), None)
+    if lister is None:
+        return [*source, f"./{BELOW}"]
+    name, args = _name(source[lister]), list(source[lister + 1:])
     if name == FIND:
         return _find_reach(args, handed=True)
     return [f"{folder.rstrip('/')}/{BELOW}" for folder in [arg for arg in args if not arg.startswith("-")] or ["."]]
 
 
-def _fed_program(rest: list[str]) -> list[str]:
-    """The program `xargs` runs and its own words: what follows the options of `xargs`."""
-    index = 1
+def _prefix(word: str) -> bool:
+    """True for a word that may stand before the program a command runs: a wrapper, its option or value."""
+    return _name(word) in PREFIXES or word.startswith("-") or "=" in word or word.isdigit()
+
+
+def _fed_programs(rest: list[str]) -> list[list[str]]:
+    """The programs `xargs` may run, each with its own words: what follows its options. After a long
+    option it does not know, the program may be the next word or the one after (the option's value)."""
+    found, index = [], 1
     while index < len(rest) and rest[index].startswith("-"):
-        index += 2 if rest[index] in FEEDER_VALUED else 1
-    return rest[index:]
+        word = rest[index]
+        unknown = word.startswith("--") and "=" not in word and word not in FEEDER_FLAGS
+        if unknown:
+            found.append(rest[index + 1:])
+        index += 2 if unknown or word in FEEDER_VALUED else 1
+    return [*found, rest[index:]]  # an empty one: xargs runs `echo`
 
 
 def _reach(words: list[str]) -> list[str]:
@@ -713,7 +750,8 @@ def _read(text: str, cwd: str | None, depth: int, bodies: list) -> Reading:
     """A reading of a text whose here-documents were already lifted into `bodies`."""
     if depth > MAX_DEPTH:
         return Reading(unread=mentions(text), written=((text, cwd),))
-    tokens = _tokens(uncommented(text))
+    clean = uncommented(text)
+    tokens = _tokens(clean)
     if tokens is None:  # the quoting cannot be read: every word counts as written, and nothing as read
         return Reading(unread=True, written=tuple((_clean(word), cwd) for word in text.split()))
     commands, claimed = _commands(tokens, bodies)
@@ -722,9 +760,11 @@ def _read(text: str, cwd: str | None, depth: int, bodies: list) -> Reading:
     for command in commands:
         if command.words not in ([SCOPE_IN], [SCOPE_OUT]):
             readings.append(_command(command, here, depth, bodies))
-            known = _known(known, readings[-1].named) if _sets_only(command) else known
+            sure = _sets_only(command) and not scopes and not command.conditional
+            known = _known(known, readings[-1].named, sure)
         here, scopes = _after(command, here, scopes, known)
-    return _merged(readings)
+    merged = _merged(readings)
+    return merged._replace(splitting=merged.calls) if splits(clean) else merged
 
 
 def read(command: str, cwd: str | None, depth: int = 0) -> Reading:

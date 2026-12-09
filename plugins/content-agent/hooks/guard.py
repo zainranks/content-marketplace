@@ -48,6 +48,7 @@ Standard library only, and no syntax newer than Python 3.9.
 from __future__ import annotations
 
 import fnmatch
+import itertools
 import json
 import os
 import re
@@ -128,6 +129,7 @@ OWNED_SAMPLES = (  # one name of each kind of protected file or folder, for judg
     "page.review.md", "page.judgments.json", "page.factcheck.json", "decisions", "runs", "serp-cache",
 )
 ROOTED = ("/", "~")  # a path that starts with one of these does not depend on the working folder
+MAX_CHILDREN = 256  # the entries of the working folder looked at for a niche folder inside it
 LONGEST_PATH = 4096  # a longer word, or one with a line break in it, is a text and not a path
 MAX_FILLED = 16  # the forms one word may take once the variables of the line are filled in
 MAX_FILL_STEPS = 8  # a variable may hold another one; this many are filled in, one after the other
@@ -181,6 +183,9 @@ OWNED_WHY = "{rel} is written by the scripts only: {why}."
 SHELL_WHY = ("this command could change {rel}, which only the scripts (or the agent that owns it) write. To read "
              "it use the Read tool, `cat`, `jq` or a `content-agent ... --json` command, and pipe that into your "
              "own program when you need one (`cat FILE | python3 -c ...`).")
+LOST_WHY = ("after a `cd` into a folder the line computes (a substitution, a variable or a pattern that does not "
+            "match one folder), the guard cannot tell where `{word}` is, and from a niche folder it could be a file "
+            "only the scripts write. `cd` into a folder written out plainly, or use full paths.")
 LIBRARY_WHY = ("this code reaches `{name}`, a file of the scripts, through their library, and only the content-agent "
                "commands write it. To read it use the Read tool, `cat`, `jq` or a `content-agent ... --json` command.")
 SCOPE_WHY = ("the {role} agent writes {scope} in a niche folder and nothing else (asked: {rel}). Return what you "
@@ -306,12 +311,27 @@ def _may_be_option(word: str) -> bool:
     return guard_shell.dynamic(word) or (guard_globs.wild(word) and word[:1] in FLAG_START)
 
 
-def _unsettled(args: list[str]) -> str | None:
+def _leading(args: list[str]) -> list[tuple[str, bool]]:
+    """(word, True for the niche's value) for the options before the command word, with their values."""
+    rest, found = list(args), []
+    while rest and rest[0].startswith("-"):
+        item = rest.pop(0)
+        if _takes_value(item) and rest:
+            found += [(item, False), (rest.pop(0), True)]
+        else:
+            found.append((item, _niche_given(item)))
+    return found
+
+
+def _unsettled(args: list[str], splits: bool = False) -> str | None:
     """The word that leaves the verdict on a call open, if one does: a word of its command path the shell
-    fills in, a filled-in word that may vanish and leave a gated command, or a word that may become an
-    option of a gated command. Such a call is refused, not evaluated: the guard does not run the shell."""
+    fills in; a filled-in word before it (an unquoted one may split into a command, `splits`; only a
+    quoted niche can do no harm); a filled-in word that may vanish and leave a gated command; or a word
+    that may become an option of a gated command. Such a call is refused, not evaluated."""
     path = command_path(args)[0]
     loose = next((word for word in path if guard_shell.dynamic(word) or guard_globs.wild(word)), None)
+    loose = loose or next((word for word, niche in _leading(args) if guard_globs.wild(word)
+                           or (guard_shell.dynamic(word) and (splits or not niche))), None)
     if loose:
         return loose
     filled = [word for word in args if guard_shell.dynamic(word)]
@@ -321,14 +341,14 @@ def _unsettled(args: list[str]) -> str | None:
     return option if option and _gated(path) else None
 
 
-def _call_rule(args: list[str], role: str | None, command: str = "") -> tuple[str, str]:
+def _call_rule(args: list[str], role: str | None, command: str = "", splits: bool = False) -> tuple[str, str]:
     path, _ = command_path(args)
     human = next((known for known in HUMAN_ONLY if path[:len(known)] == known), None)
     if human:
         tail = shlex.join([arg for arg in args if arg != guard_shell.FED])
         return _deny(HUMAN_WHY.format(name=" ".join(human), typed=f"content-agent {tail}",
                                       full=f"{shlex.quote(LAUNCHER)} {tail}"))
-    loose = _unsettled(args)
+    loose = _unsettled(args, splits)
     if loose:
         return _deny(UNSETTLED_WHY.format(word=SUBSTITUTIONS_SHOWN.get(loose, f"`{loose}`")))
     loose = command if any(guard_shell.dynamic(arg) for arg in args) else ""
@@ -538,11 +558,32 @@ def _by_name(reading: guard_shell.Reading) -> tuple[str, str]:
     return ALLOWED
 
 
-def _files_verdict(reading: guard_shell.Reading) -> tuple[str, str]:
+def _near_niche(cwd: str) -> bool:
+    """True when a folder is a niche, lies inside one, or holds one among its first `MAX_CHILDREN` folders."""
+    if os.path.isfile(os.path.join(cwd, NICHE_FILE)) or niche_path(os.path.join(cwd, NICHE_FILE), cwd):
+        return True
+    try:
+        with os.scandir(cwd) as scan:
+            children = list(itertools.islice(scan, MAX_CHILDREN))
+    except (OSError, ValueError):
+        return False
+    return any(child.is_dir() and os.path.isfile(os.path.join(child.path, NICHE_FILE)) for child in children)
+
+
+def _lost_rule(reading: guard_shell.Reading, cwd: str) -> tuple[str, str]:
+    """After a `cd` the guard cannot follow (`cd $(...)`, a pattern that matches no single folder), a
+    relative word could name any file of a niche the line starts in or next to: it is refused there."""
+    lost = next((word for word, here in reading.written if here is None and word and not word.startswith(("-", *ROOTED))
+                 and not any(char.isspace() for char in word) and len(word) <= LONGEST_PATH), None)  # not a text
+    return _deny(LOST_WHY.format(word=lost)) if lost and _near_niche(cwd) else ALLOWED
+
+
+def _files_verdict(reading: guard_shell.Reading, cwd: str) -> tuple[str, str]:
     """The files rule. A bug in it must not open the gates: the words are then judged by their names,
     and if that fails too the command is refused."""
     try:
-        return _files_rule(reading)
+        found = _files_rule(reading)
+        return found if found[0] == DENY else _lost_rule(reading, cwd)
     except Exception:  # noqa: BLE001 - whatever went wrong, the words are judged by their names
         pass
     try:
@@ -553,8 +594,9 @@ def _files_verdict(reading: guard_shell.Reading) -> tuple[str, str]:
 
 def _verdicts(command: str, cwd: str, role: str | None) -> list:
     reading = _reading(command, cwd)
-    verdicts = [_call_rule(list(args), role, command) for args in reading.calls]
-    return [*verdicts, _hidden_rule(command, reading, role), _library_rule(command), _files_verdict(reading)]
+    verdicts = [_call_rule(list(args), role, command, args in reading.splitting) for args in reading.calls]
+    files = _files_verdict(reading, cwd)
+    return [*verdicts, _hidden_rule(command, reading, role), _library_rule(command), files]
 
 
 def _readings_of(command: str) -> list[str]:
