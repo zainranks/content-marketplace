@@ -110,3 +110,15 @@ def test_malformed_judgment_entries_give_a_clear_error_not_a_traceback(niche, ca
     write_judgments(niche, **parts)
     code, _, err = run(capsys, niche, "review", "finalize", PAGE_ID)
     assert code == 2 and err.startswith("ERROR:") and "judgments.json" in err and "Traceback" not in err
+
+
+def test_the_passed_draft_hash_survives_a_new_review_round(niche, capsys):
+    run(capsys, niche, "review", "run", PAGE_ID)
+    write_judgments(niche)
+    assert run(capsys, niche, "review", "finalize", PAGE_ID)[0] == 0
+    passed = hashlib.sha256(DRAFT.encode("utf-8")).hexdigest()
+    assert json.loads(niche.paths.review_json(PAGE_ID).read_text(encoding="utf-8"))["passed_draft_sha256"] == passed
+    niche.paths.draft(PAGE_ID).write_text(DRAFT + "\nتعديل.\n", encoding="utf-8")
+    run(capsys, niche, "review", "run", PAGE_ID)
+    stored = json.loads(niche.paths.review_json(PAGE_ID).read_text(encoding="utf-8"))
+    assert stored["verdict"] == "pending" and stored["passed_draft_sha256"] == passed

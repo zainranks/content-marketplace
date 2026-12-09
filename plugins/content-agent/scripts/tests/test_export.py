@@ -222,3 +222,23 @@ def test_publish_refuses_a_draft_edited_after_its_review_passed(niche):
     with pytest.raises(UserFixableError, match="review"):
         export.publish(niche, "fadl", "https://example.com/fadl/", by="K")
     assert mapio.find_page(mapio.load_map(niche.paths.topical_map), "fadl")["status"] == "written"
+
+
+def test_export_refuses_when_a_new_pending_review_follows_an_edit_after_a_pass(niche):
+    save(niche, fadl="written")
+    write_draft(niche)
+    passed = hashlib.sha256(DRAFT.encode("utf-8")).hexdigest()
+    edited = DRAFT + "\nتعديل بعد النجاح.\n"
+    write_draft(niche, text=edited)
+    write_json(niche.paths.review_json("fadl"), {
+        "page_id": "fadl", "verdict": "pending", "passed_draft_sha256": passed,
+        "draft_sha256": hashlib.sha256(edited.encode("utf-8")).hexdigest()})
+    with pytest.raises(UserFixableError, match="changed after.*review.*again"):
+        export.export_page(niche, "fadl")
+
+
+def test_a_pending_review_of_a_page_that_never_passed_does_not_block_export(niche):
+    save(niche, fadl="written")
+    write_draft(niche)
+    write_json(niche.paths.review_json("fadl"), {"page_id": "fadl", "verdict": "pending", "draft_sha256": "x"})
+    assert export.export_page(niche, "fadl")[0].exists()

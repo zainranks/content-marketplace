@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from contentlib import currentpage, draftfmt, mapio
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
+from contentlib.review import passed_sha
 from contentlib.store import read_json, read_text, split_front_matter, write_text
 from contentlib.textutils import host_of, registered_domain
 
@@ -60,11 +61,11 @@ def _published_urls(data: dict) -> dict[str, str]:
 
 def _require_reviewed_draft(niche: Niche, page_id: str) -> None:
     """Refuse a draft that differs from the one the last passing review was run on."""
-    review = read_json(niche.paths.review_json(page_id), default=None)
-    if not isinstance(review, dict) or review.get("verdict") != "pass" or not review.get("draft_sha256"):
+    passed = passed_sha(read_json(niche.paths.review_json(page_id), default=None))
+    if not passed:
         return
     raw = niche.paths.draft(page_id).read_text(encoding="utf-8")  # the exact bytes the review hashed
-    if review["draft_sha256"] != hashlib.sha256(raw.encode("utf-8")).hexdigest():
+    if passed != hashlib.sha256(raw.encode("utf-8")).hexdigest():
         raise UserFixableError(
             f"The draft of '{page_id}' changed after its review passed. "
             f"Run the review again: content-agent review run {page_id}, then finalize it."
