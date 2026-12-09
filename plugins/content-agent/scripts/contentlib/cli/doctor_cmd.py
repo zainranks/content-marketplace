@@ -36,7 +36,7 @@ def _niche(args: argparse.Namespace) -> tuple[dict, Niche | None]:
     try:
         niche = niche_from_args(args)
     except UserFixableError as exc:
-        return _check("niche", WARN, f"{exc} Create one with /content-agent:setup-niche."), None
+        return _check("niche", WARN, str(exc)), None
     detail = f"{niche.name} ({niche.domain}), location {niche.location_code}, language {niche.language_code}"
     return _check("niche", OK, detail), niche
 

@@ -370,3 +370,28 @@ def test_finalize_refuses_a_brief_whose_format_is_not_the_one_the_person_named(t
     with pytest.raises(UserFixableError, match="service-page"):
         interview.finalize(niche, PAGE_ID)
     assert gates.approval(niche.paths, BRIEF_GATE) is None
+
+
+@pytest.mark.parametrize("answer", ["no", "No", " لا ", "none", "مفيش", "NONE "])
+@pytest.mark.parametrize("field", ["forbidden", "sources"])
+def test_a_negative_answer_to_a_list_question_means_an_empty_list(tmp_path, capsys, field, answer):
+    niche, _, _ = setup(tmp_path)
+    informational(niche, {**INFORMATIONAL_ANSWERS, field: answer}, **{field: []})
+    approve(capsys, niche)
+    assert interview.finalize(niche, PAGE_ID)["mismatches"] == []
+
+
+def test_a_negative_answer_does_not_match_a_list_that_still_has_items(tmp_path, capsys):
+    niche, _, _ = setup(tmp_path)
+    informational(niche, {**INFORMATIONAL_ANSWERS, "forbidden": "لا"}, forbidden=["ادعاء ممنوع"])
+    approve(capsys, niche)
+    with pytest.raises(UserFixableError, match="forbidden"):
+        interview.finalize(niche, PAGE_ID)
+
+
+def test_the_literal_no_in_the_brief_list_is_not_what_a_no_answer_means(tmp_path, capsys):
+    niche, _, _ = setup(tmp_path)
+    informational(niche, {**INFORMATIONAL_ANSWERS, "forbidden": "no"}, forbidden=["no"])
+    approve(capsys, niche)
+    with pytest.raises(UserFixableError, match="forbidden"):
+        interview.finalize(niche, PAGE_ID)

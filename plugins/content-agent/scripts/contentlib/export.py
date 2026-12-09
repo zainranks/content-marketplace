@@ -1,6 +1,7 @@
 """`export` and `publish`: the publish-ready file of a reviewed draft, and recording the live URL."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -9,7 +10,8 @@ from urllib.parse import urlsplit
 from contentlib import currentpage, draftfmt, mapio
 from contentlib.errors import UserFixableError
 from contentlib.niche import Niche
-from contentlib.store import read_text, split_front_matter, write_text
+from contentlib.review import passed_sha
+from contentlib.store import read_json, read_text, split_front_matter, write_text
 from contentlib.textutils import host_of, registered_domain
 
 EXPORTABLE_STATUSES = ("written", "published")
@@ -57,6 +59,19 @@ def _published_urls(data: dict) -> dict[str, str]:
     return {p["id"]: p["url"] for _, _, p in mapio.iter_pages(data) if p["status"] == "published" and p.get("url")}
 
 
+def _require_reviewed_draft(niche: Niche, page_id: str) -> None:
+    """Refuse a draft that differs from the one the last passing review was run on."""
+    passed = passed_sha(read_json(niche.paths.review_json(page_id), default=None))
+    if not passed:
+        return
+    raw = niche.paths.draft(page_id).read_text(encoding="utf-8")  # the exact bytes the review hashed
+    if passed != hashlib.sha256(raw.encode("utf-8")).hexdigest():
+        raise UserFixableError(
+            f"The draft of '{page_id}' changed after its review passed. "
+            f"Run the review again: content-agent review run {page_id}, then finalize it."
+        )
+
+
 def export_page(niche: Niche, page_id: str) -> tuple[Path, list[str]]:
     """Write exports/<id>.md: no section markers, `page:` links turned into live URLs.
     Returns the file and the ids of linked pages that are not published yet."""
@@ -69,6 +84,7 @@ def export_page(niche: Niche, page_id: str) -> tuple[Path, list[str]]:
         )
     text = _read_draft(niche, page_id)
     split_front_matter(text, f"drafts/{page_id}.md")
+    _require_reviewed_draft(niche, page_id)
     clean = draftfmt.strip_section_markers(text)
     resolved, unresolved = draftfmt.resolve_page_links(clean, _published_urls(data))
     if page["status"] == "published" and page.get("url"):
@@ -137,6 +153,7 @@ def publish(niche: Niche, page_id: str, url: str, by: str, other_domain: bool = 
     data = mapio.load_map(niche.paths.topical_map)
     _page_or_fail(data, page_id)
     _read_draft(niche, page_id)
+    _require_reviewed_draft(niche, page_id)
     published, corrected_from = _record_url(data, page_id, live_url, by)
     mapio.save_map(niche.paths.topical_map, published, known_types=niche.known_types)
     reexported = [page_id, *_dependants(niche, published, page_id)]

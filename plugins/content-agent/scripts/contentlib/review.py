@@ -78,6 +78,15 @@ def review_md_path(niche: Niche, page_id: str) -> Path:
     return niche.paths.review_md(page_id)
 
 
+def passed_sha(review: dict | None) -> str | None:
+    """The hash of the draft that last passed review: carried across rounds, or (older files) the pass itself."""
+    if not isinstance(review, dict):
+        return None
+    if review.get("passed_draft_sha256"):
+        return review["passed_draft_sha256"]
+    return review.get("draft_sha256") if review.get("verdict") == "pass" else None
+
+
 def draft_digest(markdown: str) -> str:
     """The fingerprint that ties a review round and its judgments to one exact draft."""
     return hashlib.sha256(markdown.encode("utf-8")).hexdigest()
@@ -159,8 +168,9 @@ def run_review(niche: Niche, page_id: str) -> dict:
         "verdict": "pending",
         "history": history,
     }
-    _save(niche, result)
-    return result
+    kept = passed_sha(previous)
+    _save(niche, {**result, "passed_draft_sha256": kept} if kept else result)
+    return {**result, "passed_draft_sha256": kept} if kept else result
 
 
 def _require_standards_brief(niche: Niche, page_id: str, brief: dict, spec: FormatSpec) -> None:
@@ -311,6 +321,7 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
     final = {
         **review, "checks": updated, "needs_judgment": pending, "verdict": verdict,
         "history": [*history, entry], "finalized_at": now_iso(), "warnings": list(found.language),
+        **({"passed_draft_sha256": digest} if verdict == "pass" else {}),
         "judgments": {"accepted": sorted(found.accepted), "rejected": list(found.rejected),
                       "unverified_violations": [v.get("rule", "") for v in found.unverified]},
     }

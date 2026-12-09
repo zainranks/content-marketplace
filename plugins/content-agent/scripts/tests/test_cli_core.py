@@ -139,3 +139,21 @@ def test_a_shortened_option_or_command_is_a_usage_error(argv, capsys):
         main(argv)
     assert stop.value.code == 2
     assert "content-agent" in capsys.readouterr().err
+
+
+def test_niche_check_warns_about_an_unknown_top_level_key_and_names_the_closest(tmp_path, capsys):
+    folder = init_niche(tmp_path, capsys)
+    path = folder / "niche.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("competitors:", "competitorz:", 1), encoding="utf-8")
+    code, out, _ = run(capsys, "--niche", str(folder), "niche", "check")
+    assert code == 0 and "niche.md is valid" in out
+    assert "Warning: unknown key 'competitorz' in niche.md (closest known key: 'competitors')" in out
+    _, out, _ = run(capsys, "--niche", str(folder), "niche", "check", "--json")
+    assert json.loads(out)["warnings"] == [
+        "unknown key 'competitorz' in niche.md (closest known key: 'competitors')"]
+
+
+def test_niche_check_has_no_warning_for_a_clean_niche(tmp_path, capsys):
+    folder = init_niche(tmp_path, capsys)
+    _, out, _ = run(capsys, "--niche", str(folder), "niche", "check")
+    assert "Warning" not in out

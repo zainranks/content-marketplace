@@ -93,3 +93,10 @@ def test_an_account_problem_online_is_a_failure(tmp_path, capsys, credentials, m
     monkeypatch.setattr(doctor_cmd, "default_client", broken)
     code, out, _ = doctor(capsys, "--niche", str(niche.root), "doctor", "--online")
     assert code == 1 and "[fail] balance" in out and "401" in out
+
+
+def test_outside_a_niche_folder_the_fix_is_said_once(tmp_path, capsys, credentials, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _, out, _ = doctor(capsys, "doctor")
+    niche_line = next(line for line in out.splitlines() if "niche" in line and "[warn]" in line)
+    assert niche_line.lower().count("create one") == 1
