@@ -60,6 +60,12 @@ SOFT_CTA_MIN, SOFT_CTA_MAX = 2, 3
 OBJECTIONS_MIN, OBJECTIONS_MAX = 2, 3
 RESEARCH_PAGES_MAX = 10
 TERMS_MIN_SHARE = 0.8  # share of the brief's topic_terms and audience_terms the article must use
+# The team's writing guide (2026-12-09): the floor range per article type; a competitor target may be longer,
+# except a commercial-service page, which stays within its ceiling.
+LENGTH_FLOOR: dict[str, tuple[int, int]] = {
+    INFORMATIONAL: (1500, 2000), COMPARISON: (1500, 2000), HOW_TO: (2000, 3000), COMMERCIAL: (800, 1200),
+}
+LENGTH_CEILING_TYPES = (COMMERCIAL,)
 
 # ------------------------------------------------------------------ banned language (§12)
 
@@ -102,9 +108,9 @@ def is_seo_acuity(niche: object) -> bool:
     return getattr(niche, "writing_standards", DEFAULT) == SEO_ACUITY
 
 
-def internal_links_default(profile: str) -> bool:
-    """The SEO Acuity standards forbid internal links; every other profile keeps them."""
-    return profile != SEO_ACUITY
+def internal_links_default(_profile: str) -> bool:
+    """Every profile keeps internal links on: the team's writing guide does not accept an article without them."""
+    return True
 
 
 def article_type_for(format_id: str) -> str | None:

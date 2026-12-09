@@ -337,6 +337,14 @@ def _standards_problems(niche: Niche, brief: dict, spec: FormatSpec | None) -> l
     return brief_standards.problems(brief, str(brief.get("format_id")), spec)
 
 
+def _guide_problems(niche: Niche, brief: dict, page: dict, map_data: dict) -> list[str]:
+    if not ws.is_seo_acuity(niche):
+        return []
+    others = len(mapio.page_ids(map_data) - {page["id"]})
+    return brief_standards.guide_problems(brief, str(brief.get("format_id")), other_pages=others,
+                                          links_on=niche.internal_links)
+
+
 def check(niche: Niche, page_id: str) -> dict:
     """{"ok", "problems", "warnings", "rendered"}: a failing brief is data, not an error."""
     map_data = mapio.load_map(niche.paths.topical_map)
@@ -353,7 +361,7 @@ def check(niche: Niche, page_id: str) -> dict:
                 *_scalar_problems(found), *_outline_problems(found, spec, currentpage.is_rewrite(page)),
                 *_must_cover_problems(found, niche, page_id),
                 *_link_problems(found, page, mapio.page_ids(map_data), niche.internal_links),
-                *_standards_problems(niche, found, spec),
+                *_standards_problems(niche, found, spec), *_guide_problems(niche, found, page, map_data),
                 *brief_recheck.warnings_for((data or {}).get("classification_check") or {}, page_id)]
     warnings = _warnings(found, page, data) + (brief_standards.warnings(found) if ws.is_seo_acuity(niche) else [])
     result = {"ok": not problems, "problems": problems, "warnings": warnings,

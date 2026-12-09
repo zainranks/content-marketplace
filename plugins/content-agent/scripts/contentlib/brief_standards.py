@@ -128,3 +128,38 @@ def warnings(brief: dict) -> list[str]:
     if not _strings(brief.get("source_content")):
         found.append("source_content is empty: list the client's own material (files in sources/, URLs, notes).")
     return found
+
+
+# ------------------------------------------------------------------ the team's writing guide (2026-12-09)
+# Checked by `brief check` only: a brief approved before the guide is not blocked at review.
+
+def _length_problems(brief: dict, format_id: str) -> list[str]:
+    article_type = brief.get("article_type") or ws.article_type_for(format_id)
+    floor = ws.LENGTH_FLOOR.get(str(article_type))
+    length = brief.get("target_length")
+    if floor is None or not isinstance(length, dict):
+        return []
+    low, high = length.get("min_words"), length.get("max_words")
+    problems = []
+    if isinstance(low, int) and low < floor[0]:
+        problems.append(f"target_length.min_words is {low}: a {article_type} article is at least {floor[0]} words "
+                        f"(the writing guide: {floor[0]}-{floor[1]}; longer when the competitors are longer).")
+    if article_type in ws.LENGTH_CEILING_TYPES and isinstance(high, int) and high > floor[1]:
+        problems.append(f"target_length.max_words is {high}: a {article_type} page is at most {floor[1]} words.")
+    return problems
+
+
+def _link_required(brief: dict, other_pages: int, links_on: bool) -> list[str]:
+    if not links_on or other_pages <= 0:
+        return []
+    links = brief.get("internal_links")
+    if isinstance(links, list) and any(isinstance(item, dict) and item.get("target") for item in links):
+        return []
+    return ["internal_links is empty: the writing guide does not accept an article without internal links. "
+            "Add at least one page of the map this article can link to."]
+
+
+def guide_problems(brief: dict, format_id: str, other_pages: int, links_on: bool) -> list[str]:
+    """The writing guide's brief rules: the length floor of the article type and at least one internal link
+    (unless the map has no other page or the niche turned links off)."""
+    return [*_length_problems(brief, format_id), *_link_required(brief, other_pages, links_on)]

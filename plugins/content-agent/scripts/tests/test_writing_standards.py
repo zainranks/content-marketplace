@@ -12,10 +12,19 @@ def test_a_niche_without_the_settings_keeps_the_default_rules_and_internal_links
     assert not ws.is_seo_acuity(niche)
 
 
-def test_the_seo_acuity_profile_turns_internal_links_off_by_default(tmp_path):
+def test_the_seo_acuity_profile_keeps_internal_links_on_by_default(tmp_path):
+    """The team's writing guide (2026-12-09): an article is not accepted without internal links."""
     niche = make_niche(tmp_path, writing_standards="seo-acuity")
     assert ws.is_seo_acuity(niche)
-    assert niche.internal_links is False
+    assert niche.internal_links is True
+
+
+@pytest.mark.parametrize(("article_type", "floor"), [
+    ("informational", (1500, 2000)), ("comparison", (1500, 2000)), ("how-to", (2000, 3000)),
+    ("commercial-service", (800, 1200)),
+])
+def test_the_length_floor_of_each_article_type(article_type, floor):
+    assert ws.LENGTH_FLOOR[article_type] == floor
 
 
 def test_an_explicit_internal_links_value_wins_over_the_profile_default(tmp_path):

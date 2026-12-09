@@ -4,7 +4,7 @@ import copy
 import pytest
 from briefkit import HUB_ID, PAGE_ID, brief_with, setup, valid_brief, write_brief
 
-from contentlib import brief, brief_render, coverage, coverage_report, mapio
+from contentlib import brief, brief_render, brief_standards, coverage, coverage_report, mapio
 from contentlib import writing_standards as ws
 from contentlib.store import write_text
 
@@ -38,6 +38,7 @@ def standards_brief(**changes: object) -> dict:
     doc["must_cover"]["questions"] = [{"id": f"q{n}", "text": f"سؤال {n}؟"} for n in range(3)]
     doc.update({
         "article_type": "how-to", "tone": "friendly", "sources_section": False,
+        "target_length": {"min_words": 2000, "max_words": 3000},
         "search_intent_statement": "Someone searching this wants the virtue of the surah",
         "information_gain_items": ["أول عنصر جديد هنا", "ثاني عنصر جديد هنا", "ثالث عنصر جديد هنا"],
         "originality_signal": "نعرض تجربة عملية مع قراء السورة كل ليلة",
@@ -193,3 +194,46 @@ def test_coverage_audit_skips_orphans_when_links_are_off(tmp_path):
     assert links_on["orphans"] and links_on["enabled"] is True
     links_off = coverage.link_audit(off, mapio.load_map(off.paths.topical_map))
     assert links_off["orphans"] == [] and links_off["missing"] == [] and links_off["enabled"] is False
+
+
+# ------------------------------------------------------------------ the team's writing guide (2026-12-09)
+
+def guide(doc: dict, format_id: str = "guide", other_pages: int = 2, links_on: bool = True) -> list[str]:
+    return brief_standards.guide_problems(doc, format_id, other_pages=other_pages, links_on=links_on)
+
+
+def test_a_target_below_the_article_types_floor_is_a_problem(niche):
+    found = problems_of(niche, standards_brief(target_length={"min_words": 1200, "max_words": 1800}))
+    assert hit(found["problems"], "target_length", "2000")
+
+
+def test_a_longer_competitor_target_is_fine():
+    assert guide(standards_brief(target_length={"min_words": 3500, "max_words": 4200}), other_pages=0) == []
+
+
+def test_a_service_page_may_not_run_past_its_ceiling():
+    doc = standards_brief(article_type="commercial-service", target_length={"min_words": 900, "max_words": 1500})
+    assert hit(guide(doc, "service_page"), "1200")
+
+
+def test_an_article_without_internal_links_is_a_problem_when_the_map_has_other_pages():
+    doc = standards_brief()
+    assert hit(guide(doc), "internal_links")
+    assert guide(standards_brief(internal_links=[{"target": HUB_ID, "anchor_hint": "x"}])) == []
+
+
+def test_no_link_is_required_when_the_map_has_no_other_page_or_links_are_off():
+    assert guide(standards_brief(), other_pages=0) == []
+    assert guide(standards_brief(), links_on=False) == []
+
+
+def test_brief_check_asks_for_internal_links_under_the_seo_acuity_default(tmp_path):
+    found = setup(tmp_path, niche_overrides={"writing_standards": "seo-acuity"})[0]
+    write_text(found.paths.formats / "guide.md", FORMAT)
+    assert hit(problems_of(found, standards_brief())["problems"], "internal_links")
+
+
+def test_the_rules_review_run_rechecks_leave_out_the_guide_so_old_briefs_are_not_blocked():
+    old = standards_brief(target_length={"min_words": 1200, "max_words": 1800})
+    assert not hit(brief_standards.problems(old, "guide", None), "target_length")
+    assert not hit(brief_standards.problems(old, "guide", None), "internal_links")
