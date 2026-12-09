@@ -1,5 +1,23 @@
 # Changelog
 
+## Fixes from the full review (2026-12-09)
+
+- **Mastersheet import:** a keyword cell with a link is read as its shown text, never the URL; an
+  import that finds no page refuses instead of wiping the last one; own-site URLs without `https://`
+  or on a subdomain are recognised; the full Arabic main-keyword header is recognised.
+- **Map from the import:** decisions on secondary rows are honoured (separate page, merge); a keyword
+  is never both one page's main keyword and another's secondary; page ids stay stable across
+  re-imports, and similar Arabic titles no longer share an id.
+- **Validation:** a main keyword that is also another page's secondary gets its own review flag; an
+  accepted suggested keyword keeps its decision and notes; `validate run --limit N` keeps the other
+  keywords' decisions.
+- **Export and publish** refuse a draft edited after it passed review, until it passes again.
+- **Clear messages instead of tracebacks** for malformed reviewer judgments; "no" answers in the
+  interview mean an empty list; `niche check` warns about unknown keys.
+- **Guard:** closes the one-line ways past it that the review found, and refuses when it cannot tell
+  where a write lands next to a niche. Its known limits are written in `docs/dev/DESIGN.md` §8.
+- **README:** features, install steps, a start guide and the folder map, in plain Arabic.
+
 ## 0.1.0 — first version (not released yet)
 
 The whole plan (PLAN.md, draft 2) as one Claude Code plugin, `content-agent`, in this marketplace.

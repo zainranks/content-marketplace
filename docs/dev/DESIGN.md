@@ -662,6 +662,9 @@ that anything able to write to the niche folder can forge. Some ways that are kn
   in the next). A hard link to a protected file is refused when it is made in plain words, but the
   Write tool does not check a file's link count.
 - `tar -x`, `unzip`, `git checkout .`, `git clean` and other programs that rewrite whole folders.
+- `$HOME` and `~` are filled in from the guard's own environment. A line that changes HOME in a way
+  the plain-text check misses (an indirect name, `printf -v`, `read`), or a tilde form other than `~/`
+  (`~-`, `~+`, `~N`, `~user`), can point a write somewhere the guard did not judge.
 - Spending: each paid run is held to the niche's request limit, but nothing adds the runs up. A loop
   of runs each under the limit, with `--refresh`, buys the same results again without a question.
   `spend.jsonl` records every request, so the spend is visible after the fact.
