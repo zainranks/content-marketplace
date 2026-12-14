@@ -6,6 +6,7 @@ built once per (path, mtime), so a lookup only touches the postings of the quote
 """
 from __future__ import annotations
 
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
@@ -139,3 +140,17 @@ def closest_unit(corpus: Corpus, quote_tokens: list[str]) -> Unit | None:
     if best[1] / len(distinct) < FACTCHECK_SUGGESTION_MIN_SHARE:
         return None
     return corpus.units[best[0]]
+
+
+def exact_form(text: str) -> str:
+    """Text for a character-for-character comparison: canonical Unicode order (NFC), single spaces.
+    Diacritics, Quranic marks and tatweel are kept, so a quote without them does not match."""
+    return " ".join(unicodedata.normalize("NFC", text or "").split())
+
+
+def location_text(corpus: Corpus, location: Location) -> str:
+    """The raw text of the units a location covers, joined by spaces, exactly as the corpus file has it."""
+    return " ".join(
+        unit.text for unit in corpus.units
+        if unit.key == location.key and location.first <= unit.number <= location.last
+    )

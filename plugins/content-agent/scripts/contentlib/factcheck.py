@@ -9,7 +9,16 @@ import re
 from contentlib.config import CITATION_WINDOW_CHARS
 from contentlib.factcheck_citation import NameTable, describe, is_cited, load_names, parse_ref, resolve_key
 from contentlib.factcheck_config import CorpusSpec, parse_fact_check
-from contentlib.factcheck_corpus import Corpus, Location, closest_unit, find_locations, load_corpus, tokenize
+from contentlib.factcheck_corpus import (
+    Corpus,
+    Location,
+    closest_unit,
+    exact_form,
+    find_locations,
+    load_corpus,
+    location_text,
+    tokenize,
+)
 from contentlib.factcheck_links import check_reference_links
 from contentlib.factcheck_rules import check_rules, strip_fenced_code
 from contentlib.niche import Niche
@@ -49,6 +58,10 @@ def _check_corpus(niche: Niche, spec: CorpusSpec, index: int, text: str) -> list
         if not locations:
             issues.append(_misquote(spec, corpus, quote, tokens))
             continue
+        if spec.exact:
+            inexact = _check_exact(spec, corpus, quote, locations)
+            if inexact:
+                issues.append(inexact)
         if names is None or spec.citation_pattern is None:
             continue
         next_start = matches[number + 1].start() if number + 1 < len(matches) else len(text)
@@ -70,6 +83,21 @@ def _misquote(spec: CorpusSpec, corpus: Corpus, quote: str, tokens: list[str]) -
     suggestion = f"{unit.key}:{unit.number} {unit.text}" if unit else ""
     message = f"Quote does not appear in corpus '{spec.id}'" + ("; closest unit suggested" if unit else "")
     return _issue(spec, "misquote", message, quote, suggestion)
+
+
+def _check_exact(spec: CorpusSpec, corpus: Corpus, quote: str, locations: list[Location]) -> dict | None:
+    """With `exact: true`, the words matched; now every character must too (diacritics, marks, spelling)."""
+    wanted = exact_form(quote)
+    texts = [location_text(corpus, loc) for loc in locations]
+    if any(wanted in exact_form(text) for text in texts):
+        return None
+    first = locations[0]
+    where = f"{first.key}:{first.first}" + (f"-{first.last}" if first.last != first.first else "")
+    message = (
+        f"Quote matches corpus '{spec.id}' word for word but not character for character "
+        "(diacritics, marks or spelling differ); copy it from the corpus exactly"
+    )
+    return _issue(spec, "inexact_quote", message, quote, f"{where} {texts[0]}")
 
 
 def _citation_window(text: str, start: int, next_quote_start: int) -> str:

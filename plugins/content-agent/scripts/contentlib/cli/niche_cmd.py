@@ -1,10 +1,12 @@
-"""`niche init` (create a niche folder from the template) and `niche check` (validate niche.md)."""
+"""`niche init` (create a niche folder from the template), `niche check` (validate niche.md) and
+`niche quran-corpus` (download the Quran.com text with full tashkeel into sources/)."""
 from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
 from pathlib import Path
 
+from contentlib import quran_corpus
 from contentlib import writing_standards as ws
 from contentlib.cli.common import emit, emit_json, niche_from_args, split_csv_arg
 from contentlib.errors import UserFixableError
@@ -107,6 +109,15 @@ def _check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _quran_corpus(args: argparse.Namespace) -> int:
+    niche = niche_from_args(args)
+    target = quran_corpus.write_corpus(niche.root, args.file)
+    emit(f"Wrote {target}: {quran_corpus.VERSE_COUNT} verses from Quran.com, full tashkeel")
+    emit(f"Point fact_check.corpora (id: quran) at file: {args.file} with exact: true, so every quoted verse "
+         "must match Quran.com character for character")
+    return 0
+
+
 def register(subparsers: argparse._SubParsersAction) -> None:
     niche = subparsers.add_parser("niche", help="create or check a niche folder")
     actions = niche.add_subparsers(dest="niche_action", metavar="<action>")
@@ -128,3 +139,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     check = actions.add_parser("check", help="validate niche.md and show the loaded configuration")
     check.add_argument("--json", action="store_true")
     check.set_defaults(handler=_check)
+
+    corpus = actions.add_parser("quran-corpus",
+                                help="download the Quran.com Uthmani text (full tashkeel) as the niche's Quran corpus")
+    corpus.add_argument("--file", default=quran_corpus.DEFAULT_CORPUS_FILE,
+                        help=f"path inside the niche folder (default: {quran_corpus.DEFAULT_CORPUS_FILE})")
+    corpus.set_defaults(handler=_quran_corpus)

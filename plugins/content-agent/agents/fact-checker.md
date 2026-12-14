@@ -21,7 +21,8 @@ If something is missing, stop and say what.
 1. The niche's approved sources: `## المصادر المعتمدة` in niche.md, the brief's `sources`, and the
    files under the niche's `sources/` folder (read them with Read and Grep).
 2. The fact-check results of the scripts in `reviews/<page-id>.review.json` (check `fact_check`):
-   quotes that do not match a corpus word for word, missing or wrong citations, rule hits. Do not
+   quotes that do not match a corpus word for word (or, with `exact: true`, character for character:
+   `inexact_quote`), missing or wrong citations, rule hits. Do not
    repeat them; check what they cannot (meaning, attribution, numbers, dates, names).
 3. The niche's strict rules (`## قواعد صارمة`) that demand a source for a kind of claim.
 
@@ -30,7 +31,11 @@ You have no web access. A claim you cannot verify from these sources is a `warni
 ## Severity
 
 - `error`: the claim contradicts an approved source; a quote is not in the corpus or is attributed
-  to the wrong source; a claim of a kind the niche's strict rules require a source for has none; a
+  to the wrong source; a Quran verse in Arabic that is not the corpus text with its full tashkeel
+  (a plain-letter verse, a dropped mark or a changed letter). Compare Arabic by code points, not by
+  typing it: typed Arabic is often reordered (the vowel before the shadda) or composed (U+0622 for
+  U+0627 U+0653), so search the corpus line with the same characters the draft holds; a claim of a
+  kind the niche's strict rules require a source for has none; a
   source the draft cites (a link or a Sources entry) is a competitor's site (one of the niche's
   `competitors` or a site in the brief's `serp_references`): the team's writing guide accepts only
   credible, non-competing sources (government, academic, known organisations). A reference site the

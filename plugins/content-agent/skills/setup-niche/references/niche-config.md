@@ -120,7 +120,8 @@ The team guide is `docs/fact-check.md` in the marketplace repository.
 fact_check:
   corpora:                                    # texts that quotes must match word for word
     - id: quran
-      file: sources/quran-simple-clean.txt    # inside the niche folder; lines "<key>|<unit number>|<text>", # for comments
+      file: sources/quran-uthmani-qurancom.txt  # content-agent niche quran-corpus writes it. Lines "<key>|<unit number>|<text>", # for comments
+      exact: true                             # quotes match character for character: tashkeel and marks included
       quote_pattern: "﴿(?P<text>[^﴾]+)﴾"      # how a quote looks in a draft; the named group `text` is required
       citation_pattern: "\\[(?P<name>[^:\\]]+):\\s*(?P<ref>[0-9٠-٩\\-–، ,]+)\\]"   # groups `name` and `ref`
       names_file: sources/surah-names.csv     # CSV with header name,key: the names a citation may use
@@ -132,6 +133,15 @@ fact_check:
       require_patterns: ["رواه\\s+\\S+", "متفق عليه"]
       message: "حديث من غير مصدر"
 ```
+
+`exact: true` makes a quote match its corpus character for character (canonical Unicode order, so the
+same marks typed in another order still match): a verse without tashkeel, a dropped pause mark or tatweel
+is an `inexact_quote` error whose suggestion is the exact line. Without it, quotes match word for word
+and diacritics are ignored.
+
+For a Quran niche, `content-agent niche quran-corpus` downloads the Quran.com Uthmani text (6236 verses,
+full tashkeel) into `sources/quran-uthmani-qurancom.txt`; point the `quran` corpus at it with
+`exact: true`. Every Arabic verse in an article is then the Quran.com text exactly.
 
 A paragraph that matches any `trigger_patterns` must also match one of `require_patterns`. Patterns
 are regular expressions; in YAML double quotes a backslash is written twice.

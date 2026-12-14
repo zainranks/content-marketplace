@@ -67,7 +67,9 @@ meta_description: <the brief's meta_description, at most 155 characters>
 ## Truth
 
 - Every fact is either common knowledge or tied to a source the niche accepts. Quotes are copied
-  word for word from the source, with the citation the niche asks for.
+  word for word from the source, with the citation the niche asks for. A Quran verse in Arabic is
+  copied character for character from the niche's Quran corpus (the Quran.com text, full tashkeel),
+  never typed from memory or written without its diacritics.
 - No invented statistics, studies, quotes, people or dates. When the brief's sources do not support
   a claim, leave the claim out and say so in your report.
 - Do not present a disputed matter as settled: give the positions and their sources.

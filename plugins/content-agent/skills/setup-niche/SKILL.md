@@ -48,6 +48,9 @@ Ask each question alone, with a suggested answer, and never ask what you can loo
 9. The default call to action.
 10. Whether the niche needs a fact check (religion, health, law, money: yes). If so, which texts
     quotes must match and which claims need a source (see the `fact_check` part of niche-config.md).
+    A niche that quotes the Quran gets its text from Quran.com: run `content-agent niche quran-corpus`
+    and set the `quran` corpus to `sources/quran-uthmani-qurancom.txt` with `exact: true`, so every
+    verse in an article carries the Quran.com tashkeel exactly.
 11. Whether any threshold should differ from the defaults (usually no: start with the defaults).
 12. The writing standards: `default` (the plugin's general rules) or `seo-acuity` (the SEO Acuity
     standards: a fixed blueprint with a Take Away, a hard CTA, a conclusion and an FAQ, a pre-write

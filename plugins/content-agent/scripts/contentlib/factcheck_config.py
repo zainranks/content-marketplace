@@ -20,6 +20,7 @@ class CorpusSpec:
     citation_pattern: re.Pattern[str] | None
     names_file: str | None
     require_citation: bool
+    exact: bool = False  # the quote must match the corpus character for character (diacritics and marks too)
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,9 @@ def _corpus(item: object, index: int) -> CorpusSpec:
     cite_raw = item.get("citation_pattern")
     names_file = item.get("names_file") or None
     require = bool(item.get("require_citation", False))
+    exact = item.get("exact", False)
+    if not isinstance(exact, bool):
+        raise UserFixableError(f"niche.md: {_where('corpora', index, 'exact')} must be true or false")
     if require and not cite_raw:
         raise UserFixableError(
             f"niche.md: {_where('corpora', index, 'require_citation')} is true, so set "
@@ -133,6 +137,7 @@ def _corpus(item: object, index: int) -> CorpusSpec:
         ),
         names_file=str(names_file) if names_file else None,
         require_citation=require,
+        exact=exact,
     )
 
 

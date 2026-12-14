@@ -71,6 +71,12 @@ over the writing rules, except the rules' own non-negotiable section, which beat
   you cite links once to its exact page, on the citation itself the first time it appears, in the URL form
   of the entry's `link_example` (for example `[(Quran 54:17)](https://quran.com/54/17)`). One link per unit
   is enough; never link a unit you did not cite or a page you built from memory for another unit.
+- Quoting a corpus (the Quran): copy the text from the corpus file niche.md's `fact_check.corpora` names,
+  character for character. For a Quran niche that file is the Quran.com Uthmani text with full tashkeel
+  (`sources/quran-uthmani-qurancom.txt`): every diacritic, pause mark, small letter and tatweel stays as
+  the line has it, and a part of a verse is a contiguous piece of its line. Never type a verse from
+  memory, never strip its tashkeel, never use a plain-letter copy. When the corpus has `exact: true` the
+  fact check fails any quote that differs from it and gives the exact line to copy.
 - The CTA map: when niche.md sets `cta_box` and/or `videos`, an article (not a hub, not a service page)
   carries two `[CTA box]` lines and two videos from the library file, placed as the writing rules' CTA map
   says. Never write the box's HTML: the export puts it in place of each `[CTA box]` line.

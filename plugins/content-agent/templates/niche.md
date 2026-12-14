@@ -77,7 +77,8 @@ fact_check: {}
 # fact_check:
 #   corpora:
 #     - id: quran
-#       file: sources/quran-simple-clean.txt     # sura|aya|text
+#       file: sources/quran-uthmani-qurancom.txt  # sura|aya|text: `content-agent niche quran-corpus` (Quran.com, full tashkeel)
+#       exact: true                               # every quoted verse is the Quran.com text, character for character
 #       quote_pattern: "﴿(?P<text>[^﴾]+)﴾"
 #       citation_pattern: "\\[(?P<name>[^:\\]]+):\\s*(?P<ref>[0-9٠-٩\\-–، ,]+)\\]"
 #       names_file: sources/surah-names.csv       # name,key

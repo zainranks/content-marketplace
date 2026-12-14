@@ -1,5 +1,22 @@
 # Changelog
 
+## Quran verses exactly as Quran.com writes them (2026-12-13)
+
+A batch of articles quoted every verse without tashkeel: the niche's Quran corpus was Tanzil's plain-letter
+text, and the fact check strips diacritics before comparing, so nothing failed. The verse in an article must
+be the Quran.com text, mark for mark.
+
+- **`content-agent niche quran-corpus`:** downloads the Quran.com Uthmani text (api.quran.com, `text_uthmani`,
+  6236 verses, full tashkeel) into `sources/quran-uthmani-qurancom.txt`, one verse per line as `sura|aya|text`,
+  byte for byte. An incomplete answer writes nothing.
+- **`exact: true` on a corpus:** a quote must match the corpus character for character (canonical Unicode
+  order, so the same marks in another order still match). A verse without tashkeel, a dropped pause mark or
+  tatweel is an `inexact_quote` error whose suggestion is the exact line. Without the key nothing changes.
+- **Writer, fact checker and setup:** the writer copies every verse from the corpus file and never types one
+  from memory; the fact checker compares Arabic by code points; the SEO Acuity standards, the general rules,
+  the niche template, `niche-config.md`, setup-niche and `docs/fact-check.md` name the Quran.com corpus with
+  `exact: true` as the default for a niche that quotes the Quran.
+
 ## Article requests go through the plugin (2026-12-13)
 
 A session took "write the articles in this sheet and upload them to Drive" as a job of its own: it wrote a

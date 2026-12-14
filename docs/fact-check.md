@@ -24,7 +24,8 @@
 fact_check:
   corpora:
     - id: quran
-      file: sources/quran-simple-clean.txt
+      file: sources/quran-uthmani-qurancom.txt
+      exact: true
       quote_pattern: "﴿(?P<text>[^﴾]+)﴾"
       citation_pattern: "\\[(?P<name>[^:\\]]+):\\s*(?P<ref>[0-9٠-٩\\-–، ,]+)\\]"
       names_file: sources/surah-names.csv
@@ -36,6 +37,9 @@ fact_check:
 - `citation_pattern`: شكل المصدر اللي بييجي بعد الاقتباس، وفيه مجموعتين `name` (اسم السورة مثلًا) و`ref` (رقم الآية أو مدى زي `5-7`). المصدر لازم يبدأ في نفس الفقرة وفي حدود 160 حرف بعد الاقتباس.
 - `names_file`: ملف CSV أوله سطر `name,key`، فيه كل الأسماء المقبولة لكل مفتاح (البقرة → 2، سورة البقرة → 2 ...).
 - `require_citation: true`: اقتباس من غير مصدر = `error`.
+- `exact: true`: الاقتباس لازم يطابق النص حرف بحرف، بالتشكيل والعلامات (علامات الوقف والتطويل والحروف الصغيرة). آية من غير تشكيل أو ناقصة علامة = `error` من نوع `inexact_quote`، والاقتراح بيبقى السطر بالظبط.
+
+**نص القرآن:** الآيات العربي لازم تيجي بالتشكيل زي ما هي بالظبط في Quran.com، مش من الذاكرة ومش من نسخة من غير تشكيل. الأمر `content-agent niche quran-corpus` بينزّل نص Quran.com العثماني كامل (6236 آية) في `sources/quran-uthmani-qurancom.txt`، وبعدها `exact: true` على الـ corpus بيخلّي أي آية مختلفة تفشل.
 
 المصادر لازم تيجي من ملفات موثوقة يجيبها الفريق. ممنوع حد (لا إنسان ولا إيجنت) يكتب نص ديني أو قانوني من الذاكرة.
 

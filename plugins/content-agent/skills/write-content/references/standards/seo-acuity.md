@@ -50,6 +50,10 @@ client. Write as a senior SEO content writer and conversion copywriter.
    [sunnah.com](https://sunnah.com/bukhari:5027))`. A range links to the range (`https://quran.com/2/255-257`).
    These external links are references, not internal links: they stay when internal links are off. The fact
    check fails a cited unit with no link to its own page and gives the right URL.
+9. **Quran verses exactly as Quran.com writes them.** Every verse (or part of a verse) quoted in Arabic is
+   copied from the niche's Quran corpus, the Quran.com Uthmani text with full tashkeel, character for
+   character: never from memory, never without diacritics, never from a plain-letter copy. With
+   `exact: true` on the corpus the fact check fails anything else and gives the exact line.
 
 ## 2. What the brief already gives you
 
@@ -313,6 +317,7 @@ input lacks data (no source for a figure), fix it by explaining the mechanism, n
 - [ ] Practitioner detail present (a mistake, a criterion, a note); nothing fabricated.
 - [ ] Every number, statistic, quote and citation traces to the source content or a credible citation.
 - [ ] Every cited verse or hadith links once to its exact page when the niche sets `reference_links`.
+- [ ] Every Arabic verse is the Quran.com text with full tashkeel, copied from the corpus file.
 
 **Conversion**
 - [ ] 2-3 soft CTAs in the body plus one hard CTA block (command-verb H2, sales paragraph, button, image marker).
