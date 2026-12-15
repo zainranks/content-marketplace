@@ -122,3 +122,11 @@ def test_the_passed_draft_hash_survives_a_new_review_round(niche, capsys):
     run(capsys, niche, "review", "run", PAGE_ID)
     stored = json.loads(niche.paths.review_json(PAGE_ID).read_text(encoding="utf-8"))
     assert stored["verdict"] == "pending" and stored["passed_draft_sha256"] == passed
+
+
+def test_review_run_names_the_scripted_failures_for_the_writer_first(tmp_path, capsys):
+    niche = make_niche(tmp_path)
+    setup_page(niche, draft=DRAFT.replace("[تفسير سورة الملك](page:tafsir-surah-al-mulk)", "تفسير سورة الملك"))
+    _, out, _ = run(capsys, niche, "review", "run", PAGE_ID)
+    assert "Scripted failures" in out and "internal_links" in out
+    assert "back to the writer before the reviewer" in out

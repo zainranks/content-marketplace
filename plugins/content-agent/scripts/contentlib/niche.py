@@ -183,6 +183,14 @@ class NichePaths:
     def factcheck(self, page_id: str) -> Path:
         return self.reviews / f"{checked_page_id(page_id)}.factcheck.json"
 
+    def reviewed_draft(self, page_id: str) -> Path:
+        """The draft the last finalized round judged: the next round's packs compare against it."""
+        return self.reviews / f"{checked_page_id(page_id)}.reviewed.md"
+
+    @property
+    def packs(self) -> Path:
+        return self.root / "packs"
+
     def export(self, page_id: str) -> Path:
         return self.exports / f"{checked_page_id(page_id)}.md"
 

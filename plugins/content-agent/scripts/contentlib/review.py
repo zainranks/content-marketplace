@@ -33,7 +33,7 @@ from contentlib.errors import UserFixableError
 from contentlib.formats import FormatSpec, load_format
 from contentlib.mdparse import Draft
 from contentlib.niche import Niche
-from contentlib.store import now_iso, read_json, write_json, write_text
+from contentlib.store import content_digest, now_iso, read_json, write_json, write_text
 
 REVIEWABLE_STATUSES = ("briefed", "written")
 CTA_SECTION = "CTA الافتراضي"
@@ -125,6 +125,19 @@ def failed_rounds(history: list[dict]) -> int:
     return sum(1 for entry in history if entry.get("verdict") != PASS)
 
 
+# The checks `finalize_review` recomputes from the agents' judgments; every other failure is final at
+# `run` (the fact check keeps the scripts' errors when it merges the fact-checker's).
+JUDGED_CHECKS = frozenset({"semantic_coverage", "paa_questions", "fanout_coverage", "niche_rules",
+                           "information_gain", STANDARDS_CHECK})
+
+
+def scripted_failures(checks: list[dict]) -> list[dict]:
+    """The failures no judgment can turn into a pass: the round fails whatever the reviewers say, so the
+    writer fixes them before the reviewer and the fact-checker are dispatched."""
+    return [{"id": c["id"], "label": c["label"], "items": list(c["missing"] or c["details"])}
+            for c in checks if c["status"] == FAIL and c["id"] not in JUDGED_CHECKS]
+
+
 # ------------------------------------------------------------------ run
 
 def _page_spec(niche: Niche, page: dict, brief: dict) -> FormatSpec:
@@ -158,13 +171,15 @@ def run_review(niche: Niche, page_id: str) -> dict:
     history = list(previous.get("history", []))
     coverage, pending = semantic.semantic_coverage(draft, brief, niche.thresholds)
     pending = _without_fanout(pending, spec)
+    found = _run_checks(niche, draft, markdown, brief, spec, coverage)
     result = {
         "page_id": page_id,
         "round": failed_rounds(history) + 1,
         "draft_sha256": draft_digest(markdown),
         "ran_at": now_iso(),
-        "checks": _run_checks(niche, draft, markdown, brief, spec, coverage),
+        "checks": found,
         "needs_judgment": pending,
+        "scripted_failures": scripted_failures(found),
         "verdict": "pending",
         "history": history,
     }
@@ -316,8 +331,12 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
     )
     history = list(review["history"])
     verdict = _verdict(updated, failed_rounds(history), niche.thresholds.max_review_rounds)
+    # The brief and niche.md this round was judged against: a later round keeps judgments only when both
+    # are still the same (packfocus).
     entry = {"round": review["round"], "verdict": verdict, "at": now_iso(), "by": by,
-             "failed": [c["id"] for c in updated if c["status"] in (FAIL, NEEDS_JUDGMENT)]}
+             "failed": [c["id"] for c in updated if c["status"] in (FAIL, NEEDS_JUDGMENT)],
+             "brief_sha256": content_digest(niche.paths.brief_json(page_id)),
+             "niche_sha256": content_digest(niche.paths.niche_file)}
     # A failed round sends the page back to briefed: from there only a new pass or a person's
     # `map set-status ... written` makes it exportable, so an earlier pass no longer vouches for the draft.
     kept = {k: v for k, v in review.items() if k != "passed_draft_sha256"}
@@ -329,6 +348,7 @@ def finalize_review(niche: Niche, page_id: str, by: str = "review") -> dict:
                       "unverified_violations": [v.get("rule", "") for v in found.unverified]},
     }
     _save(niche, final)
+    write_text(niche.paths.reviewed_draft(page_id), markdown)
     _sync_status(niche, page_id, verdict, by)
     return final
 

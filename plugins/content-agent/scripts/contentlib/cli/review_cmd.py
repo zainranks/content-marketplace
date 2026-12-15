@@ -24,11 +24,18 @@ def _print_review(result: dict, niche: Niche) -> None:
             emit(f"  - [{check['id']}] {item}")
     for item in result["needs_judgment"]:
         emit(f"  ? {item['id']} ({item['kind']}): {item['label']}")
+    scripted = result.get("scripted_failures") or []
+    if result["verdict"] == "pending" and scripted:
+        emit("Scripted failures (no judgment can pass them): " + ", ".join(item["id"] for item in scripted))
     emit(_next_step(result))
 
 
 def _next_step(result: dict) -> str:
     page_id, verdict = result["page_id"], result["verdict"]
+    if verdict == "pending" and result.get("scripted_failures"):
+        return (f"Next: send them back to the writer before the reviewer and the fact-checker run "
+                f"(content-agent pack {page_id} --for writer holds the list), then run: "
+                f"content-agent review run {page_id}")
     if verdict == "pending":
         return (f"Next: the content-reviewer agent writes reviews/{page_id}.judgments.json and the "
                 f"fact-checker agent writes reviews/{page_id}.factcheck.json (both for draft_sha256 "
