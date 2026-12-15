@@ -18,6 +18,7 @@ FILES = (
     "briefs/fadl.current.md", "briefs/fadl.brief.json",
     "briefs/fadl.md", "drafts/fadl.md", "reviews/fadl.review.json", "reviews/fadl.review.md",
     "reviews/fadl.judgments.json", "reviews/fadl.factcheck.json", "exports/fadl.md",
+    "reviews/fadl.reviewed.md", "packs/fadl.writer.md",
 )
 OTHER_FILES = ("docs/notes.json", "docs/runs/log.txt", "build/x.pyc", "build/deep/y.pyc", "notes.md")
 QUICK_SECONDS = 5.0  # catches a runaway pattern; a shared CI runner can take 2-3 s for a normal run

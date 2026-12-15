@@ -265,6 +265,12 @@ def test_a_notebook_path_is_checked_too(site):
     ("general-purpose", "reviews/fadl.judgments.json", "deny"),
     (RESEARCHER, "drafts/fadl.md", "deny"),
     (None, "drafts/fadl.md", "allow"),
+    ("content-agent:brief-writer", "briefs/fadl.brief.json", "allow"),
+    ("content-agent:brief-writer", "briefs/fadl.answers.json", "deny"),
+    ("content-agent:brief-writer", "drafts/fadl.md", "deny"),
+    (None, "packs/fadl.writer.md", "deny"),
+    (WRITER, "packs/fadl.writer.2.md", "deny"),
+    (None, "reviews/fadl.reviewed.md", "deny"),
 ])
 def test_each_agent_writes_its_own_file_only(site, agent, name, expected):
     kind, reason = write(str(site / "quran" / name), site, agent=agent)

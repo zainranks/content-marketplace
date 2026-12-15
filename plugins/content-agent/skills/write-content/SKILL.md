@@ -49,9 +49,13 @@ Pass absolute paths: the writer cannot run commands to find them.
 
 ## 3. Dispatch the writer
 
-Dispatch `content-agent:content-writer` with: the niche folder, the page id, the paths above, and one
-line saying whether this is a first draft or a revision (with the review round). Nothing else is
-needed: the brief holds the decisions.
+Run `content-agent pack <page-id> --for writer`: it puts every input above in one file (in parts when
+long), finds the template and the rules itself, leaves out the rendered brief (it repeats the JSON) and,
+for a revision, adds what to fix. Dispatch `content-agent:content-writer` with: the niche folder, the page
+id, the pack paths, and one line saying whether this is a first draft or a revision (with the review
+round). Nothing else is needed: the brief holds the decisions. For a revision, when the writer of the
+first draft is still reachable (SendMessage to its id), send it the list instead: its files are already
+read.
 
 ## 4. Check what came back
 

@@ -179,6 +179,17 @@ def _values(brief: dict, data: dict | None, context: dict, digest: str) -> dict[
     }
 
 
+def research_text(brief: dict, data: dict) -> str:
+    """What the rendered brief shows from the research and the brief's JSON does not hold: the pages that
+    rank (when the brief leaves `serp_references` out) and the evidence (length, snippet, shared headings,
+    frequent terms). The packs carry it instead of the whole rendered brief."""
+    parts = []
+    if not brief.get("serp_references"):
+        parts.append("Pages that rank (serp_references):\n" + _serp_rows(data.get("serp_references") or []))
+    parts.append("Evidence:\n" + _evidence(data))
+    return "\n\n".join(parts)
+
+
 def render_text(brief: dict, data: dict | None, context: dict, digest: str) -> str:
     """The brief document. `context` holds the page's `pillar` and `cluster` titles."""
     values = _values(brief, data, context, digest)

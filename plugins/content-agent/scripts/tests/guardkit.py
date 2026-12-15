@@ -14,7 +14,7 @@ RESEARCHER = "content-agent:seo-researcher"
 WRITER = "content-agent:content-writer"
 REVIEWER = "content-agent:content-reviewer"
 FACT_CHECKER = "content-agent:fact-checker"
-NICHE_FOLDERS = ("decisions", "runs/validation", "serp-cache/serp", "briefs", "drafts", "reviews")
+NICHE_FOLDERS = ("decisions", "runs/validation", "serp-cache/serp", "briefs", "drafts", "reviews", "packs")
 
 
 def make_site(root: Path) -> Path:

@@ -22,7 +22,7 @@ SKILLS = (
     "write-content", "review-content", "coverage-audit", "content-status", "autopilot", "import-mastersheet",
     "write-articles",
 )
-AGENTS = ("seo-researcher", "content-writer", "content-reviewer", "fact-checker")
+AGENTS = ("seo-researcher", "content-writer", "content-reviewer", "fact-checker", "brief-writer")
 DFS_SERVER_TOOLS = "mcp__plugin_content-agent_dataforseo__"
 DESCRIPTION_MAX_CHARS = 1024
 SKILL_MAX_LINES = 500
@@ -75,9 +75,22 @@ def test_no_agent_can_dispatch_other_agents():
     ("content-writer", {"Bash"}),
     ("content-reviewer", {"Bash", "Edit", "MultiEdit"}),
     ("fact-checker", {"Bash", "Edit", "MultiEdit", "WebSearch", "WebFetch"}),
+    ("brief-writer", {"Bash", "WebSearch", "WebFetch"}),
 ])
 def test_each_agent_is_limited_to_its_job(name, forbidden):
     assert not forbidden & set(agent_tools(name))
+
+
+def test_only_the_fact_checker_runs_on_a_smaller_model():
+    """The writer, the brief writer and the reviewer keep the session's model: quality comes first."""
+    models = {name: front_matter(PLUGIN / "agents" / f"{name}.md")[0].get("model") for name in AGENTS}
+    assert models == {name: ("sonnet" if name == "fact-checker" else None) for name in AGENTS}
+
+
+@pytest.mark.parametrize("name", ["content-writer", "content-reviewer", "fact-checker", "brief-writer"])
+def test_the_agents_that_read_inputs_take_a_pack(name):
+    text = (PLUGIN / "agents" / f"{name}.md").read_text(encoding="utf-8")
+    assert "pack" in text and "first message reads every part of the pack" in text and "all at once" in text
 
 
 def test_the_agents_match_the_roles_the_guard_knows():

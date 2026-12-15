@@ -102,33 +102,37 @@ RUNS_WHY = "it is the state of the commands; use the command that owns it (`vali
 DATA_WHY = "`content-agent brief data <page>` writes the research"
 CURRENT_WHY = "`content-agent brief data <page>` writes the live page's text"
 REVIEW_WHY = "`content-agent review run` and `review finalize` write it"
+PACK_WHY = "`content-agent pack <page> --for <role>` writes it for the agent it is for"
 OWNED = (
     ("topical-map.json", MAP_WHY), ("decisions", DECISIONS_WHY), ("decisions/approvals.json", APPROVALS_WHY),
     ("spend.jsonl", SPEND_WHY), ("serp-cache", CACHE_WHY), ("serp-cache/*", CACHE_WHY), ("runs", RUNS_WHY),
     ("runs/*", RUNS_WHY), ("briefs/*.data.json", DATA_WHY), ("briefs/*.current.md", CURRENT_WHY),
     ("reviews/*.review.json", REVIEW_WHY),
-    ("reviews/*.review.md", REVIEW_WHY),
+    ("reviews/*.review.md", REVIEW_WHY), ("reviews/*.reviewed.md", REVIEW_WHY),
+    ("packs", PACK_WHY), ("packs/*", PACK_WHY),
 )
 RESERVED = (("reviews/*.judgments.json", "content-reviewer"), ("reviews/*.factcheck.json", "fact-checker"))
 ROLE_SCOPE = {
     "content-writer": ("drafts/*.md",),
     "content-reviewer": ("reviews/*.judgments.json",),
     "fact-checker": ("reviews/*.factcheck.json",),
+    "brief-writer": ("briefs/*.brief.json",),
     RESEARCHER: (),
 }
 FRAGMENTS = (  # names that mean a protected file wherever they stand in a path or in a line of code
     "topical-map.json", "approvals.json", "spend.jsonl", "serp-cache", ".data.json", ".review.json", ".review.md",
     ".judgments.json", ".factcheck.json",
-    ".current.md",
+    ".current.md", ".reviewed.md",
 )
 LIBRARY_PATHS = (  # the library's names for those files (`paths.approvals`, `paths.judgments(page)`)
     "approvals", "topical_map", "spend", "serp_cache", "runs", "brief_data", "brief_current", "review_json",
-    "review_md", "judgments", "factcheck",
+    "review_md", "judgments", "factcheck", "reviewed_draft", "packs",
 )
 LIBRARY_COST = "approve_cost"  # the library's form of --approve-cost
 OWNED_SAMPLES = (  # one name of each kind of protected file or folder, for judging a pattern by its name
     "topical-map.json", "approvals.json", "spend.jsonl", "page.data.json", "page.current.md", "page.review.json",
     "page.review.md", "page.judgments.json", "page.factcheck.json", "decisions", "runs", "serp-cache",
+    "page.reviewed.md", "packs",
 )
 ROOTED = ("/", "~")  # a path that starts with one of these does not depend on the working folder
 MAX_CHILDREN = 256  # the entries of the working folder looked at for a niche folder inside it
@@ -139,7 +143,7 @@ BRACE = "{"
 MAX_NICHE_ENTRIES = 10000  # folder entries looked at below a place before it is taken to hold a niche
 LONGEST_PATH = 4096  # a longer word, or one with a line break in it, is a text and not a path
 # the two folders of the scripts inside a text: `runs/...` anywhere, `.../runs` and `.../decisions` at the end of a path
-_FOLDER = re.compile(r"(?<![\w.-])runs/|/(?:runs|decisions)(?![\w./?=&-])")
+_FOLDER = re.compile(r"(?<![\w.-])(?:runs|packs)/|/(?:runs|decisions|packs)(?![\w./?=&-])")
 _WORD = re.compile(r"[A-Za-z]+(?:[_-][A-Za-z]+)*")
 _LIBRARY_PATH = re.compile(r"\.(" + "|".join(LIBRARY_PATHS) + r")\b")
 

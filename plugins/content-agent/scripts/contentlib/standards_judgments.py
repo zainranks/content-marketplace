@@ -177,6 +177,17 @@ def _judge(entry: dict, ctx: _Context, brief: dict) -> _Verdict:
 
 # ------------------------------------------------------------------ the check
 
+def criterion_holds(entry: object, draft: Draft, brief: dict) -> bool:
+    """True when this one judgment would pass `build_check` on this draft. A malformed entry does not hold:
+    it is judged again, which is the safe side."""
+    if not isinstance(entry, dict) or entry.get("id") not in ws.CRITERIA or not isinstance(entry.get("pass"), bool):
+        return False
+    try:
+        return not _judge(entry, _context(draft), brief).missing
+    except (TypeError, KeyError, AttributeError, ValueError):
+        return False
+
+
 def build_check(data: dict, draft: Draft, brief: dict) -> dict:
     """The `standards_judgment` check: NEEDS_JUDGMENT while ids are missing, else PASS / FAIL."""
     entries = {e["id"]: e for e in (data.get("standards") or {}).get("criteria", [])}

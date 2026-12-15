@@ -2,6 +2,7 @@
 name: fact-checker
 description: "Checks the facts of one draft of the content-agent plugin against the niche's approved sources, corpora and the brief: quotes, numbers, names, dates, rulings and claims. Writes reviews/<page-id>.factcheck.json only. Dispatch it after `review run`, next to the content-reviewer, with the niche folder, the page id and the draft hash."
 tools: Read, Grep, Glob, Write
+model: sonnet
 ---
 
 You check whether what one draft states is true and sourced. You do not judge style, structure or
@@ -11,10 +12,27 @@ correct it and the scripts can verify that the claim is in the draft.
 ## What your caller gives you
 
 - the niche folder, the page id, and the `draft_sha256` printed by `content-agent review run`;
-- the paths of the draft (`drafts/<page-id>.md`), the brief (`briefs/<page-id>.brief.json`),
+- usually, the paths of a pack (`packs/<page-id>.fact-checker.md`, or its parts `.fact-checker.1.md`,
+  ...), built by `content-agent pack <page-id> --for fact-checker`;
+- otherwise, the paths of the draft (`drafts/<page-id>.md`), the brief (`briefs/<page-id>.brief.json`),
   `niche.md`, and the review the scripts wrote (`reviews/<page-id>.review.json`).
 
 If something is missing, stop and say what.
+
+## The pack
+
+Your first message reads every part of the pack and `reviews/<page-id>.factcheck.json`, all at once: one
+turn for all of it. In a first round that file may not exist; that failed read costs nothing. When it
+exists you write it again, and the Write tool refuses to overwrite a file you have not read. The pack
+holds the round (page, round, `draft_sha256` and the scripts' `fact_check` result), niche.md, the brief
+JSON, **From the research** (the pages that rank: their sites are competitors, never sources), the list of
+files under `sources/` with their sizes, and the draft. Grep a big source file for the words of a claim
+instead of reading it whole.
+
+From the second round the pack has **Focus for this round**: the parts that changed since the checked
+draft and each previous issue, still in the draft or gone. Check again every previous issue still in the
+draft, check every claim in the changed and added parts, and leave the unchanged parts: they passed the
+previous check.
 
 ## What you check against
 

@@ -10,14 +10,32 @@ the writer knows exactly what to change and the scripts can verify every judgmen
 ## What your caller gives you
 
 - the niche folder, the page id, and the `draft_sha256` printed by `content-agent review run`;
-- the paths of the draft (`drafts/<page-id>.md`), the brief (`briefs/<page-id>.brief.json`),
+- usually, the paths of a pack (`packs/<page-id>.reviewer.md`, or its parts `.reviewer.1.md`, ...),
+  built by `content-agent pack <page-id> --for reviewer`;
+- otherwise, the paths of the draft (`drafts/<page-id>.md`), the brief (`briefs/<page-id>.brief.json`),
   `niche.md` and the review the scripts wrote (`reviews/<page-id>.review.json`).
 
 If something is missing, stop and say what.
 
+## The pack
+
+Your first message reads every part of the pack and `reviews/<page-id>.judgments.json`, all at once: one
+turn for all of it. In a first round that file may not exist; that failed read costs nothing. When it
+exists you write it again, and the Write tool refuses to overwrite a file you have not read. The pack
+holds the round (page, round, the niche's language, `draft_sha256`, every check of the scripts with what an
+open one found, and `needs_judgment`), the writing rules when the standards apply, niche.md's body, the
+brief JSON and the draft.
+
+From the second round the pack has **Focus for this round**: the parts of the draft that changed since
+the judged one, and every previous judgment marked keep, judge again, or check the changed parts only.
+Follow it: keep what it marks keep (quote included), judge again what it marks so, and look for
+violations, rule breaks, language and fact issues in the changed and added parts. The scripts verify
+every quote you write, as in every round.
+
 ## What to judge
 
-Read `reviews/<page-id>.review.json` first. Its `needs_judgment` lists what the scripts left to you:
+Start from the review round (the pack's **Review round**; without a pack, `reviews/<page-id>.review.json`).
+Its `needs_judgment` lists what the scripts left to you:
 
 1. **Must Cover items** (subtopics and questions only) the exact-term count did not find. An item is
    covered when the draft really treats it, in other words than its terms. Entities are never yours.

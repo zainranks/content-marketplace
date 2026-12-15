@@ -54,10 +54,16 @@ When the niche has `internal_links: false`, the internal links check passes only
 
 ## 2. Dispatch both reviewers in one message
 
-Send `content-agent:content-reviewer` and `content-agent:fact-checker` together, each with: the niche
-folder, the page id, the `draft_sha256`, and the absolute paths of `drafts/<page-id>.md`,
-`briefs/<page-id>.brief.json`, `niche.md` and `reviews/<page-id>.review.json`. The reviewer writes
-`reviews/<page-id>.judgments.json`, the fact-checker `reviews/<page-id>.factcheck.json`.
+First look at `scripted_failures` in the output of `review run`: failures no judgment can pass (a missing
+link, the keyword's place, the length, the headings, ...). When there are any, send them to the writer
+first (`content-agent pack <page-id> --for writer` holds the list) and run `review run` again: reviewing a
+draft that fails anyway costs two agents for nothing. Do this once per round.
+
+Then run `content-agent pack <page-id> --for reviewer` and `content-agent pack <page-id> --for fact-checker`,
+and send `content-agent:content-reviewer` and `content-agent:fact-checker` together, each with: the niche
+folder, the page id, the `draft_sha256` and the absolute paths of its pack. The pack holds the draft, the
+brief, niche.md and the review's checks, and from the second round what changed since the judged draft.
+The reviewer writes `reviews/<page-id>.judgments.json`, the fact-checker `reviews/<page-id>.factcheck.json`.
 
 ## 3. The verdict
 
