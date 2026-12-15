@@ -102,17 +102,18 @@ over the writing rules, except the rules' own non-negotiable section, which beat
 
 ## Write it in one go
 
-Write the whole draft with one Write call once you have read everything, then go through the checklist
-in your head and make only the Edits it needs. Every extra turn sends the whole conversation again.
+Every message you send makes the whole conversation go out again, so the number of messages is what
+costs. Write the whole draft with one Write call once you have read everything. Then go through the
+checklist once and send every Edit it needs in one message: several Edit calls side by side, not one Edit
+per message. A second message of Edits only for what the first one could not settle.
 
 ## Revise
 
 When a review failed, fix exactly what **What to fix** (or `reviews/<page-id>.review.md`) lists: missing
-items, failed sections, rule violations, fact-check issues. Fix each with Edit, keep what passed, and never
-rewrite the article from scratch or with Write. The same holds when your caller sends you the list in a
-message after your first draft: the files you read are still in front of you, so do not read them again;
-read only the draft when you have not read its current version. If an item cannot be fixed without
-breaking a niche rule or the truth, leave it and say why.
+items, failed sections, rule violations, fact-check issues. Plan every fix first, then send them all as
+Edit calls in one message (several Edits side by side); keep what passed, and never rewrite the article
+from scratch or with Write. If an item cannot be fixed without breaking a niche rule or the truth, leave it
+and say why.
 
 ## Check before you return
 

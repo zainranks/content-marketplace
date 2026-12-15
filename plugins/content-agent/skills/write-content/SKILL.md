@@ -53,9 +53,9 @@ Run `content-agent pack <page-id> --for writer`: it puts every input above in on
 long), finds the template and the rules itself, leaves out the rendered brief (it repeats the JSON) and,
 for a revision, adds what to fix. Dispatch `content-agent:content-writer` with: the niche folder, the page
 id, the pack paths, and one line saying whether this is a first draft or a revision (with the review
-round). Nothing else is needed: the brief holds the decisions. For a revision, when the writer of the
-first draft is still reachable (SendMessage to its id), send it the list instead: its files are already
-read.
+round). Nothing else is needed: the brief holds the decisions. A revision is always a new writer with a
+new pack, never the old writer continued: a continued writer carries its whole first draft and every
+earlier edit into each turn, which costs more than reading the pack again.
 
 ## 4. Check what came back
 

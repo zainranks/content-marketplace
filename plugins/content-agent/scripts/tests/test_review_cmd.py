@@ -130,3 +130,30 @@ def test_review_run_names_the_scripted_failures_for_the_writer_first(tmp_path, c
     _, out, _ = run(capsys, niche, "review", "run", PAGE_ID)
     assert "Scripted failures" in out and "internal_links" in out
     assert "back to the writer before the reviewer" in out
+
+
+def test_review_run_with_pack_builds_the_reviewers_packs_and_prints_a_short_summary(niche, capsys):
+    code, out, _ = run(capsys, niche, "review", "run", PAGE_ID, "--pack", "--json")
+    data = json.loads(out)
+    assert code == 0 and data["verdict"] == "pending" and data["scripted_failures"] == []
+    assert set(data["packs"]) == {"reviewer", "fact-checker"}
+    assert all(path.endswith(".md") for paths in data["packs"].values() for path in paths)
+    assert "checks" not in data and len(out) < 2000
+
+
+def test_review_run_with_pack_adds_the_writers_pack_when_scripts_failed(tmp_path, capsys):
+    niche = make_niche(tmp_path)
+    setup_page(niche, draft=DRAFT.replace("[تفسير سورة الملك](page:tafsir-surah-al-mulk)", "تفسير سورة الملك"))
+    _, out, _ = run(capsys, niche, "review", "run", PAGE_ID, "--pack", "--json")
+    data = json.loads(out)
+    assert [item["id"] for item in data["scripted_failures"]] == ["internal_links"]
+    assert set(data["packs"]) == {"writer", "reviewer", "fact-checker"}
+
+
+def test_review_finalize_with_pack_builds_the_writers_pack_on_revise(niche, capsys):
+    run(capsys, niche, "review", "run", PAGE_ID)
+    write_judgments(niche, information_gain={"present": False, "evidence": ""})
+    _, out, _ = run(capsys, niche, "review", "finalize", PAGE_ID, "--pack", "--json")
+    data = json.loads(out)
+    assert data["verdict"] == "revise" and "information_gain" in data["open_checks"]
+    assert set(data["packs"]) == {"writer"}

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import argparse
 
-from contentlib import review
+from contentlib import packs, review
 from contentlib.checkresult import FAIL, NEEDS_JUDGMENT, score_text
 from contentlib.cli.common import emit, emit_json, niche_from_args
 from contentlib.niche import Niche
@@ -47,24 +47,52 @@ def _next_step(result: dict) -> str:
     return f"Next: send the missing list to the writer, then run: content-agent review run {page_id}"
 
 
-def _output(result: dict, niche: Niche, as_json: bool) -> None:
-    if as_json:
-        emit_json(result)
-    else:
-        _print_review(result, niche)
+def _pack_roles(result: dict) -> tuple[str, ...]:
+    """The agents that work on the page next: after a run, the reviewers (and the writer when the scripts
+    failed); after a finalize that sent the draft back, the writer."""
+    if result["verdict"] == "pending":
+        return (("writer",) if result.get("scripted_failures") else ()) + ("reviewer", "fact-checker")
+    return ("writer",) if result["verdict"] == "revise" else ()
+
+
+def _summary(result: dict, built: dict[str, list[str]]) -> dict:
+    """What the session running the pages needs, and nothing it would only carry along: the checks' details are
+    in the packs and in review.md."""
+    length = next((c for c in result["checks"] if c["id"] == "length"), None)
+    return {
+        "page_id": result["page_id"], "round": result["round"], "verdict": result["verdict"],
+        "draft_sha256": result["draft_sha256"],
+        "scripted_failures": result.get("scripted_failures") or [],
+        "open_checks": [c["id"] for c in result["checks"] if c["status"] in (FAIL, NEEDS_JUDGMENT)],
+        "length": (length["missing"] or length["details"]) if length else [],
+        "packs": built,
+    }
+
+
+def _output(result: dict, niche: Niche, args: argparse.Namespace) -> None:
+    built = None
+    if args.pack:
+        built = {role: [str(path) for path in packs.build_pack(niche, result["page_id"], role)]
+                 for role in _pack_roles(result)}
+    if args.json:
+        emit_json(_summary(result, built) if built is not None else result)
+        return
+    _print_review(result, niche)
+    for role, paths in (built or {}).items():
+        emit(f"Pack for the {role}: " + " ".join(paths))
 
 
 def _run(args: argparse.Namespace) -> int:
     niche = niche_from_args(args)
     result = review.run_review(niche, args.page)
-    _output(result, niche, args.json)
+    _output(result, niche, args)
     return 0
 
 
 def _finalize(args: argparse.Namespace) -> int:
     niche = niche_from_args(args)
     result = review.finalize_review(niche, args.page, by=args.by)
-    _output(result, niche, args.json)
+    _output(result, niche, args)
     return 0
 
 
@@ -90,11 +118,15 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     run = commands.add_parser("run", help="run the deterministic checks and list what needs judgment")
     run.add_argument("page", help="page id")
     run.add_argument("--json", action="store_true")
+    run.add_argument("--pack", action="store_true",
+                     help="also build the next agents' packs; with --json print a short summary")
     run.set_defaults(handler=_run)
 
     finalize = commands.add_parser("finalize", help="apply the reviewer's judgments and decide the verdict")
     finalize.add_argument("page", help="page id")
     finalize.add_argument("--json", action="store_true")
+    finalize.add_argument("--pack", action="store_true",
+                          help="on revise, also build the writer's pack; with --json print a short summary")
     finalize.add_argument("--by", default="review", help="who finalized the review (recorded in the map history)")
     finalize.set_defaults(handler=_finalize)
 

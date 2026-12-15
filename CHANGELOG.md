@@ -18,8 +18,11 @@ are unchanged; the agents read less, less often.
 - **A brief-writer agent:** the autopilot writes each brief in its own agent from its pack, so the main
   conversation no longer grows with every page's research. The brief rules moved to
   `skills/content-brief/references/writing-the-brief.md`, shared by the skill and the agent.
-- **Revisions continue the same writer** when the session can, instead of a fresh one that reads everything
-  again; fixes are Edits, never a rewrite.
+- **Every fix is a new writer with a new pack, its Edits sent in one message.** A measured run showed a
+  continued writer costing more: it carries its first draft and every earlier edit into each turn.
+- **`review run --pack` and `review finalize --pack`** build the next agents' packs and, with `--json`,
+  print a short summary instead of every check: fewer turns and a smaller context for the session that
+  runs the pages.
 - **The fact-checker runs on Sonnet;** the writer, the brief writer and the reviewer keep the session's model.
 - **The autopilot keeps up to 4 pages in flight.**
 

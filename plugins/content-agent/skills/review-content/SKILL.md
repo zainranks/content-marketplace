@@ -59,7 +59,8 @@ link, the keyword's place, the length, the headings, ...). When there are any, s
 first (`content-agent pack <page-id> --for writer` holds the list) and run `review run` again: reviewing a
 draft that fails anyway costs two agents for nothing. Do this once per round.
 
-Then run `content-agent pack <page-id> --for reviewer` and `content-agent pack <page-id> --for fact-checker`,
+Then run `content-agent pack <page-id> --for reviewer` and `content-agent pack <page-id> --for fact-checker`
+(`content-agent review run <page-id> --pack` builds both, and the writer's when the scripts failed),
 and send `content-agent:content-reviewer` and `content-agent:fact-checker` together, each with: the niche
 folder, the page id, the `draft_sha256` and the absolute paths of its pack. The pack holds the draft, the
 brief, niche.md and the review's checks, and from the second round what changed since the judged draft.

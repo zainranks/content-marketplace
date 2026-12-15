@@ -131,25 +131,28 @@ then carries `action`: keep, rewrite or new). Then, per page:
 
 Keep several pages moving at once: dispatch the agents of up to 4 pages in one message, and take each
 page to its next step as its agents return. Every agent gets a pack: one file (or a few parts) with
-everything it reads, so it spends one turn on reading instead of one per file.
+everything it reads. Every turn of yours sends this whole conversation again, so use the commands below as
+written: with `--pack` they build the next packs themselves, and with `--json` they print a short summary.
 
 1. `content-agent pack <id> --for writer`, then dispatch `content-agent:content-writer` with the niche
-   folder, the page id and the pack paths. Keep the writer's agent id for this page.
-2. `content-agent review run <id> --json`. When `scripted_failures` is not empty and this round has not
-   had that fix yet, send them to the same writer first (SendMessage to its id with the list; when you
-   cannot, a new pack and a new writer: the pack holds the list), then `review run` again. No judgment
-   can pass these failures, so the reviewers are not dispatched for a draft that has them before that one
-   fix.
-3. `content-agent pack <id> --for reviewer` and `content-agent pack <id> --for fact-checker`, then
-   dispatch `content-agent:content-reviewer` and `content-agent:fact-checker` together, in one message,
-   with the niche folder, the page id, the `draft_sha256` and each one's pack paths. From the second round
-   their packs say what changed since the judged draft, so they judge only that and what failed.
-4. `content-agent review finalize <id> --by "<name>" --json`.
+   folder, the page id and the pack paths.
+2. `content-agent review run <id> --pack --json`. It prints `scripted_failures`, `draft_sha256` and the
+   packs it built. When `scripted_failures` is not empty and this round has not had that fix yet, dispatch
+   a new writer with the `writer` pack (it holds the list), then run step 2 again. No judgment can pass
+   these failures, so the reviewers are not dispatched for a draft that has them before that one fix.
+3. Dispatch `content-agent:content-reviewer` and `content-agent:fact-checker` together, in one message,
+   with the niche folder, the page id, the `draft_sha256` and each one's pack paths from step 2. From the
+   second round their packs say what changed since the judged draft, so they judge only that and what
+   failed.
+4. `content-agent review finalize <id> --by "<name>" --pack --json`.
    - `pass`: `content-agent export <id>`.
-   - `revise`: send the writer what to fix: SendMessage to the same writer ("fix what
-     reviews/<id>.review.md lists, with Edit"), or, when you cannot, a new pack and a new writer (the pack
-     holds the review). Then a new round from step 2, up to `max_review_rounds` (default 3).
+   - `revise`: dispatch a new writer with the `writer` pack it built (the pack holds the review). Then a
+     new round from step 2, up to `max_review_rounds` (default 3).
    - `escalate`: note it for the final table, export nothing, go on.
+
+Always a new writer for a fix, never SendMessage to the old one: a writer that is continued carries its
+whole first draft and every earlier edit into each new turn, and on a measured run that cost more than a
+new writer reading its pack.
 
 ## 7. The final report
 
@@ -175,4 +178,5 @@ the next step: paste the exports, then the person records each live page with
 | Writing the briefs in this conversation | one brief-writer per page, from its pack |
 | Passing an agent its files one by one | `content-agent pack <id> --for <role>`, then the pack paths |
 | Dispatching the reviewers on a draft with `scripted_failures` | the writer fixes them first, once a round |
-| A fresh writer for every fix | SendMessage to the page's writer when the session can |
+| SendMessage to the old writer for a fix | a new writer with the pack `review` built |
+| `review run --json` without `--pack` | `--pack --json`: the packs come built, and the summary is short |
