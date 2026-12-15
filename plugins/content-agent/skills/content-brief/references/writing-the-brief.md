@@ -9,7 +9,11 @@ If the researcher returned a fan-out `json` block, the main session first saves 
 the rendered `.md`; the brief-writer agent writes the brief only).
 When the page came from a sheet row, `content-agent brief questions <page-id> --json` shows it under
 `facts.sheet` (the brief-writer's pack has it as "Sheet row"): its `title` is the brief's `title` (the H1), word for word, and its notes (CTA text, brand,
-the team's remarks) are facts the brief follows.
+the team's remarks) are facts the brief follows. One exception, in an Arabic niche: a sheet title with
+colloquial (Egyptian) words keeps its meaning, its order and its keyword, and only those words are written
+in Modern Standard Arabic (إزاي تظبط ← كيف تضبط، وإيه اللي بيفرق ← وما الذي يغيّر); say which titles you
+changed. Every Arabic title, heading and FAQ question of the brief is Standard Arabic; a keyword written in
+dialect stays exactly as it is.
 
 - `main_keyword`, `classification`, `format_id`, `featured_snippet_target` exactly as data.json says;
 - `outline`: one item per heading, tagged with the format section it belongs to, covering every

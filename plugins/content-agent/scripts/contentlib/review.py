@@ -14,6 +14,7 @@ from pathlib import Path
 from contentlib import (
     aio_checks,
     answer_first,
+    arabic_register,
     brief_standards,
     checks,
     fanout,
@@ -225,6 +226,7 @@ def _run_checks(niche: Niche, draft: Draft, markdown: str, brief: dict, spec: Fo
         results += aio_checks.run(draft, niche.language_code, niche.thresholds)
         if fanout.has_items(brief):
             results.append(fanout.coverage_check(draft, brief, frozenset(), niche.thresholds))
+    results.append(arabic_register.check(draft, brief, niche.language_code))
     if ws.is_seo_acuity(niche):
         results += standards_checks.run(niche, draft, brief, strict=spec.strict)
     return results

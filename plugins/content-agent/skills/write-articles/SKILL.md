@@ -64,7 +64,9 @@ with the reason it gave.
 
 Run the autopilot skill with those page ids. The sheet's row reaches each brief as a fact
 (`facts.sheet` in `content-agent brief questions`): its `title` is the page's H1 and title, word for word,
-and its notes (CTA text, brand, the team's remarks) are facts the brief follows.
+and its notes (CTA text, brand, the team's remarks) are facts the brief follows. Arabic articles are always
+Modern Standard Arabic: a sheet title with colloquial words keeps its meaning and keyword, and only those
+words become Standard (the brief rules say how); tell the person which titles changed.
 
 ## 4. Deliver
 

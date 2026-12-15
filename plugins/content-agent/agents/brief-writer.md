@@ -32,7 +32,9 @@ section belong to that file):
    length, the competitors' headings, terms, questions, snippet target and links.
 4. **Interview answers**: the person's answers, word for word. A field the person answered takes their
    answer; never replace it with your own idea, and never add a person's field they did not answer.
-5. **Fan-out**, **Sheet row** (its `title` is the brief's `title`, word for word) and, for a rewrite,
+5. **Fan-out**, **Sheet row** (its `title` is the brief's `title`, word for word, except colloquial words
+   in an Arabic title: those become Modern Standard Arabic, keeping the meaning and the keyword; every
+   Arabic heading and FAQ question of the brief is Standard Arabic too) and, for a rewrite,
    **The live page now** (each outline item then carries `action`: keep, rewrite or new).
 6. **Map pages**: the page's pillar, its hub and the other pages of its clusters. When the research
    suggests no internal link and the rules require one, pick the closest of these (same cluster, else the

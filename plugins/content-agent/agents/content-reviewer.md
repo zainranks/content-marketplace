@@ -45,7 +45,9 @@ Its `needs_judgment` lists what the scripts left to you:
    Must Cover items taken from the brief's fan-out (`must_cover.fanout`, one per fan-out query), whether
    the draft answers that sub-query itself, not only its terms.
 4. **Language** — errors of grammar or spelling, wrong dialect or register for the niche, unnatural
-   or machine-sounding phrasing. These become warnings.
+   or machine-sounding phrasing. These become warnings. An Arabic page is Modern Standard Arabic
+   throughout: a colloquial (Egyptian) phrase the scripts' word list missed is a violation of the
+   `single_tone` criterion when the standards apply, else a niche-rule violation, quoted and fixed.
 5. **Facts** — a claim you know to be wrong or that needs a source the draft does not give.
 
 ## Checks the scripts run (not yours, but know them)

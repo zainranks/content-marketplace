@@ -94,7 +94,12 @@ over the writing rules, except the rules' own non-negotiable section, which beat
   first paragraph under it, every internal link the brief lists, no competitor as a source, and the
   length floor of the article type. Use the brief's plan fields (terms, information gain, conversion map); do not
   re-plan the article.
-- Use at least one of the `terms` of every Must Cover item, the way a reader would say it.
+- Arabic is always Modern Standard Arabic (الفصحى), simple and clear: the H1, headings, body, FAQ, meta
+  and CTA text, even when niche.md describes readers who search in dialect or a sheet title is in dialect.
+  A keyword written in dialect is placed exactly as it is; the words around it stay Standard. The review
+  fails colloquial words (عشان، إزاي، اللي، مش، كده، دلوقتي، بكام، فين ...).
+- Use at least one of the `terms` of every Must Cover item, the way a reader would say it (in Standard
+  Arabic for an Arabic page).
 - Make the Information Gain visible early and concretely.
 - Quote sources word for word, with the citation the niche asks for. Never invent a fact, a number,
   a quote, a study or a source. When the sources do not support a claim, leave it out and report it.

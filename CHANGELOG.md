@@ -30,6 +30,13 @@ are unchanged; the agents read less, less often.
   prices, about 9.4M → 5.7M tokens; both pages passed in round 2 (before: one pass in round 3, one
   escalation).
 - **The autopilot keeps up to 4 pages in flight.**
+- **Arabic articles are always Modern Standard Arabic (الفصحى).** A Watches Prime test came out in Egyptian
+  colloquial: the sheet's titles were in dialect and the H1 had to match them word for word. Now a new
+  scripted check, `arabic_register`, fails colloquial words (عشان، إزاي، اللي، مش، كده، بكام ...) in the
+  headings, body, FAQ and meta, leaving the page's own keywords and the client's video labels alone. It is a
+  scripted failure, so the writer fixes it before the reviewers run. A sheet title in dialect keeps its
+  meaning and keyword with its colloquial words written in Standard Arabic, and the writing rules, the
+  agents and the working rules say so.
 
 ## Article requests go through the plugin (2026-12-13)
 

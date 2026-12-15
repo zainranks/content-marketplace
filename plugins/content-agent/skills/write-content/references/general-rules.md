@@ -54,6 +54,10 @@ meta_description: <the brief's meta_description, at most 155 characters>
 
 ## Write for a person
 
+- Arabic is always Modern Standard Arabic (الفصحى), simple and clear, never colloquial or Egyptian
+  dialect, in the headings, the body, the FAQ and the meta alike. A keyword written in dialect is placed
+  exactly as it is; the words around it stay Standard. The review fails colloquial words (عشان، إزاي،
+  اللي، مش، كده، دلوقتي ...).
 - One idea per paragraph; short paragraphs (2–4 sentences). Headings that say what the section
   answers.
 - Concrete over general: examples, numbers with their source, steps that can be followed.

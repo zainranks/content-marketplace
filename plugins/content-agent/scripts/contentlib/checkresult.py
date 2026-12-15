@@ -28,6 +28,7 @@ LABELS = {
     "standards_headings": "عناوين معايير الكتابة",
     "standards_media": "خريطة الـ CTA والفيديوهات",
     "standards_judgment": "حكم المراجِع على المعايير",
+    "arabic_register": "العربية الفصحى",
 }
 SCORE_DIGITS = 4
 COUNT_CHECKS = frozenset({"length", "sentence_length"})  # their score is a count (words), not a share

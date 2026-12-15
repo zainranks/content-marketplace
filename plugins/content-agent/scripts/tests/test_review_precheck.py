@@ -75,3 +75,11 @@ def test_a_finalized_round_records_the_brief_and_niche_it_was_judged_against(nic
     entry = review.finalize_review(niche, PAGE_ID)["history"][-1]
     assert entry["brief_sha256"] == content_digest(niche.paths.brief_json(PAGE_ID))
     assert entry["niche_sha256"] == content_digest(niche.paths.niche_file)
+
+
+def test_a_colloquial_arabic_word_is_a_scripted_failure(tmp_path):
+    niche = make_niche(tmp_path)
+    setup_page(niche, draft=DRAFT.replace("وتسمى أيضا سورة تبارك.", "وتسمى أيضا سورة تبارك عشان كده."))
+    result = review.run_review(niche, PAGE_ID)
+    register = next(item for item in result["scripted_failures"] if item["id"] == "arabic_register")
+    assert any("«عشان»" in line for line in register["items"]) and any("«كده»" in line for line in register["items"])

@@ -22,7 +22,7 @@ QUOTE = "نص عام يشرح الفكرة بوضوح"  # the first words of eve
 CHECK_ORDER = [
     "format_structure", "semantic_coverage", "paa_questions", "featured_snippet", "internal_links",
     "niche_rules", "information_gain", "main_keyword_placement", "fact_check", "over_optimization", "length", "meta",
-    "answer_first", "lead_density", "sentence_length", "fact_density", "structure",
+    "answer_first", "lead_density", "sentence_length", "fact_density", "structure", "arabic_register",
 ]
 ROUND_LIMIT_MD = NICHE_MD.replace("domain: example.com", "domain: example.com\nthresholds:\n  max_review_rounds: 2")
 

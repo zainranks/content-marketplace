@@ -88,13 +88,18 @@ def _video_parts(blocks: list[Block], index: int) -> list[int]:
     return [index] if within and _labelled(block.text) else []
 
 
-def media_words(markdown: str) -> int:
-    """Words that belong to CTA boxes and videos (each video's label, description and link)."""
-    blocks = [block for block in mdparse.parse_blocks(markdown) if block.kind != "code"]
+def media_indexes(blocks: list[Block]) -> set[int]:
+    """The blocks that belong to CTA boxes and videos (each video's label, description and link)."""
     taken: set[int] = set()
     for index, block in enumerate(blocks):
         if is_box(block.text):
             taken.add(index)
         else:
             taken.update(_video_parts(blocks, index))
-    return sum(mdparse.count_words(blocks[index].text) for index in taken)
+    return taken
+
+
+def media_words(markdown: str) -> int:
+    """Words that belong to CTA boxes and videos (each video's label, description and link)."""
+    blocks = [block for block in mdparse.parse_blocks(markdown) if block.kind != "code"]
+    return sum(mdparse.count_words(blocks[index].text) for index in media_indexes(blocks))

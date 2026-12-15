@@ -115,7 +115,8 @@ here would grow this conversation with every page's research, and every later tu
 For every page run `content-agent pack <id> --for brief`, then dispatch the brief writers of all pages in
 one message, each with the niche folder, the page id and its pack paths. Keep each agent's id. The pack
 holds the brief rules, the research, niche.md, the answers, the fan-out, the sheet row (its `title` is the
-brief's `title`, word for word) and, for a page that already exists, its live text (each outline item
+brief's `title`, word for word, except colloquial words in an Arabic title, which become Standard Arabic)
+and, for a page that already exists, its live text (each outline item
 then carries `action`: keep, rewrite or new). Then, per page:
 
 1. `content-agent brief check <id> --json`. Send every problem it names to the same brief writer
