@@ -150,6 +150,15 @@ export DATAFORSEO_PASSWORD="..."
 بعدها لازم توافق تاني. قالب صفحة الخدمة اللي اتسحب من موقع العميل (`content-agent template capture`) بتوافق عليه بإيدك:
 `approve template:<name>`.
 
+### توفير التوكنز والوقت
+
+كل وكيل بياخد **باك**: ملف واحد (أو كذا جزء) فيه كل اللي محتاجه، فبيقرا مرة واحدة بدل ملف ملف
+(`content-agent pack <id> --for writer|brief|reviewer|fact-checker`). البريف لكل صفحة بيكتبه وكيل
+`brief-writer` لوحده، فالجلسة الرئيسية ما بتتقلش مع كل صفحة. الأخطاء اللي السكريبت بيقيسها (الطول، الهيدنجز،
+مكان الكيووورد، اللينكات) بترجع للكاتب قبل ما المراجع والـ fact-checker يشتغلوا (`scripted_failures` في
+`review run`). ومن الجولة التانية المراجعين بيبصوا على الأجزاء اللي اتغيرت بس. الكاتب والمراجع والبريف على
+موديل الجلسة، والـ fact-checker على Sonnet.
+
 ### القرارات اللي إنسان بس بياخدها
 
 البلجن **بترفض** إن الموديل يشغّل الأوامر دي. انت اللي بتكتبها، جوه Claude Code في الشات بـ `!` قبلها:
@@ -207,6 +216,7 @@ export DATAFORSEO_PASSWORD="..."
   topical-map.json       الماب (بيكتبه السكريبت بس)
   briefs/ drafts/ reviews/ exports/
   serp-cache/ runs/ spend.jsonl   (بيكتبهم السكريبت بس)
+  packs/                 باك كل وكيل (بيكتبه `content-agent pack <id> --for <role>` بس)
 ```
 
 ## معايير الكتابة (SEO Acuity) واللينكات الداخلية

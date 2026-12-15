@@ -1,5 +1,28 @@
 # Changelog
 
+## Fewer tokens per article, same checks (2026-12-15)
+
+A batch of about 50 articles was heading for 7+ hours and past the account's limit (per page: writer 53%,
+brief 23%, reviewer 11%, fact-checker 10%; 2-3 review rounds). The checks, thresholds and verdict rules
+are unchanged; the agents read less, less often.
+
+- **Packs:** `content-agent pack <page> --for writer|brief|reviewer|fact-checker` writes one file (in parts
+  under the Read limit, long lines wrapped) with everything that agent reads, so it reads in one turn instead
+  of one turn per file. The writer's pack drops the rendered brief (it repeated the JSON); the brief's pack
+  drops the research's copy of niche.md. Packs live in `packs/`, written by the scripts only.
+- **Scripted pre-check:** `review run` lists `scripted_failures`, the failures no judgment can pass. The
+  writer fixes them once before the reviewer and the fact-checker are dispatched.
+- **Focused later rounds:** `review finalize` keeps the judged draft (`reviews/<page>.reviewed.md`). From the
+  second round the reviewer's and fact-checker's packs name the parts that changed and mark each previous
+  judgment keep or judge again; finalize still verifies every quote.
+- **A brief-writer agent:** the autopilot writes each brief in its own agent from its pack, so the main
+  conversation no longer grows with every page's research. The brief rules moved to
+  `skills/content-brief/references/writing-the-brief.md`, shared by the skill and the agent.
+- **Revisions continue the same writer** when the session can, instead of a fresh one that reads everything
+  again; fixes are Edits, never a rewrite.
+- **The fact-checker runs on Sonnet;** the writer, the brief writer and the reviewer keep the session's model.
+- **The autopilot keeps up to 4 pages in flight.**
+
 ## Article requests go through the plugin (2026-12-13)
 
 A session took "write the articles in this sheet and upload them to Drive" as a job of its own: it wrote a
