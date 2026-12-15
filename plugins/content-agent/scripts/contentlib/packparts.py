@@ -68,8 +68,17 @@ def _wrap_line(line: str) -> list[str]:
     return [*pieces, line]
 
 
+_TAG = re.compile(r"<(/?section)", re.IGNORECASE)
+
+
+def _neutral(text: str) -> str:
+    """A file's text cannot close its section or open a fake one: web text (a competitor's heading, the live
+    page) could otherwise pose as the plugin's rules. `<section` becomes `&lt;section`."""
+    return _TAG.sub(r"&lt;\1", text)
+
+
 def wrap(text: str) -> list[str]:
-    return [piece for line in text.splitlines() for piece in _wrap_line(line)]
+    return [piece for line in _neutral(text).splitlines() for piece in _wrap_line(line)]
 
 
 def _attribute(value: str) -> str:
