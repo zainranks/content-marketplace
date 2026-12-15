@@ -188,6 +188,7 @@ def test_a_later_fact_checker_pack_lists_the_previous_issues_and_whether_they_re
     assert f"«{GAIN_QUOTE}»: still in the draft" in text
     assert "«وتسمى أيضا سورة تبارك»: still in the draft" in text
     assert "do not check them again" in text
+    assert "rewritten to fix a previous issue" in text and "never from memory" in text
 
 
 def test_a_kept_judgment_needs_its_quote_still_in_the_draft(niche):

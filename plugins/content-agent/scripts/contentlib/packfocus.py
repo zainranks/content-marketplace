@@ -31,7 +31,9 @@ the whole draft: a removed part may have carried it. Elsewhere the previous roun
 5. Write the whole file with this round's draft_sha256. The scripts verify every quote, as in every round."""
 FACT_RULES = """How to check this round:
 1. Check again every previous issue whose claim is still in the draft; keep it while the claim is still wrong.
-2. Check every claim in the changed and added parts.
+2. Check every claim in the changed and added parts. Wording rewritten to fix a previous issue (its claim is \
+gone) gets the strictest look: confirm it against an approved source, never from memory, and when no source \
+covers it, report it as a warning.
 3. Claims in the unchanged parts passed the previous check: do not check them again.
 4. Write the whole file with this round's draft_sha256."""
 

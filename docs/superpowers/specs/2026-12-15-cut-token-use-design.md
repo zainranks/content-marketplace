@@ -102,11 +102,23 @@ The reviewer still writes the full judgments file; finalize verifies every quote
   message, runs `brief check` and `brief finalize` itself, and sends problems back to the same agent.
 - Writer, reviewer and fact-checker read their pack in one message; they read a file they must
   overwrite or edit in that same message.
-- Revisions continue the same writer (SendMessage) when the session can; otherwise a fresh writer gets
-  a new pack, which already holds what to fix.
-- `fact-checker` runs on `model: sonnet`: it compares text with the sources, and the scripts verify
-  every quote it cites. The writer, the brief writer and the reviewer keep the session's model.
+- Every fix is a fresh writer with a new pack, which already holds what to fix; its Edits go out in one
+  message. (Revised after measuring: a writer continued with SendMessage cost 55% more writer tokens.)
+- Every agent keeps the session's model. (Revised after measuring: a Sonnet fact-checker was planned;
+  a fact-checker accepted a wrong spelling claim from memory, so no agent moves to a smaller model.)
+- `review run --pack` and `review finalize --pack` build the next packs and print a short summary, so
+  the session running the pages takes fewer turns with a smaller context. (Added after measuring: that
+  session was about 75% of the tokens.)
 - The autopilot keeps several pages in flight at once.
+
+## Measured (2026-12-15)
+
+Two Scholar pages, same briefs, same model, headless: 0.5.0 took 576 s, $6.35 at list prices and about
+9.4M tokens (one pass in round 3, one escalation); the final version took 303 s, $4.09 and about 5.7M
+tokens (both passed in round 2). A blind judge preferred the new toddlers draft (low confidence) and the
+old Uthmani draft (medium), the latter for a wrong spelling claim a writer introduced while fixing a
+round-1 fact-check error and the round-2 fact-checker accepted; that led to the rule for rewritten
+wording and to keeping every agent on the session's model.
 
 ## How we know quality held
 

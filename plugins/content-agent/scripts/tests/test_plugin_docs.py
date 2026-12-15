@@ -81,10 +81,11 @@ def test_each_agent_is_limited_to_its_job(name, forbidden):
     assert not forbidden & set(agent_tools(name))
 
 
-def test_only_the_fact_checker_runs_on_a_smaller_model():
-    """The writer, the brief writer and the reviewer keep the session's model: quality comes first."""
+def test_every_agent_keeps_the_sessions_model():
+    """Quality comes first: a measured run had a fact-checker accept a wrong spelling claim from memory, so
+    no agent is moved to a smaller model."""
     models = {name: front_matter(PLUGIN / "agents" / f"{name}.md")[0].get("model") for name in AGENTS}
-    assert models == {name: ("sonnet" if name == "fact-checker" else None) for name in AGENTS}
+    assert models == {name: None for name in AGENTS}
 
 
 @pytest.mark.parametrize("name", ["content-writer", "content-reviewer", "fact-checker", "brief-writer"])

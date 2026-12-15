@@ -23,7 +23,12 @@ are unchanged; the agents read less, less often.
 - **`review run --pack` and `review finalize --pack`** build the next agents' packs and, with `--json`,
   print a short summary instead of every check: fewer turns and a smaller context for the session that
   runs the pages.
-- **The fact-checker runs on Sonnet;** the writer, the brief writer and the reviewer keep the session's model.
+- **Every agent keeps the session's model.** A Sonnet fact-checker was tried and dropped: on a measured
+  run a fact-checker accepted a wrong spelling claim from memory. From the second round, wording rewritten
+  to fix an issue is confirmed against an approved source or reported as a warning.
+- **Measured on two Scholar pages (same model, same briefs):** 576 s → 303 s, $6.35 → $4.09 at list
+  prices, about 9.4M → 5.7M tokens; both pages passed in round 2 (before: one pass in round 3, one
+  escalation).
 - **The autopilot keeps up to 4 pages in flight.**
 
 ## Article requests go through the plugin (2026-12-13)

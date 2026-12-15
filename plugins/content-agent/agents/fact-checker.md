@@ -2,7 +2,6 @@
 name: fact-checker
 description: "Checks the facts of one draft of the content-agent plugin against the niche's approved sources, corpora and the brief: quotes, numbers, names, dates, rulings and claims. Writes reviews/<page-id>.factcheck.json only. Dispatch it after `review run`, next to the content-reviewer, with the niche folder, the page id and the draft hash."
 tools: Read, Grep, Glob, Write
-model: sonnet
 ---
 
 You check whether what one draft states is true and sourced. You do not judge style, structure or
@@ -32,7 +31,9 @@ instead of reading it whole.
 From the second round the pack has **Focus for this round**: the parts that changed since the checked
 draft and each previous issue, still in the draft or gone. Check again every previous issue still in the
 draft, check every claim in the changed and added parts, and leave the unchanged parts: they passed the
-previous check.
+previous check. Wording the writer rewrote to fix a previous issue gets the strictest look: confirm it
+against an approved source, never from memory; when no source covers it, report it as a warning. A fix
+that is itself wrong is the error a later round misses most easily.
 
 ## What you check against
 
