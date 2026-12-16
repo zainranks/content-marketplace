@@ -1,0 +1,49 @@
+#!/bin/sh
+# blog-images: the plugin's command line (scripts/*.mjs).
+#
+#   blog-images prompts --kit <brand-kit dir> --job <job dir>
+#   blog-images draw    --kit <brand-kit dir> --job <job dir> [--only featured,<id>...]
+#   blog-images compose --kit <brand-kit dir> --job <job dir> [--only featured,<id>...]
+#   blog-images test
+#
+# Needs Node.js 20+ and Google Chrome (or Chromium). The first run installs the scripts' two
+# dependencies (playwright-core, yaml) into scripts/node_modules; nothing is installed globally.
+set -eu
+
+self=$0
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case $target in
+    /*) self=$target ;;
+    *) self=$(dirname "$self")/$target ;;
+  esac
+done
+scripts=$(cd "$(dirname "$self")/../scripts" && pwd -P)
+
+usage() {
+  sed -n '4,7p' "$self" | sed 's/^#   //' >&2
+}
+
+command=${1:-}
+case $command in
+  prompts|draw|compose|test) shift ;;
+  *)
+    usage
+    exit 2
+    ;;
+esac
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "blog-images needs Node.js 20 or newer: https://nodejs.org" >&2
+  exit 1
+fi
+
+if [ ! -d "$scripts/node_modules/playwright-core" ] || [ ! -d "$scripts/node_modules/yaml" ]; then
+  echo "blog-images: installing dependencies (first run only)..." >&2
+  (cd "$scripts" && npm ci --silent --no-audit --no-fund) >&2
+fi
+
+if [ "$command" = test ]; then
+  cd "$scripts" && exec npm test --silent
+fi
+exec node "$scripts/$command.mjs" "$@"

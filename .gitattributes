@@ -4,3 +4,8 @@
 *.md text eol=lf
 *.json text eol=lf
 plugins/content-agent/bin/* text eol=lf
+plugins/blog-images/bin/* text eol=lf
+*.mjs text eol=lf
+*.svg text eol=lf
+*.yaml text eol=lf
+*.woff2 binary

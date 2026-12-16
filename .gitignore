@@ -13,3 +13,5 @@ evals/results/
 htmlcov/
 # live demo niches (DataForSEO cache, spend log with the local user name)
 examples/
+# blog-images: dependencies are installed on first run, never committed
+node_modules/
