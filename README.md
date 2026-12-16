@@ -1,6 +1,13 @@
 # content-marketplace
 
-ماركت بليس خاص بفريق المحتوى فيه بلجن واحدة: **content-agent**. البلجن بتشغّل الورك فلو كله لأي نيتش:
+ماركت بليس خاص بفريق المحتوى فيه بلجنين:
+
+- **content-agent**: الورك فلو الأساسي للمحتوى، والصفحة دي كلها بتشرحه.
+- **blog-images**: صور المقال من البراند كيت بتاع العميل، وهي صورة featured و2 لـ 4 صور جوه المقال.
+  الشرح كامل في [`plugins/blog-images/README.md`](plugins/blog-images/README.md)، والتثبيت بيها:
+  `/plugin install blog-images@content-marketplace`.
+
+بلجن **content-agent** بتشغّل الورك فلو كله لأي نيتش:
 تحقق من الكيووردز من السيرب الحقيقي ← توبيكال ماب ← فجوة المنافسين ← بريف ← كتابة ← ريفيو بدرجات وفحص
 معلومات ← أوديت للتغطية. وفي كل بوابة فيه **إنسان بيوافق**، والسكريبتات هي اللي بتحسب، مش الموديل.
 
@@ -64,6 +71,7 @@ content-marketplace/              (الريبو ده)
     hooks/       الحارس
     templates/   قوالب (niche.md والبريف)
     bin/         أمر content-agent
+  plugins/blog-images/            بلجن الصور (شرحها في الـ README بتاعها)
   docs/  PLAN.md  CHANGELOG.md
 
 <فولدر-العميل>/                    (بتعمله انت، وتفتح Claude Code جواه)

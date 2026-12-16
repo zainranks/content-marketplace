@@ -1,0 +1,36 @@
+# Minimal kit used by the tests. Not a real client.
+version: 1
+client: { id: test-client, name: Test Client, language: en }
+palette:
+  - { name: Orange, hex: "#EA580C", role: primary }
+  - { name: Navy,   hex: "#0F172A", role: text }
+  - { name: Cream,  hex: "#FFFDF9", role: base }
+  - { name: Peach,  hex: "#FFEDD5", role: base }
+  - { name: Apricot, hex: "#FED7AA", role: base }
+  - { name: Amber,  hex: "#F59E0B", role: accent }
+typography: { family: Test Sans, font_file: assets/PlusJakartaSans.woff2 }
+styles:
+  flat:
+    lead: Flat vector illustration of
+    framing: { featured: Isolated on plain cream. }
+    prompt: Warm flat style.
+    negative: text, logo
+  render:
+    lead: 3D render of
+    prompt: Soft 3D style.
+    negative: text, logo
+    extra_colors: ["#3FA34D"]
+characters:
+  hero: { name: Hero, descriptor: a green test character, ref: assets/hero.png }
+slots:
+  featured: { style: flat, size: [1280, 640], og_size: [1200, 630], art_size: [1024, 1024], max_kb: 150 }
+  inline:   { style: render, size: [1200, 800], max_kb: 140, count: [1, 2] }
+template:
+  colors: { background: "#FFFDF9", headline: "#0F172A", highlight: "#EA580C", subline: "#475569",
+            backdrop: "#FFEDD5", backdrop_edge: "#FED7AA", eyebrow_bg: "#EA580C", eyebrow_text: "#FFFFFF",
+            pill_text: "#C2410C", pill_border: "#FED7AA" }
+  sparkle_color: "#F59E0B"
+  badges: [{ text: "A", bg: "#EA580C", color: "#FFFFFF" }]
+  footer: { type: wordmark, parts: [{ text: Test, color: "#0F172A" }, { text: Client, color: "#EA580C" }] }
+rules: { do: [Bright], dont: [Text in the image] }
+qa: { max_delta_e: 22, min_palette_share: 0.55 }

@@ -11,6 +11,11 @@
       "name": "content-agent",
       "source": "./plugins/content-agent",
       "description": "SERP-driven content workflow: validate keywords, build the topical map, brief, write, review and audit, for any niche."
+    },
+    {
+      "name": "blog-images",
+      "source": "./plugins/blog-images",
+      "description": "On-brand blog images from a client's brand kit: featured image + Open Graph copy and 2-4 inline images per article, checked and handed over as WebP with alt text."
     }
   ]
 }

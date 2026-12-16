@@ -1,5 +1,25 @@
 # Changelog
 
+## blog-images 0.1.0: a second plugin for article images (2026-12-16)
+
+A new plugin, `blog-images`, makes the full image set for an article from the client's brand kit. That means
+one featured image with an Open Graph copy, plus 2–4 inline images, all non-photographic and on-brand.
+
+- **One pipeline, one kit per client.** `brand.yaml` holds the palette, fonts, illustration styles,
+  characters, the featured template's colours and the brand's don'ts. It is validated on every run, and every
+  problem is listed at once. Kits hold client assets, so they live in the client's folder and never in the
+  plugin.
+- **No generated text.** Headlines, pills, Arabic letter badges and the wordmark are set in the brand font
+  by code. The image model (or Claude, drawing SVG) only paints the picture.
+- **Two routes per image, chosen up front.** Flat images can be drawn as SVG by Claude (`blog-images draw`).
+  3D characters and rich scenes go to an image model from `prompts.md`. A delivery missing any image
+  says "X of Y" in its first line.
+- **Compose and QA** (`blog-images compose`): the featured layout fits any ratio. The art's background is
+  removed by flood fill from the edges, so light areas inside the subject survive. Output is WebP within a
+  size budget. The checks cover size, weight, palette share, background removal and headline overflow. A
+  `manifest.json` carries the alt text and placements, and `review.png` puts the whole set on one sheet.
+- **Tests:** 18 `node --test` tests, run in CI by a new `blog-images` job.
+
 ## Fewer tokens per article, same checks (2026-12-15)
 
 A batch of about 50 articles was heading for 7+ hours and past the account's limit (per page: writer 53%,
