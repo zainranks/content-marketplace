@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { loadKit, kitPath } from './kit.mjs';
 import { loadPlan, slotList } from './plan.mjs';
-import { launchBrowser } from './browser.mjs';
+import { launchBrowser, newSafePage } from './browser.mjs';
 
 const VERSION_PATTERN = /-v(\d+)\.(png|jpe?g|webp)$/;
 
@@ -57,7 +57,7 @@ export async function drawSources({ kitDir, jobDir, only }) {
   const css = await fontCss(kit);
   const browser = await launchBrowser();
   try {
-    const page = await browser.newPage();
+    const page = await newSafePage(browser);
     const written = [];
     for (const slot of slots) {
       const size = slotSize(kit, slot);

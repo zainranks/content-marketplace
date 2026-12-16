@@ -21,6 +21,19 @@ export async function launchBrowser() {
   }
 }
 
+/**
+ * A page for rendering content we did not write ourselves (plans, kits, SVG
+ * drawn from an article): the page's own scripts are off and every network
+ * request is refused, so only inline data: content renders. Our evaluate()
+ * calls still run, because Playwright injects them outside the page.
+ */
+export async function newSafePage(browser) {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.route('**/*', (route) => route.abort());
+  return page;
+}
+
 function mimeOf(buffer) {
   if (buffer[0] === 0x89 && buffer[1] === 0x50) return 'image/png';
   if (buffer[0] === 0xff && buffer[1] === 0xd8) return 'image/jpeg';

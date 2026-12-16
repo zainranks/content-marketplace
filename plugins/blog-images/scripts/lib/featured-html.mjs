@@ -104,7 +104,7 @@ export function buildFeaturedHtml(kit, featured, assets, size) {
   const badges = featured.badges ?? kit.template.badges ?? [];
   const pills = (featured.pills ?? []).map((p) => `<span class="pill">${escapeHtml(p)}</span>`).join('');
   const fonts = { brand: assets.brandFont, arabic: assets.arabicFont };
-  return `<!doctype html><html lang="${kit.client.language ?? 'en'}"><head><meta charset="utf-8">
+  return `<!doctype html><html lang="${escapeHtml(kit.client.language ?? 'en')}"><head><meta charset="utf-8">
 <style>${styles(kit, fonts, size)}</style></head><body><div class="frame">
 <div class="circle"></div>
 <img class="art" src="${assets.art}" alt="">

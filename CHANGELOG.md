@@ -18,7 +18,12 @@ one featured image with an Open Graph copy, plus 2–4 inline images, all non-ph
   removed by flood fill from the edges, so light areas inside the subject survive. Output is WebP within a
   size budget. The checks cover size, weight, palette share, background removal and headline overflow. A
   `manifest.json` carries the alt text and placements, and `review.png` puts the whole set on one sheet.
-- **Tests:** 18 `node --test` tests, run in CI by a new `blog-images` job.
+- **Hardened against untrusted input:**
+  - Kit paths can't leave the kit folder, even through a symlink.
+  - A plan's `pick` must be one of its own slot's variants.
+  - A plan's badges, the kit's language and its Arabic font name are validated before they reach HTML or CSS.
+  - Every page renders with its own scripts off and the network blocked, so a `<script>` in a drawn SVG never runs.
+- **Tests:** 23 `node --test` tests, run in CI by a new `blog-images` job.
 
 ## Fewer tokens per article, same checks (2026-12-15)
 

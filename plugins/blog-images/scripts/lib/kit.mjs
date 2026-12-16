@@ -2,12 +2,14 @@
 // points to). Every path in brand.yaml is relative to the kit folder.
 
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { isHex } from './color.mjs';
 
-const MAX_BADGES = 4;
+export const MAX_BADGES = 4;
+const LANGUAGE_PATTERN = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+const FONT_FAMILY_PATTERN = /^[\p{L}\p{N} _-]+$/u; // goes into CSS, so no quotes or punctuation
 const SLOT_KINDS = ['featured', 'inline'];
 const TEMPLATE_COLORS = [
   'background', 'headline', 'highlight', 'subline', 'backdrop', 'backdrop_edge',
@@ -33,26 +35,57 @@ export async function loadKit(kitDir) {
   return Object.freeze({ ...kit, dir });
 }
 
+function realOrSelf(target) {
+  try {
+    return realpathSync(target);
+  } catch {
+    return target; // not there yet: compare the plain path
+  }
+}
+
+/**
+ * Resolves `relative` against `dir` (following symlinks) and returns it only
+ * if it stays inside `dir`; null otherwise.
+ */
+export function resolveInside(dir, relative) {
+  if (typeof relative !== 'string' || !relative) return null;
+  const base = realOrSelf(path.resolve(dir));
+  const resolved = realOrSelf(path.resolve(dir, relative));
+  const rel = path.relative(base, resolved);
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? resolved : null;
+}
+
 export function kitPath(kit, relative) {
-  return path.resolve(kit.dir, relative);
+  const resolved = resolveInside(kit.dir, relative);
+  if (!resolved) throw new KitError(`brand.yaml path leaves the kit folder: ${relative}`);
+  return resolved;
 }
 
 export function validateKit(kit, dir) {
   if (!kit || typeof kit !== 'object') return ['brand.yaml is empty'];
-  const fileExists = (rel) => typeof rel === 'string' && existsSync(path.resolve(dir, rel));
+  const fileExists = (rel) => {
+    const resolved = resolveInside(dir, rel);
+    return resolved !== null && existsSync(resolved);
+  };
   return [
     ...checkBasics(kit),
     ...checkStyles(kit, fileExists),
     ...checkCharacters(kit, fileExists),
     ...checkSlots(kit),
     ...checkTemplate(kit, fileExists),
-    ...(fileExists(kit.typography?.font_file) ? [] : ['typography.font_file is missing or not found']),
+    ...(fileExists(kit.typography?.font_file) ? [] : ['typography.font_file is missing, not found or outside the kit folder']),
   ];
 }
 
 function checkBasics(kit) {
   const problems = [];
   if (!/^[a-z0-9-]+$/.test(kit.client?.id ?? '')) problems.push('client.id must be a lowercase slug');
+  if (kit.client?.language !== undefined && !LANGUAGE_PATTERN.test(kit.client.language)) {
+    problems.push('client.language must be a language code such as en or ar');
+  }
+  if (kit.typography?.arabic_family !== undefined && !FONT_FAMILY_PATTERN.test(kit.typography.arabic_family)) {
+    problems.push('typography.arabic_family may hold only letters, digits, spaces, - and _');
+  }
   if (!Array.isArray(kit.palette) || !kit.palette.length) problems.push('palette must list at least one colour');
   (kit.palette ?? []).forEach((c, i) => {
     if (!isHex(c?.hex)) problems.push(`palette[${i}].hex is not #RRGGBB`);
@@ -76,7 +109,7 @@ function checkStyles(kit, fileExists) {
       if (!isHex(hex)) problems.push(`styles.${key}.extra_colors has a bad colour: ${hex}`);
     });
     (style?.refs ?? []).forEach((ref) => {
-      if (!fileExists(ref)) problems.push(`styles.${key}.refs file not found: ${ref}`);
+      if (!fileExists(ref)) problems.push(`styles.${key}.refs file not found inside the kit: ${ref}`);
     });
   }
   return problems;
@@ -86,7 +119,7 @@ function checkCharacters(kit, fileExists) {
   const problems = [];
   for (const [key, ch] of Object.entries(kit.characters ?? {})) {
     if (!ch?.name || !ch?.descriptor) problems.push(`characters.${key} needs name and descriptor`);
-    if (!fileExists(ch?.ref)) problems.push(`characters.${key}.ref file not found: ${ch?.ref}`);
+    if (!fileExists(ch?.ref)) problems.push(`characters.${key}.ref file not found inside the kit: ${ch?.ref}`);
   }
   return problems;
 }
@@ -118,7 +151,7 @@ function checkTemplate(kit, fileExists) {
     .filter((key) => !isHex(t.colors?.[key]))
     .map((key) => `template.colors.${key} is missing or not #RRGGBB`);
   const footer = t.footer ?? {};
-  if (footer.type === 'logo' && !fileExists(footer.file)) problems.push('template.footer.file not found');
+  if (footer.type === 'logo' && !fileExists(footer.file)) problems.push('template.footer.file not found inside the kit');
   if (footer.type === 'wordmark' && !(footer.parts ?? []).every((p) => p.text && isHex(p.color))) {
     problems.push('template.footer.parts need text and a #RRGGBB color');
   }

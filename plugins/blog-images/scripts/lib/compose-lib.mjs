@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { loadKit, kitPath, allowedColors } from './kit.mjs';
 import { loadPlan, slotList, outputName } from './plan.mjs';
-import { launchBrowser, encodeWebp, imageSize, samplePixels, toDataUrl, knockOutBackground } from './browser.mjs';
+import { launchBrowser, newSafePage, encodeWebp, imageSize, samplePixels, toDataUrl, knockOutBackground } from './browser.mjs';
 import { buildFeaturedHtml, FIT_SCRIPT } from './featured-html.mjs';
 import { paletteReport } from './color.mjs';
 import * as qa from './qa.mjs';
@@ -21,7 +21,8 @@ export class ComposeError extends Error {}
 async function findRaw(jobDir, slot) {
   const rawDir = path.join(jobDir, 'raw');
   if (slot.pick) {
-    const picked = path.join(rawDir, slot.pick);
+    const picked = path.resolve(rawDir, slot.pick);
+    if (path.dirname(picked) !== path.resolve(rawDir)) return { problem: `${slot.id}: pick must be a file name inside raw/` };
     return existsSync(picked) ? { file: picked } : { problem: `${slot.id}: pick "${slot.pick}" not found in raw/` };
   }
   const files = existsSync(rawDir) ? (await readdir(rawDir)).filter((f) => RAW_PATTERN(slot.id).test(f)) : [];
@@ -154,7 +155,7 @@ export async function compose({ kitDir, jobDir, only }) {
   await mkdir(ctx.finalDir, { recursive: true });
   const browser = await launchBrowser();
   try {
-    const page = await browser.newPage();
+    const page = await newSafePage(browser);
     const results = [];
     for (const slot of slots) {
       const rawBuffer = await readFile(raws.get(slot.id));
